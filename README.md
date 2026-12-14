@@ -57,6 +57,7 @@ browser download is needed. Specs live in `e2e/`:
 | `uc13-failures` | UC13 skipped events, failures, Retry |
 | `webhook` | Webhook + automation created in the UI, delivery received and logged |
 | `dev-presets` | Dev panel Fake Jira presets |
+| `refold-connect` | Refold mock: catalog filters, Connect via the mock hosted page, Disconnect, Configure drawer |
 
 Each test resets the database (`POST /__admin/reset`) and mostly starts from a dev-panel preset. Simulated Jira-side
 changes and `sync-now` go through `/__admin/jira/*`.
@@ -99,9 +100,32 @@ INTEGRATION_PROVIDER=external EXTERNAL_PROVIDER_URL=http://localhost:4100 EXTERN
 | `EXTERNAL_PROVIDER_SECRET` | | Bearer secret in both directions (required when `external`) |
 | `EXTERNAL_PROVIDER_TIMEOUT_MS` | `15000` | Per-call timeout; slower answers become `502 UPSTREAM_TIMEOUT` |
 | `JIRA_SYNC_AUTORUN` | | `true` forces the background Jira sync runner on under `NODE_ENV=test` (it is on otherwise) |
+| `REFOLD_BASE_URL` | `https://app.refold.ai` | Refold API base URL (overrides the stored setting; live mode only) |
+| `REFOLD_API_KEY` | | Refold Org API key, `pk...` production or `tk...` test (overrides the stored key; never returned to the browser) |
+| `REFOLD_LINKED_ACCOUNT_ID` | `rocketlane-<workspace company slug>` | Refold linked account that represents this workspace |
+| `REFOLD_TIMEOUT_MS` | `10000` | Per-call timeout for live Refold calls |
 | `WEB_DIST_PATH` | `apps/web/dist` | Where the server finds the built SPA |
 | `SEED_ON_EMPTY` | `true` | Seed an empty database at boot |
 | `LOG_LEVEL` | `info` | |
+
+## Refold integrations
+
+Settings → Integrations has a catalog of third-party apps powered by [Refold](https://refold.ai) with **Hosted Connect**
+(API reference: `reference/refold-public-api.yaml`). Connection settings live in the `settings` table (key `refold`) and are edited
+in the UI (Configure). The API key is write-only: the browser only ever sees `apiKeySet` and its last 4 characters.
+
+- **Mock mode (default)**: an in-process Refold with 8 apps, no network. "Connect" opens a local hosted page
+  (`/__refold/connect/:code`, single-use, 5 minute expiry) where **Authorize** marks the app connected and returns to Integrations.
+  State is stored in the DB and cleared by `/__admin/reset`.
+- **Live mode**: calls the real API with the Org API key (`x-api-key`): `PUT /api/v2/public/linked-account` (on save),
+  `GET /api/v2/public/application` (header `linked_account_id`), `POST /api/v2/public/session-token`, then
+  `POST /api/v2/public/connect-url` with the session token as Bearer, and `DELETE /api/v2/public/linked-account/integration/{slug}`
+  to disconnect. The returned hosted URL is never stored; the browser is redirected to it immediately.
+
+Internal routes: `GET|PUT /app/refold/settings`, `POST /app/refold/test`, `GET /app/refold/applications`,
+`POST /app/refold/applications/:slug/connect`, `DELETE /app/refold/applications/:slug/connections/:connectionId?`.
+Refold failures come back in the usual error envelope with codes `REFOLD_UNAUTHORIZED`, `REFOLD_NOT_FOUND`,
+`REFOLD_RATE_LIMITED` (with `retryAfter` seconds) and `REFOLD_UNAVAILABLE`. Tests only use mock mode or a local fake server.
 
 ## Docker and hosting
 
