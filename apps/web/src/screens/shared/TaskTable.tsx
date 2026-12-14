@@ -5,6 +5,7 @@ import { StatusIcon } from '../../ui/StatusIcon';
 import { formatShortDate } from '../../ui/DateInput';
 import { isOverdue, statusKind } from '../../data/hooks';
 import type { TaskRow } from '../../data/types';
+import { JiraKeyChip } from '../../integrations/jira/JiraKeyChip';
 import { AssigneeChips } from './people';
 import { KindIcon } from './TaskCard';
 
@@ -34,7 +35,7 @@ export function TaskTable({ rows, onOpen, showProject, onAdd, addLabel = 'Add ne
   }, [rows, sort]);
 
   const cols: Column<TaskRow>[] = [
-    { key: 'name', header: 'Task', width: showProject ? 330 : 388, sortable: true, render: (t) => <span className="cell-flex" style={{ gap: 10 }}><StatusIcon kind={statusKind(t.status)} milestone={t.type === 'MILESTONE'} /><KindIcon kind={t.kind} /><span className="cell-text">{t.name}</span></span> },
+    { key: 'name', header: 'Task', width: showProject ? 330 : 388, sortable: true, render: (t) => <span className="cell-flex" style={{ gap: 10 }}><StatusIcon kind={statusKind(t.status)} milestone={t.type === 'MILESTONE'} /><KindIcon kind={t.kind} /><span className="cell-text">{t.name}</span><JiraKeyChip taskId={t.taskId} projectId={t.project.projectId} type={t.parentId ? 'SUBTASK' : 'TASK'} /></span> },
     ...(showProject ? [{ key: 'project', header: 'Project', width: 220, sortable: true, render: (t: TaskRow) => <PhaseChip variant="purple" className="proj-chip">{t.project.name}</PhaseChip> } as Column<TaskRow>] : []),
     { key: 'status', header: 'Status', width: 156, sortable: true, render: (t) => <span className="cell-flex" style={{ gap: 8 }}><StatusIcon kind={statusKind(t.status)} milestone={t.type === 'MILESTONE'} />{t.status.label}</span> },
     { key: 'phase', header: 'Project phase', width: 136, sortable: true, render: (t) => (t.phase ? <PhaseChip variant={VARIANTS[t.phase.index % VARIANTS.length]}>{t.phase.name}</PhaseChip> : <Dash />) },

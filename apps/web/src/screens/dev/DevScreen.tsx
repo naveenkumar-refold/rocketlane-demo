@@ -10,6 +10,7 @@ import { TextInput } from '../../ui/TextInput';
 import { Toggle } from '../../ui/Toggle';
 import { useToast } from '../../ui/Toast';
 import { api } from '../../api';
+import { DevJiraSection } from '../../integrations/jira/DevJiraSection';
 import { DeliveryDrawer, DeliveryTable } from '../settings/webhooks/DeliveryLog';
 import { fmtDate, useDeliveries, useDevSettings, useInvalidate, type DeliveryRow, type Faults } from '../settings/webhooks/api';
 import '../settings/webhooks/webhooks.css';
@@ -143,7 +144,7 @@ function SettingsSection() {
   );
 }
 
-/** /__dev: reset, keys, deliveries, fire event, faults, settings. The Fake Jira section is filled in stage 4. */
+/** /__dev: reset, keys, deliveries, fire event, faults, settings.  */
 export function DevScreen() {
   return (
     <div style={{ overflow: 'auto', flex: 1 }}>
@@ -155,7 +156,7 @@ export function DevScreen() {
         <FireSection />
         <FaultsSection />
         <SettingsSection />
-        <Section title="Fake Jira" note="Added in stage 4." />
+        <DevJiraSection />
       </div>
     </div>
   );
