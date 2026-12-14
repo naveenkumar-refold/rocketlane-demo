@@ -1,74 +1,118 @@
-/* Design tokens measured from screenshots/ (1394x868). Use these, not the prototype's Inter/blue. */
+/* Design tokens, stage 6 direction (docs/ui-guidelines.md section 3). Legacy names at the bottom alias the new values. */
 :root {
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --fs-base: 14px;
-  --fs-sm: 13px;
-  --fs-xs: 12px;
-  --fs-title: 20px;
 
-  --text: #020817;
-  --text-title: #393939;
+  /* typography */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 14px;
+  --fs-section: 15px;
+  --fs-title: 22px;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+
+  /* canvas and surfaces */
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #f9fafb;
+  --card-border: #eceef2;
+  --border: #e6e8ec;
+  --border-strong: #d4d8df;
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.04);
+  --shadow-hover: 0 4px 12px rgba(16, 24, 40, 0.08);
+  --shadow-menu: 0 10px 30px rgba(16, 24, 40, 0.14), 0 2px 6px rgba(16, 24, 40, 0.06);
+  --shadow-pane: -12px 0 40px rgba(16, 24, 40, 0.16);
+
+  /* text */
+  --text: #111827;
+  --text-title: #111827;
   --text-muted: #6b7280;
   --text-faint: #9ca3af;
 
-  --stage: #ececec;          /* app background behind the white panel */
-  --panel: #ffffff;
-  --panel-radius: 10px;
-  --sidebar: #f7f7f8;        /* settings / project-settings sidebar */
-  --border: #e5e7eb;
-  --border-strong: #d1d5db;
-  --row-hover: #f9fafb;
-  --row-highlight: #fffbea;  /* pale yellow rows (private tasks) */
+  /* accent (indigo) */
+  --accent: #5b5bd6;
+  --accent-hover: #4a4ac4;
+  --accent-soft: #eef0ff;
+  --accent-text: #3f3fb8;
+  --focus-ring: 0 0 0 3px rgba(91, 91, 214, 0.25);
 
-  --primary: #000000;        /* primary buttons are black */
-  --primary-text: #ffffff;
-  --secondary: #f3f4f6;      /* secondary buttons: light grey fill */
-  --btn-radius: 8px;
+  /* status colours: base (dot/ring), soft (pill bg), ink (pill text) */
+  --st-todo: #64748b;     --st-todo-soft: #f1f5f9;     --st-todo-ink: #475569;
+  --st-progress: #3b82f6; --st-progress-soft: #eaf2ff; --st-progress-ink: #1d4ed8;
+  --st-blocked: #f59e0b;  --st-blocked-soft: #fff4dc;  --st-blocked-ink: #a16207;
+  --st-done: #16a34a;     --st-done-soft: #e6f6ec;     --st-done-ink: #15803d;
+  --st-overdue: #e5484d;  --st-overdue-soft: #fdecec;  --st-overdue-ink: #c4262b;
+
+  /* phase palette by position */
+  --phase-0: #6366f1; --phase-1: #0ea5e9; --phase-2: #10b981;
+  --phase-3: #f59e0b; --phase-4: #ec4899; --phase-5: #8b5cf6;
+
+  /* spacing scale */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
+
+  /* motion */
+  --dur-fast: 120ms;
+  --dur: 150ms;
+  --dur-slow: 180ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* layout */
+  --sidebar-w: 232px;
+  --sidebar-w-collapsed: 60px;
+  --row-h: 44px;
   --btn-h: 32px;
+  --btn-radius: 8px;
 
-  --link: #0f62fe;           /* links, active tabs, selected states */
-  --selected-bg: #dbe7ff;    /* selected sidebar item */
-  --danger: #dc2626;
-  --overdue: #d6204e;
-
-  --st-todo: #5b8def;        /* hollow blue circle */
-  --st-progress: #3fb950;    /* green partial ring */
-  --st-done: #1f7a3d;        /* green ring with tick */
-  --st-blocked: #9ca3af;
-
-  --rail-w: 46px;
-  --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
-
-  /* extended tokens (stage 3a) */
-  --focus-ring: 0 0 0 2px rgba(15, 98, 254, 0.35);
-  --selected-text: #0b3fa8;
-  --sidebar-selected: #d3e2fb;
-  --accordion-bg: #f3f3f3;
-  --banner-bg: #fff8d6;
-  --chip-blue-bg: #e3edff;
-  --chip-blue-text: #0f3fa8;
-  --chip-grey-bg: #ededed;
-  --chip-dark-bg: #dcdcdc;
-  --user-chip-bg: #dff4e4;
-  --bar-done: #1fa24a;
-  --bar-progress: #6dd88d;
-  --bar-track: #ececec;
-  --tooltip-bg: #1c1c1e;
-  --pane-bg: #f4f4f5;
-  --input-border: #d9dbe0;
-  --z-menu: 60;
+  /* layers */
   --z-drawer: 40;
   --z-pane: 30;
+  --z-menu: 60;
   --z-modal: 70;
   --z-toast: 90;
+
+  /* ---- legacy aliases (screens not yet restyled) ---- */
+  --stage: var(--bg);
+  --panel: var(--surface);
+  --panel-radius: var(--radius-lg);
+  --sidebar: var(--surface);
+  --row-hover: #f6f7fb;
+  --row-highlight: #fffbea;
+  --primary: var(--accent);
+  --primary-text: #fff;
+  --secondary: #fff;
+  --link: var(--accent);
+  --selected-bg: var(--accent-soft);
+  --selected-text: var(--accent-text);
+  --sidebar-selected: var(--accent-soft);
+  --danger: #e5484d;
+  --overdue: var(--st-overdue);
+  --accordion-bg: var(--surface-2);
+  --banner-bg: #fff4dc;
+  --chip-blue-bg: var(--accent-soft);
+  --chip-blue-text: var(--accent-text);
+  --chip-grey-bg: #f1f3f6;
+  --chip-dark-bg: #e5e7eb;
+  --user-chip-bg: #f1f3f6;
+  --bar-done: var(--st-done);
+  --bar-progress: #86d6a1;
+  --bar-track: #eceef2;
+  --tooltip-bg: #1f2430;
+  --pane-bg: var(--bg);
+  --input-border: #d9dce3;
+  --rail-w: 0px;
 }
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
-body { font-family: var(--font); font-size: var(--fs-base); color: var(--text); background: var(--stage); -webkit-font-smoothing: antialiased; }
-a { color: var(--link); text-decoration: none; }
+body { font-family: var(--font); font-size: var(--fs-base); color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
+a { color: var(--accent); text-decoration: none; }
 button { font: inherit; }
+h1, h2, h3 { color: var(--text-title); }
 
-:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 input:focus-visible, textarea:focus-visible { outline: none; }
+::selection { background: var(--accent-soft); }

@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowRight, Eye, MessageSquare, MessagesSquare, MoreVertical, Plus, Smile, SquareCode } from 'lucide-react';
+import { ArrowRight, MessageSquare, MessagesSquare } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { EmptyState } from './EmptyState';
-import { IconButton } from './IconButton';
 import './pane.css';
 
 export interface ConversationMessage { id: string | number; author: string; avatarSrc?: string; time: string; body: ReactNode }
@@ -21,11 +20,10 @@ export function Conversation({ messages = [], dateLabel, onSend }: ConversationP
   return (
     <aside className="conv" aria-label="Conversations">
       <header className="conv-head"><MessageSquare size={16} /><h2>Conversations</h2></header>
-      <div className="conv-sub"><IconButton icon={<MoreVertical size={15} />} label="Conversation options" /></div>
       <div className="conv-list">
         {messages.length === 0 ? (
           <div className="conv-empty">
-            <EmptyState icon={<MessagesSquare size={64} strokeWidth={1.4} />} title="Initiate a conversation" text="Have relevant conversations with your project team" />
+            <EmptyState icon={<MessagesSquare />} title="Start a conversation" text="Discuss this with your project team. Messages are saved with the task." />
           </div>
         ) : (
           <>
@@ -45,10 +43,6 @@ export function Conversation({ messages = [], dateLabel, onSend }: ConversationP
       <div className="conv-composer">
         <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a message" aria-label="Type a message" onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} />
         <div className="conv-tools">
-          <IconButton icon={<Plus size={16} />} label="Add" noTooltip />
-          <IconButton icon={<Eye size={16} />} label="Visibility" noTooltip />
-          <IconButton icon={<SquareCode size={16} />} label="Formatting" noTooltip />
-          <IconButton icon={<Smile size={16} />} label="Emoji" noTooltip />
           <button type="button" className="conv-send" aria-label="Send" onClick={send} disabled={!text.trim()}><ArrowRight size={16} /></button>
         </div>
       </div>

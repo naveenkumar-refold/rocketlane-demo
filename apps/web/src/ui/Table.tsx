@@ -38,7 +38,7 @@ export interface TableProps<T> {
   'aria-label'?: string;
 }
 
-export function Table<T>({ columns, rows, rowKey, onRowClick, highlight, selectedKey, sort, onSortChange, addRow, footer, empty, gutter = 0, rowHeight = 39, gutterCell, className, ...aria }: TableProps<T>) {
+export function Table<T>({ columns, rows, rowKey, onRowClick, highlight, selectedKey, sort, onSortChange, addRow, footer, empty, gutter = 0, rowHeight = 44, gutterCell, className, ...aria }: TableProps<T>) {
   const total = columns.reduce((s, c) => s + (c.width ?? 160), 0) + gutter;
   const colSpan = columns.length + (gutter ? 1 : 0);
   return (

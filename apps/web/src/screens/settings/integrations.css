@@ -1,0 +1,12 @@
+.int-wrap { display: flex; flex-direction: column; gap: 20px; }
+.int-hero { display: flex; align-items: center; gap: 20px; padding: 24px; color: inherit; text-decoration: none; border-left: 4px solid #2684ff; }
+.int-hero-main { flex: 1; min-width: 0; }
+.int-hero-title { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: var(--fw-semibold); }
+.int-hero p { margin: 6px 0 0; color: var(--text-muted); max-width: 640px; line-height: 1.5; }
+.int-meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; font-size: var(--fs-sm); color: var(--text); }
+.int-meta b { color: var(--text-muted); font-weight: var(--fw-medium); margin-right: 4px; }
+.int-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+.int-mini { display: flex; gap: 14px; padding: 18px; color: inherit; text-decoration: none; align-items: flex-start; }
+.int-mini p { margin: 4px 0 0; color: var(--text-muted); font-size: var(--fs-sm); line-height: 1.45; }
+.int-mini-ico { width: 36px; height: 36px; flex: none; border-radius: 10px; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; }
+.int-wrap > * { flex: none; }

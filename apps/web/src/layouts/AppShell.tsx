@@ -1,70 +1,126 @@
-import { Outlet, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { Bell, Building2, ClipboardCheck, Gift, House, LayoutDashboard, ListChecks, MessageSquareText, Presentation, Search, UserCog, Settings, Wrench } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { api } from '../api';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { ChevronsLeft, ChevronsRight, ClipboardCheck, House, LayoutDashboard, ListChecks, Plug, Settings, Wrench } from 'lucide-react';
+import { avatarColor } from '../ui/colors';
 import { Avatar } from '../ui/Avatar';
 import { Menu } from '../ui/Menu';
 import { Tooltip } from '../ui/Tooltip';
 import { RocketlaneMark } from '../ui/BrandIcons';
+import { cx } from '../ui/cx';
+import { useGet, useLookups, useMe } from '../data/hooks';
 import { PaneHost } from './PaneHost';
 import './shell.css';
 
-interface RailItem { key: string; label: string; to?: string; icon: ReactNode; match: (path: string) => boolean }
+const COLLAPSE_KEY = 'rl.sidebar.collapsed';
+const RECENT_KEY = 'rl.recentProjects';
+const ADVANCED_JIRA = '/settings/integrations/advanced-jira';
 
-const TOP: RailItem[] = [
-  { key: 'search', label: 'Search', icon: <Search size={16} />, match: () => false },
-  { key: 'notifications', label: 'Notifications', icon: <Bell size={16} />, match: () => false },
-  { key: 'home', label: 'Home (H)', to: '/', icon: <House size={16} />, match: (p) => p === '/' || p.startsWith('/settings') || p.startsWith('/__') },
-  { key: 'dashboards', label: 'Dashboards', to: '/dashboards', icon: <Presentation size={16} />, match: (p) => p.startsWith('/dashboards') },
-  { key: 'customers', label: 'Customers', to: '/customers', icon: <Building2 size={16} />, match: (p) => p.startsWith('/customers') },
-  { key: 'projects', label: 'Projects', to: '/projects', icon: <ClipboardCheck size={16} />, match: (p) => p.startsWith('/projects') },
-  { key: 'tasks', label: 'Tasks', to: '/tasks', icon: <ListChecks size={16} />, match: (p) => p.startsWith('/tasks') },
-  { key: 'people', label: 'People', to: '/people', icon: <UserCog size={16} />, match: (p) => p.startsWith('/people') },
-  { key: 'templates', label: 'Templates', to: '/templates', icon: <LayoutDashboard size={16} />, match: (p) => p.startsWith('/templates') },
-];
+interface ProjectRow { projectId: number; name: string; logo: { text: string; color: string } }
 
-function RailButton({ item, active }: { item: RailItem; active: boolean }) {
-  const cls = active ? 'rail-btn is-active' : 'rail-btn';
-  return (
-    <Tooltip label={item.label} side="right">
-      {item.to ? (
-        <NavLink to={item.to} end className={cls} aria-label={item.label} aria-current={active ? 'page' : undefined}>{item.icon}</NavLink>
-      ) : (
-        <button type="button" className={cls} aria-label={item.label}>{item.icon}</button>
-      )}
-    </Tooltip>
-  );
+function readJson<T>(key: string, fallback: T): T {
+  try { const v = localStorage.getItem(key); return v ? (JSON.parse(v) as T) : fallback; } catch { return fallback; }
 }
 
-/** Left icon rail + #ECECEC stage + white rounded panel. Routes render inside the panel; the task pane overlays it. */
+/** The 5 most recently opened projects (tracked in localStorage), padded with the list order. */
+function useRecentProjects(pathname: string): ProjectRow[] {
+  const q = useGet<{ data: ProjectRow[] }>(['projects'], '/app/projects');
+  const [recent, setRecent] = useState<number[]>(() => readJson<number[]>(RECENT_KEY, []));
+  const current = /^\/projects\/(\d+)/.exec(pathname)?.[1];
+  useEffect(() => {
+    if (!current) return;
+    const id = Number(current);
+    setRecent((r) => {
+      const next = [id, ...r.filter((x) => x !== id)].slice(0, 10);
+      try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
+      return next;
+    });
+  }, [current]);
+  return useMemo(() => {
+    const all = q.data?.data ?? [];
+    const byId = new Map(all.map((p) => [p.projectId, p]));
+    const picked: ProjectRow[] = [];
+    for (const id of recent) { const p = byId.get(id); if (p && picked.length < 5) picked.push(p); }
+    for (const p of all) { if (picked.length >= 5) break; if (!picked.includes(p)) picked.push(p); }
+    return picked;
+  }, [q.data, recent]);
+}
+
+interface NavItemProps { to: string; label: string; icon: ReactNode; active: boolean; collapsed: boolean; testId?: string }
+
+function NavItem({ to, label, icon, active, collapsed, testId }: NavItemProps) {
+  const link = (
+    <NavLink to={to} end className={cx('nav-item', active && 'is-active')} aria-label={collapsed ? label : undefined} aria-current={active ? 'page' : undefined} data-testid={testId}>
+      <span className="nav-icon">{icon}</span>
+      {!collapsed && <span className="nav-label">{label}</span>}
+    </NavLink>
+  );
+  return collapsed ? <Tooltip label={label} side="right" className="nav-tip">{link}</Tooltip> : link;
+}
+
+/** Collapsible sidebar + soft canvas. Routes render in <main>; the task pane overlays everything. */
 export function AppShell() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const me = useQuery({ queryKey: ['me'], queryFn: () => api<{ firstName: string; lastName: string }>('/app/me') });
-  const name = me.data ? `${me.data.firstName} ${me.data.lastName}` : 'Shrey Jariwala';
+  const me = useMe();
+  const lookups = useLookups();
+  const [collapsed, setCollapsed] = useState(() => readJson<boolean>(COLLAPSE_KEY, false));
+  const recent = useRecentProjects(pathname);
+  const toggle = () => setCollapsed((c) => { const n = !c; try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify(n)); } catch { /* ignore */ } return n; });
+  const name = me.data ? `${me.data.firstName} ${me.data.lastName}` : 'Account';
+  const workspace = lookups.data?.companies.find((c) => c.isAccountCompany)?.name ?? 'Rocketlane';
+  const onJira = pathname.startsWith(ADVANCED_JIRA);
+  const onSettings = pathname.startsWith('/settings') && !onJira;
+  const projectsActive = pathname === '/projects' || pathname === '/projects/new';
   return (
     <div className="shell">
-      <nav className="rail" aria-label="Main">
-        <div className="rail-logo" aria-hidden><RocketlaneMark size={18} /></div>
-        <div className="rail-group">
-          {TOP.map((it) => <RailButton key={it.key} item={it} active={it.match(pathname)} />)}
+      <nav className={cx('sidebar', collapsed && 'is-collapsed')} aria-label="Main" data-testid="sidebar">
+        <div className="sb-head">
+          <Link to="/" className="sb-brand" aria-label={workspace}>
+            <RocketlaneMark size={24} />
+            {!collapsed && <span className="sb-workspace">{workspace}</span>}
+          </Link>
+          <button type="button" className="sb-toggle" onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed}>
+            {collapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+          </button>
         </div>
-        <div className="rail-group rail-bottom">
-          <RailButton item={{ key: 'gift', label: "What's new", icon: <Gift size={16} />, match: () => false }} active={false} />
-          <RailButton item={{ key: 'chat', label: 'Help and support', icon: <MessageSquareText size={16} />, match: () => false }} active={false} />
+        <div className="nav-group">
+          <NavItem to="/" label="Home" icon={<House size={18} />} active={pathname === '/'} collapsed={collapsed} />
+          <NavItem to="/projects" label="Projects" icon={<ClipboardCheck size={18} />} active={projectsActive} collapsed={collapsed} />
+          {!collapsed && recent.length > 0 && (
+            <div className="nav-sub" aria-label="Recent projects">
+              {recent.map((p) => {
+                const on = pathname.startsWith(`/projects/${p.projectId}`);
+                return (
+                  <Link key={p.projectId} to={`/projects/${p.projectId}/overview`} className={cx('nav-subitem', on && 'is-active')} aria-current={on ? 'page' : undefined} title={p.name}>
+                    <span className="nav-dot" style={{ background: p.logo?.color ?? avatarColor(p.name) }} />
+                    <span className="nav-label">{p.name}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+          <NavItem to="/tasks" label="Tasks" icon={<ListChecks size={18} />} active={pathname.startsWith('/tasks')} collapsed={collapsed} />
+          <NavItem to="/templates" label="Templates" icon={<LayoutDashboard size={18} />} active={pathname.startsWith('/templates')} collapsed={collapsed} />
+          <NavItem to={ADVANCED_JIRA} label="Integrations" icon={<Plug size={18} />} active={onJira} collapsed={collapsed} />
+        </div>
+        <div className="nav-group nav-bottom">
+          <NavItem to="/settings/integrations" label="Settings" icon={<Settings size={18} />} active={onSettings} collapsed={collapsed} />
+          <NavItem to="/__dev" label="Dev panel" icon={<Wrench size={18} />} active={pathname.startsWith('/__dev')} collapsed={collapsed} />
           <Menu
             align="left"
-            placement="top-right"
-            header={name}
+            placement="top"
+            header={me.data?.email ?? name}
             items={[
-              { label: 'Settings', icon: <Settings size={16} />, onSelect: () => { navigate('/settings/integrations'); } },
-              { label: 'Dev panel', icon: <Wrench size={16} />, onSelect: () => { navigate('/__dev'); } },
+              { label: 'Settings', icon: <Settings size={16} />, onSelect: () => navigate('/settings/integrations') },
+              { label: 'Dev panel', icon: <Wrench size={16} />, onSelect: () => navigate('/__dev') },
+              { type: 'separator' },
+              { label: collapsed ? 'Expand sidebar' : 'Collapse sidebar', icon: collapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />, onSelect: toggle },
             ]}
             trigger={(p) => (
-              <Tooltip label={name} side="right">
-                <button type="button" className="rail-avatar" aria-label="Account menu" {...p}><Avatar name={name} size={24} color="#f0606d" /></button>
-              </Tooltip>
+              <button type="button" className="nav-user" aria-label="Account menu" {...p}>
+                <Avatar name={name} size={26} />
+                {!collapsed && <span className="nav-label">{name}</span>}
+              </button>
             )}
           />
         </div>

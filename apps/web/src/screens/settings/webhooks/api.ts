@@ -28,3 +28,20 @@ export function useInvalidate() {
 
 export const fmtTime = (ms: number | null | undefined) => (ms ? new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
 export const fmtDate = (ms: number | null | undefined) => (ms ? new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
+
+/** "just now", "5 min ago", "3 h ago", "2 d ago". */
+export function relTime(ms: number | null | undefined, now = Date.now()): string {
+  if (!ms) return '—';
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 45) return 'just now';
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  if (s < 86400 * 30) return `${Math.round(s / 86400)} d ago`;
+  return fmtDate(ms);
+}
+
+export const TRIGGER_LABELS: Record<string, string> = {
+  TASK_CREATED: 'Task created', TASK_UPDATED: 'Task updated', TASK_DELETED: 'Task deleted',
+  PROJECT_CREATED: 'Project created', PROJECT_UPDATED: 'Project updated', PROJECT_ARCHIVED: 'Project archived', PROJECT_DELETED: 'Project deleted',
+  PHASE_CREATED: 'Phase created', PHASE_UPDATED: 'Phase updated', PHASE_DELETED: 'Phase deleted',
+};

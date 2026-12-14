@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IntegrationProvider } from '@rl/shared';
 import { api } from '../../api';
 
@@ -29,3 +29,18 @@ export function useJiraRefresh() {
 
 /** Admin simulation endpoints (dev panel only). */
 export const ADMIN_HEADERS = { 'x-admin-token': 'dev-admin-token' };
+
+/** Linked projects (workspace-wide). There is no list RPC, so this reads each project's link; the result is shared with the project chip's cache. */
+export function useLinkedProjects(enabled = true) {
+  const projects = useQuery({ queryKey: ['projects'], queryFn: () => api<{ data: Array<{ projectId: number; name: string }> }>('/app/projects'), enabled });
+  const links = useQueries({
+    queries: (projects.data?.data ?? []).map((p) => ({
+      queryKey: ['jira', 'getProjectLink', p.projectId],
+      queryFn: () => jira('getProjectLink', p.projectId),
+      staleTime: 10_000,
+    })),
+  });
+  const ready = projects.isSuccess && links.every((l) => l.isSuccess);
+  const linked = (projects.data?.data ?? []).flatMap((p, i) => (links[i]?.data ? [{ project: p, link: links[i]!.data! }] : []));
+  return { ready, linked };
+}

@@ -1,25 +1,60 @@
-import { Settings2 } from 'lucide-react';
-import { IntegrationCard } from '../../ui/IntegrationCard';
+import { Link } from 'react-router-dom';
+import { ArrowRight, KeyRound, Plug, Webhook, Zap } from 'lucide-react';
+import { Button } from '../../ui/Button';
 import { PageHeader } from '../../ui/PageHeader';
-import { INTEGRATIONS } from '../gallery/Demo20Integrations';
+import { Skeleton } from '../../ui/Skeleton';
+import { StatusPill } from '../../ui/StatusPill';
+import { JiraMark } from '../../ui/BrandIcons';
+import { useJira } from '../../integrations/jira/rpc';
+import { relTime } from './webhooks/api';
+import './integrations.css';
 
-const ADVANCED_JIRA = {
-  key: 'advanced-jira',
-  name: 'Advanced Jira',
-  description: 'Two-way sync between Rocketlane projects and Jira spaces: map projects, phases, tasks and subtasks to work items, sync fields both ways, and track every sync in one place.',
-};
-const LINKS: Record<string, string> = { jira: '/settings/integrations/jira', 'advanced-jira': '/settings/integrations/advanced-jira' };
+const MORE = [
+  { to: '/settings/webhooks', icon: <Webhook size={18} />, title: 'Webhooks', text: 'Notify your app when tasks and projects change, and inspect every delivery.' },
+  { to: '/settings/api', icon: <KeyRound size={18} />, title: 'API keys', text: 'Create keys to call the Rocketlane API from scripts and services.' },
+  { to: '/settings/automations', icon: <Zap size={18} />, title: 'Automations', text: 'Choose which events send a webhook, with optional filters.' },
+];
 
-/** Screen 20: integrations grid, with an "Advanced Jira" card right after Jira. */
+/** Settings → Integrations: Advanced Jira as the hero, with links to the developer surface. */
 export function IntegrationsScreen() {
-  const jiraIdx = INTEGRATIONS.findIndex((i) => i.key === 'jira');
-  const jira = INTEGRATIONS[jiraIdx]!;
-  const cards = [...INTEGRATIONS.slice(0, jiraIdx + 1), { ...ADVANCED_JIRA, logo: jira.logo }, ...INTEGRATIONS.slice(jiraIdx + 1)];
+  const conn = useJira('getConnection', []);
+  const c = conn.data;
+  const status = !c ? { kind: 'neutral' as const, label: 'Not connected' }
+    : c.status === 'connected' ? { kind: 'done' as const, label: 'Connected' }
+    : c.status === 'token_error' ? { kind: 'blocked' as const, label: 'Needs reconnecting' }
+    : { kind: 'neutral' as const, label: 'Disconnected' };
+  const connected = c?.status === 'connected';
   return (
     <>
-      <PageHeader icon={<Settings2 size={18} />} title="Integrations" />
-      <div className="int-grid">
-        {cards.map((i) => <IntegrationCard key={i.key} name={i.name} logo={i.logo} description={i.description} to={LINKS[i.key]} />)}
+      <PageHeader icon={<Plug size={18} />} title="Integrations" subtitle="Connect Rocketlane to Jira and manage the developer surface." />
+      <div className="scroll page-pad int-wrap">
+        <Link to="/settings/integrations/advanced-jira" className="card card-interactive int-hero" data-testid="int-jira-card">
+          <JiraMark size={48} />
+          <div className="int-hero-main">
+            <div className="int-hero-title">
+              Advanced Jira
+              {conn.isLoading ? <Skeleton w={90} h={22} r={11} /> : <StatusPill kind={status.kind} dot label={status.label} />}
+            </div>
+            <p>Two-way sync between Rocketlane projects and Jira spaces. Map projects, phases, tasks and subtasks to work items and follow every sync in the logs.</p>
+            {c && (
+              <div className="int-meta">
+                <span><b>Site</b> {c.site}</span>
+                <span><b>Account</b> {c.accountEmail}</span>
+                {c.setup && <span><b>Setup</b> {c.setup === 'single' ? 'One Jira space' : 'Space per project'}</span>}
+                <span><b>Last sync</b> {relTime(c.lastSuccessAt)}</span>
+              </div>
+            )}
+          </div>
+          <Button variant={connected ? 'secondary' : 'primary'} trailing={<ArrowRight size={15} />} tabIndex={-1}>{connected ? 'Open' : 'Connect'}</Button>
+        </Link>
+        <div className="int-grid">
+          {MORE.map((m) => (
+            <Link key={m.to} to={m.to} className="card card-interactive int-mini">
+              <span className="int-mini-ico">{m.icon}</span>
+              <div><div className="card-title">{m.title}</div><p>{m.text}</p></div>
+            </Link>
+          ))}
+        </div>
       </div>
     </>
   );

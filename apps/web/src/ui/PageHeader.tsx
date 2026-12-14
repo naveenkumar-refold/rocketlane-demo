@@ -6,12 +6,12 @@ export interface PageHeaderProps {
   title: ReactNode;
   subtitle?: ReactNode;
   actions?: ReactNode;
-  /** Small blue link above the title, e.g. "Integrations". */
+  /** Small link above the title, e.g. "Integrations". */
   back?: ReactNode;
   bordered?: boolean;
 }
 
-export function PageHeader({ icon, title, subtitle, actions, back, bordered = true }: PageHeaderProps) {
+export function PageHeader({ icon, title, subtitle, actions, back, bordered = false }: PageHeaderProps) {
   return (
     <header className={bordered ? 'page-header is-bordered' : 'page-header'}>
       <div className="page-header-main">

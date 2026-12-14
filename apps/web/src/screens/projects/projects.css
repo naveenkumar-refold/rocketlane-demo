@@ -1,0 +1,16 @@
+.at-top { padding-top: 4px; }
+.pj-name { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.pj-name-text { display: flex; flex-direction: column; min-width: 0; }
+.pj-name-text b { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj-name-text small { font-size: var(--fs-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj-prog { display: flex; align-items: center; gap: 10px; } .pj-prog .pbar { flex: 1; } .pj-prog > span { width: 34px; text-align: right; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.phase-steps { display: inline-flex; align-items: center; } .phase-steps svg + svg { margin-left: -3px; }
+.pj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; overflow: auto; align-content: start; padding: 2px 2px 20px; flex: 1; min-height: 0; }
+.pj-card { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.pj-card-top { display: flex; align-items: center; gap: 12px; } .pj-card-top .pj-name-text { flex: 1; }
+.pj-card-mid { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pj-card-foot { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-sm); color: var(--text-muted); padding-top: 10px; border-top: 1px solid #f0f1f4; }
+
+/* Keep long phase names inside the Current phase column. */
+.pj-phase { min-width: 0; max-width: 100%; }
+.pj-phase-chip { display: inline-block; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
