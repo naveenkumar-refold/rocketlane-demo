@@ -147,6 +147,7 @@ export class RequestValidator {
           let path = jsonPointerToPath(e.instancePath);
           if (e.keyword === 'required') path = [path, (e.params as any).missingProperty].filter(Boolean).join('.');
           if (e.keyword === 'additionalProperties') path = [path, (e.params as any).additionalProperty].filter(Boolean).join('.');
+          if (e.keyword === 'minimum' && path === 'minutes' && typeof (probe as any)?.minutes === 'number' && (probe as any).minutes < 0) throw badRequest('Minutes is negative', 'minutes');
           throw badRequest(`${path || 'body'} ${e.message ?? 'is invalid'}`, path || undefined);
         }
       }

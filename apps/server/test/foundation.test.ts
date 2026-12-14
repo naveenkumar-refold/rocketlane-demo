@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { testApp, auth } from './helpers.js';
+import { handlers } from '../src/api/handlers.js';
 
 let app: FastifyInstance;
 beforeAll(async () => { app = await testApp(); });
@@ -18,11 +19,12 @@ describe('foundation', () => {
     expect(r.json()).toEqual({ errors: [{ errorCode: 'NOT_AUTHORIZED', errorMessage: 'Not Authorized: User not authorized' }] });
   });
 
-  it('authenticated request reaches a real handler; later-stage operations stay 501', async () => {
+  it('authenticated request reaches a real handler; every operation has a handler', async () => {
     const ok = await app.inject({ method: 'GET', url: '/api/1.0/tasks', headers: auth });
     expect(ok.statusCode).toBe(200);
-    const stub = await app.inject({ method: 'GET', url: '/api/1.0/invoices', headers: auth });
-    expect(stub.statusCode).toBe(501);
+    const inv = await app.inject({ method: 'GET', url: '/api/1.0/invoices', headers: auth });
+    expect(inv.statusCode).toBe(200);
+    for (const o of app.spec.operations) expect(handlers[o.operationId], o.operationId).toBeTypeOf('function');
   });
 
   it('ids start at 200', async () => {
