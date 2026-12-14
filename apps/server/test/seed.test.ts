@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { testApp, call } from './helpers.js';
 import { schema } from '../src/db/client.js';
-import { resetAndSeed } from '../src/db/seed/index.js';
+import { resetAndSeed, seedIfEmpty } from '../src/db/seed/index.js';
 
 let app: FastifyInstance;
 beforeAll(async () => { app = await testApp(); });
@@ -171,5 +171,20 @@ describe('seed', () => {
     const before = await snap();
     await resetAndSeed(app.db);
     expect(await snap()).toBe(before);
+  });
+});
+
+describe('seedIfEmpty on a database from an older stage', () => {
+  it('rebuilds a database that has users but no statuses, so projects can be created', async () => {
+    const old = await testApp();
+    try {
+      await old.db.delete(schema.projects);
+      await old.db.delete(schema.statuses);
+      await seedIfEmpty(old.db);
+      expect((await old.db.select().from(schema.statuses)).length).toBeGreaterThan(0);
+      const created = await call(old, 'POST', '/projects', { body: { projectName: 'After reseed', customer: { companyName: 'Acme' }, status: { value: 1 } } });
+      expect(created.status).toBe(201);
+      expect(created.body.status).toMatchObject({ value: 1, label: 'Proposed' });
+    } finally { await old.close(); }
   });
 });

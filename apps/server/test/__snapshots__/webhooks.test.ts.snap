@@ -8,7 +8,12 @@ exports[`payloads > TASK_CREATED / UPDATED (rename) / DELETED match the Part 4 e
       "assignees": {},
       "atRisk": false,
       "billable": true,
-      "budgets": [],
+      "budgets": [
+        {
+          "budgetId": "<budgetId>",
+          "budgetName": "Default Project Budget",
+        },
+      ],
       "createdAt": "<createdAt>",
       "createdBy": {
         "emailId": "shrey.jariwala@refold.example",
@@ -77,7 +82,12 @@ exports[`payloads > TASK_CREATED / UPDATED (rename) / DELETED match the Part 4 e
       "assignees": {},
       "atRisk": false,
       "billable": true,
-      "budgets": [],
+      "budgets": [
+        {
+          "budgetId": "<budgetId>",
+          "budgetName": "Default Project Budget",
+        },
+      ],
       "createdAt": "<createdAt>",
       "createdBy": {
         "emailId": "shrey.jariwala@refold.example",
@@ -157,7 +167,12 @@ exports[`payloads > TASK_CREATED / UPDATED (rename) / DELETED match the Part 4 e
       "assignees": {},
       "atRisk": false,
       "billable": true,
-      "budgets": [],
+      "budgets": [
+        {
+          "budgetId": "<budgetId>",
+          "budgetName": "Default Project Budget",
+        },
+      ],
       "createdAt": "<createdAt>",
       "createdBy": {
         "emailId": "shrey.jariwala@refold.example",

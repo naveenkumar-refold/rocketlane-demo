@@ -34,8 +34,21 @@ export async function isEmpty(db: DB): Promise<boolean> {
   return Number(r[0]?.n ?? 0) === 0;
 }
 
+/**
+ * True when the database was seeded by an older stage of the mock (users exist but reference data such as
+ * statuses doesn't). Such a database can't create projects or tasks, so it is rebuilt.
+ */
+export async function isIncomplete(db: DB): Promise<boolean> {
+  const r = await db.all<{ n: number }>(sql`SELECT COUNT(*) AS n FROM statuses`);
+  return Number(r[0]?.n ?? 0) === 0;
+}
+
 export async function seedIfEmpty(db: DB) {
-  if (await isEmpty(db)) await seed(db);
+  if (await isEmpty(db)) { await seed(db); return; }
+  if (await isIncomplete(db)) {
+    console.warn('[seed] Database has no reference data (seeded by an older version); resetting and reseeding it.');
+    await resetAndSeed(db);
+  }
 }
 
 export async function resetAndSeed(db: DB) {
