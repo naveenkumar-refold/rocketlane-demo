@@ -41,14 +41,14 @@ export interface TimeOffInput {
   notifyUsers?: { projectOwners?: boolean; others?: UserInput[] }; durationInMinutes?: number;
 }
 
-/** Per-day duration: FULL_DAY = capacity / working days, HALF_DAY = half of it, CUSTOM = the given value capped at the capacity. */
+/** Per-day duration: FULL_DAY = capacity / working days, HALF_DAY = half of it, CUSTOM = the given value capped at one working day (D49). */
 export function timeOffDuration(capacity: number | null | undefined, type: string, custom?: number): number {
   const cap = capacity ?? DEFAULT_CAPACITY;
   const day = Math.round(cap / WORKING_DAYS_PER_WEEK);
   if (type === 'FULL_DAY') return day;
   if (type === 'HALF_DAY') return Math.round(day / 2);
   if (isNil(custom)) throw badRequest('durationInMinutes is required for CUSTOM time-offs', 'durationInMinutes');
-  return Math.min(custom, cap);
+  return Math.min(custom, day);
 }
 
 export async function createTimeOff(ctx: ServiceContext, input: TimeOffInput) {
