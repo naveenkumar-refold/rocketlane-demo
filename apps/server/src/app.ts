@@ -12,7 +12,7 @@ import { RlError, serverError, badRequest } from './lib/errors.js';
 import { publicApi } from './api/index.js';
 import { appApi } from './app-api/index.js';
 import { adminApi } from './admin/index.js';
-import { setupWebhooks } from './webhooks/index.js';
+import { setupWebhooks, faultHook } from './webhooks/index.js';
 import { createProvider, setupIntegrations } from './integrations/index.js';
 
 export async function buildApp(overrides: Partial<Config> = {}): Promise<FastifyInstance> {
@@ -54,6 +54,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
     reply.code(e.statusCode).send(e.toBody());
   });
 
+  app.addHook('onRequest', faultHook(app));
   await app.register(publicApi);
   await app.register(appApi);
   await app.register(adminApi);

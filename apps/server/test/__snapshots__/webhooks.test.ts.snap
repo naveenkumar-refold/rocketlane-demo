@@ -1,0 +1,219 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`payloads > TASK_CREATED / UPDATED (rename) / DELETED match the Part 4 envelope > TASK_CREATED 1`] = `
+{
+  "data": {
+    "task": {
+      "archived": false,
+      "assignees": {},
+      "atRisk": false,
+      "billable": true,
+      "budgets": [],
+      "createdAt": "<createdAt>",
+      "createdBy": {
+        "emailId": "shrey.jariwala@refold.example",
+        "firstName": "Shrey",
+        "lastName": "Jariwala",
+        "userId": "<userId>",
+      },
+      "csatEnabled": false,
+      "dependencies": [],
+      "fields": [],
+      "followers": {
+        "members": [],
+        "placeholders": [],
+      },
+      "private": false,
+      "progress": 0,
+      "project": {
+        "projectId": "<projectId>",
+        "projectName": "Acme Onboarding",
+      },
+      "revenueRecognitionDetails": [],
+      "revenueRecognitionTask": false,
+      "status": {
+        "label": "To do",
+        "value": 1,
+      },
+      "taskId": "<taskId>",
+      "taskName": "Hook me",
+      "totalAllocatedMins": 0,
+      "type": "TASK",
+      "updatedAt": "<updatedAt>",
+      "updatedBy": {
+        "emailId": "shrey.jariwala@refold.example",
+        "firstName": "Shrey",
+        "lastName": "Jariwala",
+        "userId": "<userId>",
+      },
+    },
+  },
+  "eventId": "<uuid>",
+  "eventOccurredAt": "<eventOccurredAt>",
+  "eventTriggeredAt": "<eventTriggeredAt>",
+  "eventType": "TASK_CREATED",
+  "resourceType": "TASK",
+  "source": {
+    "actor": {
+      "emailId": "shrey.jariwala@refold.example",
+      "firstName": "Shrey",
+      "lastName": "Jariwala",
+      "userId": "<userId>",
+    },
+    "webhook": {
+      "webhookId": "<webhookId>",
+      "webhookName": "Receiver",
+    },
+  },
+  "version": "1.0",
+}
+`;
+
+exports[`payloads > TASK_CREATED / UPDATED (rename) / DELETED match the Part 4 envelope > TASK_DELETED 1`] = `
+{
+  "data": {
+    "task": {
+      "archived": false,
+      "assignees": {},
+      "atRisk": false,
+      "billable": true,
+      "budgets": [],
+      "createdAt": "<createdAt>",
+      "createdBy": {
+        "emailId": "shrey.jariwala@refold.example",
+        "firstName": "Shrey",
+        "lastName": "Jariwala",
+        "userId": "<userId>",
+      },
+      "csatEnabled": false,
+      "dependencies": [],
+      "fields": [],
+      "followers": {
+        "members": [],
+        "placeholders": [],
+      },
+      "private": false,
+      "progress": 0,
+      "project": {
+        "projectId": "<projectId>",
+        "projectName": "Acme Onboarding",
+      },
+      "revenueRecognitionDetails": [],
+      "revenueRecognitionTask": false,
+      "status": {
+        "label": "To do",
+        "value": 1,
+      },
+      "taskId": "<taskId>",
+      "taskName": "Hook me renamed",
+      "totalAllocatedMins": 0,
+      "type": "TASK",
+      "updatedAt": "<updatedAt>",
+      "updatedBy": {
+        "emailId": "shrey.jariwala@refold.example",
+        "firstName": "Shrey",
+        "lastName": "Jariwala",
+        "userId": "<userId>",
+      },
+    },
+  },
+  "eventId": "<uuid>",
+  "eventOccurredAt": "<eventOccurredAt>",
+  "eventTriggeredAt": "<eventTriggeredAt>",
+  "eventType": "TASK_DELETED",
+  "resourceType": "TASK",
+  "source": {
+    "actor": {
+      "emailId": "shrey.jariwala@refold.example",
+      "firstName": "Shrey",
+      "lastName": "Jariwala",
+      "userId": "<userId>",
+    },
+    "webhook": {
+      "webhookId": "<webhookId>",
+      "webhookName": "Receiver",
+    },
+  },
+  "version": "1.0",
+}
+`;
+
+exports[`payloads > TASK_CREATED / UPDATED (rename) / DELETED match the Part 4 envelope > TASK_UPDATED 1`] = `
+{
+  "changeLog": {
+    "changedFields": [
+      "taskName",
+    ],
+    "from": {
+      "taskName": "Hook me",
+    },
+    "to": {
+      "taskName": "Hook me renamed",
+    },
+  },
+  "data": {
+    "task": {
+      "archived": false,
+      "assignees": {},
+      "atRisk": false,
+      "billable": true,
+      "budgets": [],
+      "createdAt": "<createdAt>",
+      "createdBy": {
+        "emailId": "shrey.jariwala@refold.example",
+        "firstName": "Shrey",
+        "lastName": "Jariwala",
+        "userId": "<userId>",
+      },
+      "csatEnabled": false,
+      "dependencies": [],
+      "fields": [],
+      "followers": {
+        "members": [],
+        "placeholders": [],
+      },
+      "private": false,
+      "progress": 0,
+      "project": {
+        "projectId": "<projectId>",
+        "projectName": "Acme Onboarding",
+      },
+      "revenueRecognitionDetails": [],
+      "revenueRecognitionTask": false,
+      "status": {
+        "label": "To do",
+        "value": 1,
+      },
+      "taskId": "<taskId>",
+      "taskName": "Hook me renamed",
+      "totalAllocatedMins": 0,
+      "type": "TASK",
+      "updatedAt": "<updatedAt>",
+      "updatedBy": {
+        "emailId": "shrey.jariwala@refold.example",
+        "firstName": "Shrey",
+        "lastName": "Jariwala",
+        "userId": "<userId>",
+      },
+    },
+  },
+  "eventId": "<uuid>",
+  "eventOccurredAt": "<eventOccurredAt>",
+  "eventTriggeredAt": "<eventTriggeredAt>",
+  "eventType": "TASK_UPDATED",
+  "resourceType": "TASK",
+  "source": {
+    "actor": {
+      "emailId": "shrey.jariwala@refold.example",
+      "firstName": "Shrey",
+      "lastName": "Jariwala",
+      "userId": "<userId>",
+    },
+    "webhook": {
+      "webhookId": "<webhookId>",
+      "webhookName": "Receiver",
+    },
+  },
+  "version": "1.0",
+}
+`;
