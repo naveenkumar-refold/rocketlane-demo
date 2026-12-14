@@ -5,12 +5,18 @@ import type {
   ProjectLink, ProjectLinkPreview, RlObjectType, SetupMode, SpaceHierarchy, SyncLog,
 } from '@rl/shared';
 import { schema, nextId, type DB } from '../../db/client.js';
-import { badRequest, notFound, notImplemented } from '../../lib/errors.js';
+import type { EventBus } from '../../domain/bus.js';
+import type { Config } from '../../config.js';
+import { badRequest, notFound } from '../../lib/errors.js';
 import { buildDefaultMapping } from './defaults.js';
 import { listLogs, retryLog } from './logs.js';
 import * as store from './store.js';
 import { JIRA_PRIORITIES } from './seed.js';
 import { validateMapping } from './validation.js';
+import { locked, setEnv, type Env } from './env.js';
+import { handleRocketlaneEvent, ensureRetryHandlers } from './sync.js';
+import * as objects from './objects.js';
+import * as plink from './projectlink.js';
 
 export const INTEGRATION_ACCOUNT = 'safwaan@refold.example';
 
@@ -29,10 +35,15 @@ const toMapping = (r: MappingRow): Mapping => ({
   rules: r.rules as Mapping['rules'], updatedAt: r.updatedAt,
 });
 
-/** In-process fake Jira plus the integration's own state. Sync engine / linking / object controls arrive in stage 4b. */
+/** In-process fake Jira plus the integration's own state and its sync engine. */
 export class FakeJiraProvider implements IntegrationProvider {
   readonly kind = 'fake' as const;
-  constructor(private db: DB) {}
+  private env: Env;
+  constructor(private db: DB, deps?: { bus: EventBus; config: Config }) {
+    this.env = { db, bus: deps?.bus as EventBus, config: deps?.config as Config };
+    setEnv(this.env);
+    ensureRetryHandlers();
+  }
 
   // ---------------------------------------------------------------- connection
   private async connRow(): Promise<ConnRow | undefined> {
@@ -209,20 +220,27 @@ export class FakeJiraProvider implements IntegrationProvider {
 
   // ---------------------------------------------------------------- logs
   listLogs(q: { filter: 'all' | 'errors'; cursor?: string | null; limit?: number }): Promise<LogPage> { return listLogs(this.db, q); }
-  retryLog(logId: number): Promise<SyncLog> { return retryLog(this.db, logId); }
+  retryLog(logId: number): Promise<SyncLog> { return locked(() => retryLog(this.db, logId)); }
 
-  // ---------------------------------------------------------------- events in (4b)
-  async onRocketlaneEvent(_evt: DomainEvent): Promise<void> {}
+  // ---------------------------------------------------------------- events in
+  async onRocketlaneEvent(evt: DomainEvent): Promise<void> {
+    await locked(() => handleRocketlaneEvent(this.env, evt));
+  }
 
-  // ---------------------------------------------------------------- stage 4b
-  previewProjectLink(_projectId: number): Promise<ProjectLinkPreview> { throw notImplemented('provider.previewProjectLink'); }
-  linkProject(_projectId: number, _opts: LinkProjectOptions): Promise<ProjectLink> { throw notImplemented('provider.linkProject'); }
-  unlinkProject(_projectId: number): Promise<void> { throw notImplemented('provider.unlinkProject'); }
-  getProjectLink(_projectId: number): Promise<ProjectLink | null> { throw notImplemented('provider.getProjectLink'); }
-  getObjectLink(_type: RlObjectType, _id: number): Promise<ObjectLinkState> { throw notImplemented('provider.getObjectLink'); }
-  prepareCreate(_type: RlObjectType, _id: number): Promise<CreateDialogPrefill> { throw notImplemented('provider.prepareCreate'); }
-  createWorkItem(_type: RlObjectType, _id: number, _form: CreateWorkItemForm): Promise<ObjectLinkState> { throw notImplemented('provider.createWorkItem'); }
-  linkWorkItem(_type: RlObjectType, _id: number, _key: string): Promise<ObjectLinkState> { throw notImplemented('provider.linkWorkItem'); }
-  unlinkObject(_type: RlObjectType, _id: number): Promise<void> { throw notImplemented('provider.unlinkObject'); }
-  listProjectObjectLinks(_projectId: number): Promise<Record<string, string>> { throw notImplemented('provider.listProjectObjectLinks'); }
+  // ---------------------------------------------------------------- project link
+  previewProjectLink(projectId: number): Promise<ProjectLinkPreview> { return plink.previewProjectLink(this.env, projectId); }
+  linkProject(projectId: number, opts: LinkProjectOptions): Promise<ProjectLink> { return locked(() => plink.linkProject(this.env, projectId, opts)); }
+  unlinkProject(projectId: number): Promise<void> { return locked(() => plink.unlinkProject(this.env, projectId)); }
+  getProjectLink(projectId: number): Promise<ProjectLink | null> { return plink.toProjectLink(this.env, projectId); }
+
+  // ---------------------------------------------------------------- manual controls
+  getObjectLink(type: RlObjectType, id: number): Promise<ObjectLinkState> { return objects.getObjectLink(this.env, type, id); }
+  prepareCreate(type: RlObjectType, id: number): Promise<CreateDialogPrefill> { return objects.prepareCreate(this.env, type, id); }
+  createWorkItem(type: RlObjectType, id: number, form: CreateWorkItemForm): Promise<ObjectLinkState> { return locked(() => objects.createWorkItem(this.env, type, id, form)); }
+  linkWorkItem(type: RlObjectType, id: number, key: string): Promise<ObjectLinkState> { return locked(() => objects.linkWorkItem(this.env, type, id, key)); }
+  unlinkObject(type: RlObjectType, id: number): Promise<void> { return locked(() => objects.unlinkObject(this.env, type, id)); }
+  listProjectObjectLinks(projectId: number): Promise<Record<string, string>> { return objects.listProjectObjectLinks(this.env, projectId); }
+
+  /** For the admin routes and tests. */
+  get syncEnv(): Env { return this.env; }
 }

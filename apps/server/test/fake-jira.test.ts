@@ -369,7 +369,7 @@ describe('RPC route', () => {
     const d = await app.inject({ method: 'POST', url: '/app/jira/rpc/listLogs', payload: { args: [{ filter: 'all' }] } });
     expect(d.json().result).toEqual({ items: [], errorCount: 0, nextCursor: null });
   });
-  it('404 for unknown methods and onRocketlaneEvent; envelope for errors; 501 for 4b stubs', async () => {
+  it('404 for unknown methods and onRocketlaneEvent; envelope for errors; linkProject now validates (was a 4a stub)', async () => {
     const u = await app.inject({ method: 'POST', url: '/app/jira/rpc/nope', payload: { args: [] } });
     expect(u.statusCode).toBe(404);
     expect(u.json().errors[0].errorCode).toBe('NOT_FOUND');
@@ -378,7 +378,7 @@ describe('RPC route', () => {
     expect(e.statusCode).toBe(400);
     expect(e.json().errors[0].errorCode).toBe('BAD_REQUEST');
     const s = await app.inject({ method: 'POST', url: '/app/jira/rpc/linkProject', payload: { args: [1, { existingTasks: 'skip' }] } });
-    expect(s.statusCode).toBe(501);
+    expect(s.statusCode).toBe(400);   // unknown project (the 4a stub used to answer 501)
     const b = await app.inject({ method: 'POST', url: '/app/jira/rpc/getHierarchy', payload: { args: 'x' } });
     expect(b.statusCode).toBe(400);
   });
