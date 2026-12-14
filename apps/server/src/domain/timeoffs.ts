@@ -48,7 +48,7 @@ export function timeOffDuration(capacity: number | null | undefined, type: strin
   if (type === 'FULL_DAY') return day;
   if (type === 'HALF_DAY') return Math.round(day / 2);
   if (isNil(custom)) throw badRequest('durationInMinutes is required for CUSTOM time-offs', 'durationInMinutes');
-  return Math.min(custom, cap);
+  return Math.min(custom, day);
 }
 
 export async function createTimeOff(ctx: ServiceContext, input: TimeOffInput) {
