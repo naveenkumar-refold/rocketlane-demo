@@ -3,12 +3,11 @@
  * Response shaping (default set + includeFields) is a separate step: see `shape` below.
  * The same full objects are used as `before` / `after` in domain events.
  */
-import { and, eq, inArray } from 'drizzle-orm';
 import { schema, type DB } from '../db/client.js';
-import { addDays, daysBetween, todayStr, workingDays } from '../lib/dates.js';
+import { daysBetween, todayStr, workingDays } from '../lib/dates.js';
 import { compact, loadLookups, statusCategory, statusObj, userRef, type Lookups } from './lookups.js';
 import { loadFieldValues } from './fieldvalues.js';
-import { group, isNil, rowsIn } from './common.js';
+import { group, rowsIn } from './common.js';
 
 type Row<T extends { $inferSelect: any }> = T['$inferSelect'];
 const ORDER = <T extends { position: number; id: number }>(a: T, b: T) => a.position - b.position || a.id - b.id;
@@ -291,4 +290,3 @@ export async function materializeCompanies(db: DB, ids?: number[], lkIn?: Lookup
   }));
 }
 
-export { addDays, isNil, and, eq, inArray };

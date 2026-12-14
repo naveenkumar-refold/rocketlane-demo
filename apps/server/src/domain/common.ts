@@ -1,7 +1,7 @@
-import { eq, inArray } from 'drizzle-orm';
+import { inArray } from 'drizzle-orm';
 import type { SQLiteTable, AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { EventType, ResourceType } from '@rl/shared';
-import { schema, type DB } from '../db/client.js';
+import { type DB } from '../db/client.js';
 import type { ServiceContext } from './context.js';
 import { badRequest } from '../lib/errors.js';
 import { isDate } from '../lib/dates.js';
@@ -62,8 +62,6 @@ export function group<T>(rows: T[], key: (r: T) => number | string): Map<any, T[
   return m;
 }
 
-export const eqId = <T extends AnySQLiteColumn>(col: T, id: number) => eq(col, id);
-export { schema };
 
 /**
  * Actual dates follow the status category (API reference: tasks/phases/projects):
