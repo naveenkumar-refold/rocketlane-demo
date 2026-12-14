@@ -182,7 +182,8 @@ export interface IntegrationProvider {
   // connection
   getConnection(): Promise<Connection | null>;
   listSites(): Promise<JiraSite[]>;                         // shown on the consent screen
-  completeConnect(siteId: string): Promise<Connection>;
+  /** `confirm` is required to switch to a different site than the stored one (existing links stop resolving). */
+  completeConnect(siteId: string, opts?: { confirm?: boolean }): Promise<Connection>;
   reconnect(): Promise<Connection>;
   disconnect(): Promise<void>;
   setSetup(mode: SetupMode): Promise<Connection>;
@@ -201,6 +202,8 @@ export interface IntegrationProvider {
   getProjectMapping(projectId: number): Promise<Mapping | null>;
   saveProjectMapping(projectId: number, m: Mapping): Promise<{ mapping: Mapping; validation: MappingValidation }>;
   defaultMapping(scope: 'workspace' | 'project', spaceKey: string | null): Promise<Mapping>;
+  /** Validate without saving (live errors in the mapping UI). */
+  validateMapping(m: Mapping): Promise<MappingValidation>;
 
   // project link
   previewProjectLink(projectId: number): Promise<ProjectLinkPreview>;
@@ -229,7 +232,7 @@ export interface IntegrationProvider {
 export const PROVIDER_METHODS = [
   'getConnection', 'listSites', 'completeConnect', 'reconnect', 'disconnect', 'setSetup',
   'listSpaces', 'getHierarchy', 'listFields', 'listStatuses', 'listPriorities', 'searchWorkItems',
-  'getWorkspaceMapping', 'saveWorkspaceMapping', 'getProjectMapping', 'saveProjectMapping', 'defaultMapping',
+  'getWorkspaceMapping', 'saveWorkspaceMapping', 'getProjectMapping', 'saveProjectMapping', 'defaultMapping', 'validateMapping',
   'previewProjectLink', 'linkProject', 'unlinkProject', 'getProjectLink',
   'getObjectLink', 'prepareCreate', 'createWorkItem', 'linkWorkItem', 'unlinkObject', 'listProjectObjectLinks',
   'listLogs', 'retryLog', 'onRocketlaneEvent',
