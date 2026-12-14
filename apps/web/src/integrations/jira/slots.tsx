@@ -7,7 +7,8 @@ import type { MenuEntry } from '../../ui/Menu';
 import { Button } from '../../ui/Button';
 import { JiraMark } from '../../ui/BrandIcons';
 import { ToastProvider } from '../../ui/Toast';
-import { fmtAgo, JiraChip, jiraUrl } from './common';
+import { StatusPill } from '../../ui/StatusPill';
+import { Ago, JiraChip, jiraUrl, jiraStatusKind } from './common';
 import { JiraDialogHost, openJiraDialog } from './dialogs';
 import { jira, useJira } from './rpc';
 
@@ -73,23 +74,24 @@ export function JiraPaneSection({ objectType, objectId, projectId }: JiraSlotPro
   const type = st.mappedType;
   const title = objectType === 'PHASE' ? `Jira ${type}` : 'Jira issue';
   const l = st.link;
+  const open = () => l && window.open(l.url || jiraUrl(siteCache, l.key), '_blank', 'noopener');
   return (
     <div className="jr-acc" data-testid="jira-pane-section">
-      <div className="jr-acc-h"><JiraMark size={15} />{title}<span className="jr-grow" />{l && <span className="jr-ex">Synced {fmtAgo(l.lastSyncedAt)}</span>}</div>
+      <div className="jr-acc-h"><JiraMark size={15} />{title}<span className="jr-grow" />{l && <span className="jr-ex">Synced <Ago ms={l.lastSyncedAt} /></span>}</div>
       <div className="jr-acc-b">
         {l ? (
           <>
+            <div className="jr-acc-sum">{l.summary}</div>
             <dl className="jr-kv jr-kv-s">
-              <dt>Work item</dt><dd><a className="jr-keylink" href={l.url || jiraUrl(siteCache, l.key)} target="_blank" rel="noreferrer"><JiraChip>{l.key}</JiraChip></a> · {l.type}</dd>
-              <dt>Summary</dt><dd>{l.summary}</dd>
-              <dt>Status</dt><dd>{l.status}</dd>
+              <dt>Work item</dt><dd><a className="jr-keylink" href={l.url || jiraUrl(siteCache, l.key)} target="_blank" rel="noreferrer"><JiraChip dot="ok">{l.key}</JiraChip></a> · {l.type}</dd>
+              <dt>Status</dt><dd><StatusPill kind={jiraStatusKind(l.status)} label={l.status} dot /></dd>
               {objectType !== 'PHASE' && <><dt>Assignee</dt><dd>{l.assigneeName ?? l.assigneeEmail ?? 'Unassigned'}</dd></>}
-              {l.parentKey && <><dt>Parent</dt><dd>{l.parentKey} · {l.parentSummary}</dd></>}
+              {l.parentKey && <><dt>Parent</dt><dd><JiraChip>{l.parentKey}</JiraChip> · {l.parentSummary}</dd></>}
               <dt>Space</dt><dd>{l.spaceKey}</dd>
             </dl>
             <div className="jr-acc-act">
-              <Button size="sm" variant="secondary" leading={<ExternalLink size={13} />} onClick={() => window.open(l.url || jiraUrl(siteCache, l.key), '_blank', 'noopener')}>Open in Jira</Button>
-              <Button size="sm" variant="secondary" leading={<Unlink size={13} />} onClick={() => openJiraDialog({ kind: 'unlink', type: objectType, id: objectId, projectId, mappedType: type ?? '', key: l.key })}>Unlink</Button>
+              <Button size="sm" variant="secondary" leading={<ExternalLink size={13} />} onClick={open}>Open in Jira</Button>
+              <Button size="sm" variant="secondary" className="jr-danger-btn" leading={<Unlink size={13} />} onClick={() => openJiraDialog({ kind: 'unlink', type: objectType, id: objectId, projectId, mappedType: type ?? '', key: l.key })}>Unlink</Button>
             </div>
           </>
         ) : (

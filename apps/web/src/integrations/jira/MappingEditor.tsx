@@ -51,7 +51,7 @@ export function MappingEditor({ value, onChange, setup, locked, site, projectNam
 
   const taskType = value.structure.task || 'Story';
   return (
-    <>
+    <div className="jr-medit">
       <div className="jr-seg">
         <SegmentedControl<Sub> aria-label="Mapping sections" value={cur} onChange={setSub}
           options={([{ value: 'structure', label: 'Structure' }, { value: 'fields', label: 'Field mapping' }, { value: 'rules', label: 'Sync rules' }] as Array<{ value: Sub; label: string }>).map((o) => (noSpace && o.value !== 'structure' ? { ...o, label: <span title="Choose a Jira space first" style={{ opacity: 0.45 }}>{o.label}</span> } : o))} />
@@ -59,6 +59,6 @@ export function MappingEditor({ value, onChange, setup, locked, site, projectNam
       {cur === 'structure' && <StructureTab m={value} setup={setup} types={types} hierarchy={hier.data} spaces={spaces.data ?? []} onChange={change} onSpace={pickSpace} errors={errors} locked={locked} />}
       {cur === 'fields' && <FieldsTab m={value} space={space} site={site} onChange={change} errors={errors} projectName={projectName} />}
       {cur === 'rules' && <RulesTab m={value} onChange={change} spaceLabel={space?.label ?? value.spaceKey ?? ''} taskType={taskType} />}
-    </>
+    </div>
   );
 }

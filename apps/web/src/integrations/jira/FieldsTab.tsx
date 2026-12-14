@@ -9,14 +9,12 @@ import { Modal } from '../../ui/Modal';
 import { Select } from '../../ui/Select';
 import { TextInput } from '../../ui/TextInput';
 import { useGet } from '../../data/hooks';
-import { JrSection } from './common';
+import { DirToggle } from './parts';
 import { useJira } from './rpc';
 import { compatible, DIRECTION_LABEL, LEVEL_LABEL, LEVELS, mappedType, NATIVE, defaultPriorityMap, type RlType } from './structure';
 import { missingValues, ValueMapModal, vmapCount } from './ValueMapModal';
 import { useLookups } from '../../data/hooks';
 import type { MapErrors } from './StructureTab';
-
-const dirOpts = (list: FieldDirection[]) => list.map((d) => ({ value: d, label: DIRECTION_LABEL[d].label, description: DIRECTION_LABEL[d].sub, icon: <span className="jr-glyph">{DIRECTION_LABEL[d].glyph}</span> }));
 
 function allowed(mapDir: Direction, locked: boolean): FieldDirection[] {
   const base: FieldDirection[] = mapDir === 'both' ? ['both', 'rl2j', 'j2rl', 'off'] : [mapDir, 'off'];
@@ -53,22 +51,24 @@ export function FieldsTab({ m, space, site, onChange, errors, projectName }: {
 
   return (
     <>
-      <JrSection title="Sync direction">
+      <section className="card" style={{ maxWidth: 1000 }}>
+        <div className="jr-card-h"><h2>Sync direction</h2><span className="jr-ex">{DIRECTION_LABEL[m.direction].label}</span></div>
         <div className="jr-bridge">
           <div className="jr-end"><span className="jr-logo"><RocketlaneMark size={20} /></span><div><small>Rocketlane</small><strong>{projectName ?? 'Every project'}</strong></div></div>
           <div className="jr-mid"><span className="jr-dash" />
-            <Select className="jr-dirsel" value={m.direction} onChange={(v) => setDir(v as Direction)} options={dirOpts(['both', 'rl2j', 'j2rl'])} aria-label="Sync direction" />
+            <DirToggle label="Sync direction" value={m.direction} options={['both', 'rl2j', 'j2rl']} onChange={(d) => setDir(d as Direction)} />
             <span className="jr-dash" /></div>
           <div className="jr-end"><span className="jr-logo"><JiraMark size={20} /></span><div><small>Jira space · {site}</small><strong>{space?.label ?? m.spaceKey}</strong></div></div>
         </div>
-        <div className="jr-help">{DIRECTION_LABEL[m.direction].label}: {{ both: 'Rocketlane creates work items in Jira, and changes on either side sync to the other.', rl2j: 'Rocketlane creates and updates work items in Jira. Changes in Jira don’t come back.', j2rl: 'Rocketlane reads updates from linked work items. Nothing is created or changed in Jira.' }[m.direction]}</div>
-      </JrSection>
-      <JrSection title="Field mapping">
+        <div className="jr-card-b" style={{ paddingTop: 4 }}><div className="jr-help jr-flush">{{ both: 'Rocketlane creates work items in Jira, and changes on either side sync to the other.', rl2j: 'Rocketlane creates and updates work items in Jira. Changes in Jira don’t come back.', j2rl: 'Rocketlane reads updates from linked work items. Nothing is created or changed in Jira.' }[m.direction]}</div></div>
+      </section>
+      <section className="card" style={{ maxWidth: 1000 }}>
+        <div className="jr-card-h"><h2>Field mapping</h2><span className="jr-grow" /><Button size="sm" variant="secondary" leading={<Plus size={14} />} onClick={() => setAdding(true)}>Add field mapping</Button></div>
         <div className="jr-pills" role="tablist">
           {levels.map((l) => <button type="button" role="tab" aria-selected={l === cur} key={l} className={`jr-pillbtn${l === cur ? ' is-on' : ''}`} onClick={() => setLevel(l)}>{pillLabel(l)}</button>)}
         </div>
-        <table className="jr-tbl">
-          <thead><tr><th style={{ width: '26%' }}>Rocketlane field</th><th style={{ width: 230 }}>Sync direction</th><th>Jira field ({type})</th><th /></tr></thead>
+        <table className="jr-tbl jr-fields-tbl">
+          <thead><tr><th style={{ width: '24%' }}>Rocketlane field</th><th style={{ width: 150 }}>Sync direction</th><th>Jira field ({type})</th><th /></tr></thead>
           <tbody>
             {rows.map((r, i) => {
               const j = jfields.get(r.jiraField);
@@ -81,12 +81,12 @@ export function FieldsTab({ m, space, site, onChange, errors, projectName }: {
                 <tr key={`${r.rlField}-${r.jiraField}-${i}`}>
                   <td className="jr-fn">{isDefault ? <span className="jr-muted">No Rocketlane field</span> : r.rlLabel}</td>
                   <td>
-                    <Select value={r.direction} disabled={dirs.length === 1} aria-label={`Direction for ${r.rlLabel}`}
-                      onChange={(v) => setRows(rows.map((x, k) => (k === i ? { ...x, direction: v as FieldDirection } : x)))} options={dirOpts(dirs)} />
+                    <DirToggle label={`Direction for ${r.rlLabel}`} value={r.direction} options={dirs} disabled={dirs.length === 1}
+                      onChange={(d) => setRows(rows.map((x, k) => (k === i ? { ...x, direction: d } : x)))} />
                     {rowErr.map((e, k) => <div className="jr-err" key={k}>{e}</div>)}
                   </td>
                   <td>{r.jiraLabel || r.jiraField}{j?.requiredOnCreate && <span className="jr-req jr-nowrap">required in Jira</span>}</td>
-                  <td className="jr-nt"><div className="jr-notecell">
+                  <td><div className="jr-notecell">
                     {lockedRow ? <span className="jr-ro"><Lock size={12} />Read-only in Jira</span>
                       : hasChoices(r) && r.direction !== 'off' ? <><button type="button" className="jr-link" onClick={() => setVmodal(r)}>Map values ({vmapCount(vm ?? (r.rlField === 'priority' ? defaultPriorityMap() : m.valueMaps[`${cur}:status`]))})</button>{missing(r, vm) > 0 && <span className="jr-warn"> · {missing(r, vm)} {missing(r, vm) === 1 ? 'value has' : 'values have'} no match</span>}</>
                       : isDefault || (j?.requiredOnCreate && r.direction !== 'rl2j' && r.direction !== 'both') ? (
@@ -100,9 +100,8 @@ export function FieldsTab({ m, space, site, onChange, errors, projectName }: {
             })}
           </tbody>
         </table>
-        {errs.map((e, i) => <div className="jr-err" key={i}>{e}</div>)}
-        <div className="jr-mt12"><Button variant="link" leading={<Plus size={14} />} onClick={() => setAdding(true)}>Add field mapping</Button></div>
-      </JrSection>
+        {errs.length > 0 && <div className="jr-card-b" style={{ paddingTop: 8 }}>{errs.map((e, i) => <div className="jr-err" key={i}>{e}</div>)}</div>}
+      </section>
       {vmodal && m.spaceKey && (
         <ValueMapModal field={vmodal.rlField as 'status' | 'priority'} spaceKey={m.spaceKey} direction={vmodal.direction} value={m.valueMaps[`${cur}:${vmodal.rlField}`]}
           onChange={(v) => onChange({ ...m, valueMaps: { ...m.valueMaps, [`${cur}:${vmodal.rlField}`]: v } })} onClose={() => setVmodal(null)} />
@@ -153,7 +152,7 @@ function AddFieldModal({ level, spaceKey, type, mapping, jfields, onAdd, onClose
         <Field label="Rocketlane field" help="Only Rocketlane fields whose type is compatible with the Jira field are offered.">
           {(f) => <Select id={f.id} value={rl} onChange={setRl} disabled={!j} options={[{ value: '__none', label: 'None: fill with a fixed default value' }, ...rlOpts.map((x) => ({ value: x.id, label: x.label }))]} />}
         </Field>
-        <Field label="Sync direction">{(f) => <Select id={f.id} value={effDir} onChange={(v) => setDir(v as FieldDirection)} disabled={dirs.length === 1} options={dirOpts(dirs)} />}</Field>
+        <Field label="Sync direction">{() => <DirToggle label="Sync direction" value={effDir} options={dirs} onChange={setDir} disabled={dirs.length === 1} />}</Field>
         {(needDefault || j?.requiredOnCreate) && (
           <Field label="Default value" help="Used when creating a work item and Rocketlane has no value for this field.">
             {(f) => (j?.options?.length ? <Select id={f.id} value={def || null} onChange={setDef} placeholder="Choose" options={j.options.map((o) => ({ value: o, label: o }))} /> : <TextInput id={f.id} value={def} onChange={(e) => setDef(e.target.value)} />)}

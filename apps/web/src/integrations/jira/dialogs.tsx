@@ -7,6 +7,7 @@ import { Modal } from '../../ui/Modal';
 import { Select } from '../../ui/Select';
 import { TextArea } from '../../ui/TextArea';
 import { TextInput } from '../../ui/TextInput';
+import { SkeletonLines } from '../../ui/Skeleton';
 import { useToast } from '../../ui/Toast';
 import { jira, useJira, useJiraRefresh } from './rpc';
 import { WorkItemPicker } from './WorkItemPicker';
@@ -38,7 +39,7 @@ function CreateDialog({ d }: { d: NonNullable<DialogState> }) {
   if (prefill.isError) {
     return <Modal open onClose={closeDialog} width={620} title={`Create Jira ${d.mappedType}`} actions={<Button onClick={closeDialog}>Close</Button>}><div className="jr-err">{(prefill.error as Error).message}</div></Modal>;
   }
-  if (!p) return <Modal open onClose={closeDialog} width={620} title={`Create Jira ${d.mappedType}`}><div className="jr-skel" /></Modal>;
+  if (!p) return <Modal open onClose={closeDialog} width={620} title={`Create Jira ${d.mappedType}`}><SkeletonLines lines={4} /></Modal>;
   return <CreateForm d={d} p={p} onDone={async (msg) => { await refresh(); toast.show(msg, 'success'); closeDialog(); }} />;
 }
 
@@ -115,7 +116,7 @@ function LinkDialog({ d }: { d: NonNullable<DialogState> }) {
     <Modal open onClose={closeDialog} width={620} title={`Link existing Jira ${d.mappedType}`}
       actions={<><Button variant="secondary" onClick={closeDialog}>Cancel</Button><Button disabled={!pick} loading={busy} onClick={submit}>Link</Button></>}>
       <div className="jr-form">
-        {space ? <WorkItemPicker spaceKey={space} types={sameLevel} value={pick} onChange={(k) => { setPick(k); setError(null); }} /> : <div className="jr-skel" />}
+        {space ? <WorkItemPicker spaceKey={space} types={sameLevel} value={pick} onChange={(k) => { setPick(k); setError(null); }} /> : <SkeletonLines lines={4} />}
         <div className="jr-help jr-flush">Only work items in {space || 'the mapped space'} are listed. After linking, fields sync following your field mapping.</div>
         {error && <div className="jr-err">{error}</div>}
       </div>
