@@ -28,7 +28,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** Presentational toast (also used by the gallery). */
+/** Presentational toast. */
 export function ToastView({ kind = 'info', children, onClose }: { kind?: ToastKind; children: ReactNode; onClose?: () => void }) {
   return (
     <div className={`toast toast-${kind}`}>

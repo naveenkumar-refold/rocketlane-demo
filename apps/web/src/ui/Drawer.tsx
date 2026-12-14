@@ -20,12 +20,10 @@ export interface DrawerProps {
   cancelLabel?: string;
   /** Replace the default Cancel + Save footer. */
   footer?: ReactNode;
-  /** Render inline (no portal / fixed positioning relative to the viewport); used by the gallery demos. */
-  inline?: boolean;
 }
 
-/** Right-hand drawer sliding over the white panel; footer has Cancel + black Save. */
-export function Drawer({ open, onClose, title, subtitle, children, width = 660, onSave, saveLabel = 'Save', saveIcon, saving, saveDisabled, cancelLabel = 'Cancel', footer, inline }: DrawerProps) {
+/** Right-hand drawer sliding in from the edge; footer has Cancel + accent Save. */
+export function Drawer({ open, onClose, title, subtitle, children, width = 660, onSave, saveLabel = 'Save', saveIcon, saving, saveDisabled, cancelLabel = 'Cancel', footer }: DrawerProps) {
   const id = useId();
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -38,7 +36,7 @@ export function Drawer({ open, onClose, title, subtitle, children, width = 660, 
   }, [open, onClose]);
   if (!open) return null;
   const node = (
-    <aside ref={ref} role="dialog" aria-labelledby={id} tabIndex={-1} className="drawer" style={{ width }} data-inline={inline || undefined}>
+    <aside ref={ref} role="dialog" aria-labelledby={id} tabIndex={-1} className="drawer" style={{ width }}>
       <header className="drawer-head">
         <div>
           <h2 id={id}>{title}</h2>
@@ -57,5 +55,5 @@ export function Drawer({ open, onClose, title, subtitle, children, width = 660, 
       </footer>
     </aside>
   );
-  return inline ? node : createPortal(node, document.body);
+  return createPortal(node, document.body);
 }

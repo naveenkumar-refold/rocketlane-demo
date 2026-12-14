@@ -27,7 +27,7 @@ export interface MenuListProps {
   className?: string;
 }
 
-/** The popover panel itself (role=menu). Used by Menu and rendered directly in the gallery. */
+/** The popover panel itself (role=menu). Used by Menu. */
 export function MenuList({ items, header, onClose, className }: MenuListProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [sub, setSub] = useState<number | null>(null);
@@ -90,7 +90,7 @@ export interface MenuProps extends Omit<MenuListProps, 'onClose' | 'className' |
   items: MenuEntry[] | ((close: () => void) => MenuEntry[]);
   trigger: (p: { onClick: () => void; 'aria-haspopup': 'menu'; 'aria-expanded': boolean }) => ReactNode;
   align?: 'left' | 'right';
-  placement?: 'bottom' | 'top-right';
+  placement?: 'bottom' | 'top' | 'top-right';
 }
 
 export function Menu({ trigger, align = 'right', placement = 'bottom', items, ...list }: MenuProps) {

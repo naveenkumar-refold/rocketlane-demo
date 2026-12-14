@@ -24,12 +24,10 @@ export interface SlideOverPaneProps {
   conversation?: ConversationProps;
   /** Replace the whole right column. */
   rightColumn?: ReactNode;
-  /** Render in place (gallery demos) instead of a portal over the viewport. */
-  inline?: boolean;
 }
 
 /** The task / phase pane frame: dimmed page behind, close + icon column, main column, Conversations column. */
-export function SlideOverPane({ open = true, onClose, breadcrumb, headerActions, title, summary, tabs, children, sideIcons, conversation, rightColumn, inline }: SlideOverPaneProps) {
+export function SlideOverPane({ open = true, onClose, breadcrumb, headerActions, title, summary, tabs, children, sideIcons, conversation, rightColumn }: SlideOverPaneProps) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -66,5 +64,5 @@ export function SlideOverPane({ open = true, onClose, breadcrumb, headerActions,
       </div>
     </div>
   );
-  return inline ? node : createPortal(node, document.body);
+  return createPortal(node, document.body);
 }

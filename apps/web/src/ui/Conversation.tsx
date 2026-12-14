@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowRight, Eye, MessageSquare, MessagesSquare, MoreVertical, Plus, Smile, SquareCode } from 'lucide-react';
+import { ArrowRight, Eye, MessageSquare, MessagesSquare, Plus, Smile, SquareCode } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { EmptyState } from './EmptyState';
 import { IconButton } from './IconButton';
@@ -21,7 +21,6 @@ export function Conversation({ messages = [], dateLabel, onSend }: ConversationP
   return (
     <aside className="conv" aria-label="Conversations">
       <header className="conv-head"><MessageSquare size={16} /><h2>Conversations</h2></header>
-      <div className="conv-sub"><IconButton icon={<MoreVertical size={15} />} label="Conversation options" /></div>
       <div className="conv-list">
         {messages.length === 0 ? (
           <div className="conv-empty">

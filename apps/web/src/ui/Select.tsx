@@ -26,17 +26,15 @@ export interface SelectProps<T extends string = string> {
   'aria-describedby'?: string;
   invalid?: boolean;
   className?: string;
-  /** Render the popover list always open (gallery / screenshots). */
-  forceOpen?: boolean;
 }
 
-export function Select<T extends string = string>({ value, onChange, options, placeholder = 'Select…', searchable, disabled, invalid, className, forceOpen, ...aria }: SelectProps<T>) {
+export function Select<T extends string = string>({ value, onChange, options, placeholder = 'Select…', searchable, disabled, invalid, className, ...aria }: SelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const shown = forceOpen || open;
+  const shown = open;
   useDismiss(ref, open, () => setOpen(false));
 
   const filtered = useMemo(() => options.filter((o) => o.label.toLowerCase().includes(q.toLowerCase())), [options, q]);

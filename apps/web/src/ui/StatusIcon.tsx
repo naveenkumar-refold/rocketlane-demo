@@ -1,16 +1,10 @@
-export type StatusKind = 'todo' | 'progress' | 'done' | 'blocked' | 'neutral';
+import { statusTone } from './colors';
 
-const COLORS: Record<StatusKind, string> = {
-  todo: 'var(--st-todo)',
-  progress: 'var(--st-progress)',
-  done: 'var(--st-done)',
-  blocked: 'var(--st-blocked)',
-  neutral: '#8a8f98',
-};
+export type StatusKind = 'todo' | 'progress' | 'done' | 'blocked' | 'neutral' | 'overdue';
 
 /** Task / milestone status glyph: hollow circle (To do), partial ring (In progress), ringed tick (Completed), diamond for milestones. */
 export function StatusIcon({ kind, milestone = false, size = 18, title }: { kind: StatusKind; milestone?: boolean; size?: number; title?: string }) {
-  const c = COLORS[kind];
+  const c = statusTone(kind).base;
   const common = { width: size, height: size, viewBox: '0 0 20 20', role: 'img' as const, 'aria-label': title ?? kind, style: { flex: 'none' as const } };
   if (milestone) {
     const d = 'M10 2.2 17.8 10 10 17.8 2.2 10Z';
