@@ -16,6 +16,7 @@ export interface Config {
   integrationProvider: 'fake' | 'external';
   externalProviderUrl?: string;
   externalProviderSecret?: string;
+  externalProviderTimeoutMs: number;
   webDistPath: string;
   seedOnEmpty: boolean;
 }
@@ -34,7 +35,8 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     integrationProvider: (process.env.INTEGRATION_PROVIDER as 'fake' | 'external') ?? 'fake',
     externalProviderUrl: process.env.EXTERNAL_PROVIDER_URL,
     externalProviderSecret: process.env.EXTERNAL_PROVIDER_SECRET,
-    webDistPath: path.join(REPO_ROOT, 'apps', 'web', 'dist'),
+    externalProviderTimeoutMs: Number(process.env.EXTERNAL_PROVIDER_TIMEOUT_MS ?? 15000),
+    webDistPath: process.env.WEB_DIST_PATH ?? path.join(REPO_ROOT, 'apps', 'web', 'dist'),
     seedOnEmpty: process.env.SEED_ON_EMPTY !== 'false',
     ...overrides,
   };
