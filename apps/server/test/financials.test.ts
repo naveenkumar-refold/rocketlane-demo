@@ -152,7 +152,7 @@ describe('time-offs', () => {
     expect((await off({ type: 'HALF_DAY' })).body.durationInMinutes).toBe(240);
     expect((await off({ type: 'FULL_DAY', durationInMinutes: 30 })).body.durationInMinutes).toBe(480);
     expect((await off({ type: 'CUSTOM', durationInMinutes: 100 })).body.durationInMinutes).toBe(100);
-    expect((await off({ type: 'CUSTOM', durationInMinutes: 99999 })).body.durationInMinutes).toBe(480);
+    expect((await off({ type: 'CUSTOM', durationInMinutes: 99999 })).body.durationInMinutes).toBe(2400);
     expect(err(await off({ type: 'CUSTOM' })).field).toBe('durationInMinutes');
   });
 

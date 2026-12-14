@@ -12,7 +12,7 @@ import { buildJiraInput } from './fieldsync.js';
 import { loadObj, objName } from './rlobj.js';
 import { applyReadonlyFields } from './inbound.js';
 import { resolveMapping } from './projectlink.js';
-import { actingName, createWorkItemFor, describeFailure, ParentNotLinked, resolveParent } from './sync.js';
+import { createWorkItemFor, describeFailure, ParentNotLinked, resolveParent } from './sync.js';
 import * as store from './store.js';
 import { JiraRejected } from './store.js';
 
@@ -150,7 +150,7 @@ export async function createWorkItem(env: Env, type: RlObjectType, id: number, f
   }
   if (Object.keys(fields).length) overrides.fields = fields;
   try {
-    const res = await createWorkItemFor(pc, r.rlType, r.rlId, { source: 'manual', overrides, actorName: form.actor ? actingName(form.actor) : undefined });
+    const res = await createWorkItemFor(pc, r.rlType, r.rlId, { source: 'manual', overrides });
     if (r.rlType === 'PROJECT') await env.db.update(schema.jiraProjectLinks).set({ epicKey: res.item.key }).where(eq(schema.jiraProjectLinks.projectId, r.projectId));
   } catch (e) {
     if (e instanceof JiraRejected || e instanceof ParentNotLinked) {

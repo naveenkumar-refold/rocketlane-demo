@@ -125,11 +125,6 @@ export interface CreateOpts {
 }
 
 const initial = (u: { firstName: string; lastName: string }) => `${u.firstName}${u.lastName ? ` ${u.lastName[0]}.` : ''}`;
-/** "Priya Raman" -> "Priya R." for the acting user passed in by the UI. */
-export function actingName(a: { name: string }): string {
-  const [first = '', ...rest] = a.name.trim().split(/\s+/);
-  return rest.length ? `${first} ${rest[rest.length - 1]![0]}.` : first;
-}
 export const actorLabel = (evtActor: DomainEvent['actor']) => initial(evtActor.user);
 
 /** Create the work item for a Rocketlane object and link them. Throws JiraRejected / ParentNotLinked; callers decide how to surface it. */
@@ -152,7 +147,7 @@ export async function createWorkItemFor(pc: PCtx, rlType: RlObjectType, rlId: nu
   const { workType: _wt, ...over } = o.overrides ?? {};
   const input: WorkItemInput = { ...built.input, ...over, fields: { ...(built.input.fields ?? {}), ...(over.fields ?? {}) } };
   if (!input.summary) input.summary = name;
-  if (o.actorName) input.description = `${input.description ? `${input.description}\n\n` : ''}Created from Rocketlane by ${o.actorName.replace(/\.$/, '')}.`;
+  if (o.actorName) input.description = `${input.description ? `${input.description}\n\n` : ''}Created from Rocketlane by ${o.actorName}.`;
   input.parentKey = await resolveParent(pc, level, obj, true);
   const item = await store.createWorkItem(env.db, pc.spaceKey, type, input, 'integration');
   const link = await insertItemLink(env.db, { rlType, rlId, projectId: pc.projectId, jiraKey: item.key, jiraType: item.type, spaceKey: pc.spaceKey, source: o.source });
