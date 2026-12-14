@@ -1,6 +1,6 @@
-/reference
+/reference/*
+!/reference/rocketlane-openapi.json
 /screenshots
-DECISIONS.md
 PROMPT.md
 node_modules/
 dist/

@@ -26,11 +26,7 @@ and route every API path to it with `vercel.json` rewrites. Set `includeFiles` s
 
 ## The OpenAPI spec
 
-`reference/rocketlane-openapi.json` is gitignored (not in the public repo) but the server needs it at boot (route validation, response shapes). Options:
-
-1. Keep it out of git and inject at build time: store it as a private blob / secret, download it in the Vercel build command into `reference/`, and point `OPENAPI_PATH` at it.
-2. Commit it to a private fork of the repo and deploy from that.
-3. Docker: copy it into the build context before `docker build`; the image expects it at `/app/reference/rocketlane-openapi.json` (override with `OPENAPI_PATH`).
+`reference/rocketlane-openapi.json` is committed, and the server reads it at boot (route validation, response shapes). Include it in the deployed function bundle (for example via `includeFiles` in `vercel.json`) and point `OPENAPI_PATH` at it if the bundle layout differs. The Docker image copies it to `/app/reference/rocketlane-openapi.json`.
 
 ## Background work on serverless
 
