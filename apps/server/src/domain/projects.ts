@@ -26,6 +26,8 @@ export interface ProjectInput {
   budgetedHours?: number | null; externalReferenceId?: string | null; currency?: string;
   financials?: Record<string, any>;
   archived?: boolean;
+  /** UI-only project columns (not part of the API object). */
+  customerDomains?: string[]; logoColor?: string | null;
 }
 
 export async function getProject(db: DB, id: number) {
@@ -124,6 +126,8 @@ export async function updateProject(ctx: ServiceContext, id: number, patch: Proj
   }
   if (patch.externalReferenceId !== undefined) set.externalReferenceId = patch.externalReferenceId;
   if (patch.archived !== undefined) set.archived = patch.archived;
+  if (patch.customerDomains !== undefined) set.customerDomains = patch.customerDomains;
+  if (patch.logoColor !== undefined) set.logoColor = patch.logoColor;
   const lk = await loadLookups(db);
   if (patch.status && patch.status.value !== row.statusValue) {
     await mustStatus(db, 'PROJECT', patch.status.value);
