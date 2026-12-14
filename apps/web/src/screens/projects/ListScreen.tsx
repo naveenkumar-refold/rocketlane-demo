@@ -1,43 +1,43 @@
+import { useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { useState } from 'react';
-import { CircleUser, Columns2, Filter, Flag, ListChecks, PanelLeft, Upload, User, Users } from 'lucide-react';
-import { Button } from '../../ui/Button';
-import { IconButton } from '../../ui/IconButton';
-import { SimpleSidebar } from '../../ui/SimpleSidebar';
+import { CircleUser, Flag, ListChecks, CalendarClock } from 'lucide-react';
+import { SkeletonBlock } from '../../ui/Skeleton';
 import { post, useGet, useRun } from '../../data/hooks';
 import type { TaskRow } from '../../data/types';
 import { usePaneParam } from '../../layouts/usePaneParam';
 import { TaskTable } from '../shared/TaskTable';
+import { SearchBox, ViewChips } from '../shared/ViewChips';
+import '../shared/work.css';
 
-/** Screen 06: saved-view sidebar + task table. */
+const VIEWS = [
+  { key: 'all', label: 'Everything', icon: <ListChecks size={14} /> },
+  { key: 'mine', label: 'Assigned to me', icon: <CircleUser size={14} /> },
+  { key: 'milestones', label: 'Milestones', icon: <Flag size={14} /> },
+  { key: 'overdue', label: 'Overdue', icon: <CalendarClock size={14} /> },
+];
+
+/** Project List: tasks grouped by phase, switchable views, search and inline add. */
 export function ListScreen() {
   const { projectId = '' } = useParams();
   const [view, setView] = useState('all');
-  const [sidebar, setSidebar] = useState(true);
+  const [search, setSearch] = useState('');
   const q = useGet<{ data: TaskRow[] }>(['tasks', 'project', projectId, 'list', view], `/app/tasks?projectId=${projectId}&view=${view === 'all' ? 'everything' : view}`);
-  const phases = useGet<{ data: Array<{ phaseId: number }> }>(['phases', projectId], `/app/projects/${projectId}/phases`);
+  const phases = useGet<{ data: Array<{ phaseId: number; name: string }> }>(['phases', projectId], `/app/projects/${projectId}/phases`);
   const run = useRun();
   const pane = usePaneParam();
-  const rows = q.data?.data ?? [];
-  const add = (name: string) => run(() => post('/app/tasks', { projectId: Number(projectId), name, phaseId: phases.data?.data.at(-1)?.phaseId }));
-  const sec = (key: string, label: string, icon: JSX.Element) => ({ key, label, icon, onClick: () => setView(key) });
+  const rows = useMemo(() => (q.data?.data ?? []).filter((t) => t.name.toLowerCase().includes(search.trim().toLowerCase())), [q.data, search]);
+  const phaseList = (phases.data?.data ?? []).map((p, i) => ({ ...p, index: i }));
+  const add = (name: string, phaseId: number | null) => run(() => post('/app/tasks', { projectId: Number(projectId), name, phaseId: phaseId ?? phaseList.at(-1)?.phaseId }), { success: 'Task added' });
   return (
-    <div className="split list-split">
-      {sidebar && (
-        <SimpleSidebar activeKey={view} sections={[
-          { key: 'v', items: [sec('all', 'Everything', <ListChecks size={16} />), sec('mine', 'Assigned to me', <CircleUser size={16} />), sec('milestones', 'Milestones', <Flag size={16} />)] },
-          { key: 'my', heading: 'My saved views', collapsible: { icon: <User size={16} />, emptyText: 'No saved views' } },
-          { key: 'sh', heading: 'Shared views', collapsible: { icon: <Users size={16} />, emptyText: 'No shared views' } },
-        ]} />
-      )}
-      <div className="list-main">
-        <div className="list-tools">
-          <IconButton icon={<PanelLeft size={16} />} label="Toggle sidebar" onClick={() => setSidebar((s) => !s)} className="tool-box" />
-          <Button variant="secondary" leading={<Filter size={15} fill="currentColor" />}>Filter</Button>
-          <span style={{ marginLeft: 'auto' }} className="toolbar-right"><IconButton icon={<Columns2 size={16} />} label="Columns" /><IconButton icon={<Upload size={16} />} label="Export" /></span>
-        </div>
-        <TaskTable rows={rows} onOpen={(t) => pane.open('task', t.taskId)} onAdd={add} />
+    <div className="work-page">
+      <div className="work-tools">
+        <ViewChips views={VIEWS} active={view} onChange={setView} />
+        <span className="grow" />
+        <SearchBox value={search} onChange={setSearch} placeholder="Search tasks" />
       </div>
+      {q.isLoading ? <SkeletonBlock h={320} /> : (
+        <TaskTable rows={rows} groupByPhase phases={view === 'all' && !search ? phaseList : undefined} onOpen={(t) => pane.open('task', t.taskId)} onAdd={add} />
+      )}
     </div>
   );
 }

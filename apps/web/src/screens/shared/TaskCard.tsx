@@ -1,10 +1,12 @@
-import { FileText, Table2, UserCircle2 } from 'lucide-react';
+import { CalendarDays, FileText, ListChecks, Table2, TriangleAlert } from 'lucide-react';
 import { StatusIcon } from '../../ui/StatusIcon';
-import { formatShortDate } from '../../ui/DateInput';
+import { AvatarGroup } from '../../ui/Avatar';
+import { cx } from '../../ui/cx';
 import { isOverdue, statusKind } from '../../data/hooks';
 import type { TaskRow } from '../../data/types';
 import { JiraKeyChip } from '../../integrations/jira/JiraKeyChip';
-import { AvatarStack } from './people';
+import { dueLabel, PriorityTag } from './work';
+import './work.css';
 
 export function KindIcon({ kind }: { kind: string | null }) {
   if (kind === 'form' || kind === 'document') return <FileText size={14} className="kind-icon" />;
@@ -20,39 +22,32 @@ export function Cover({ task }: { task: TaskRow }) {
   return null;
 }
 
-/** Card used by the Project plan board and the status Board. */
-export function TaskCard({ task, onOpen, variant = 'plan', draggable, onDragStart }: {
-  task: TaskRow; onOpen: () => void; variant?: 'plan' | 'board'; draggable?: boolean; onDragStart?: (e: React.DragEvent) => void;
+/** Card used by the Project plan board, the status Board and the All tasks card layout. */
+export function TaskCard({ task, onOpen, showProject, draggable, onDragStart }: {
+  task: TaskRow; onOpen: () => void; /** Kept for older call sites; both variants now look the same. */ variant?: 'plan' | 'board'; showProject?: boolean; draggable?: boolean; onDragStart?: (e: React.DragEvent) => void;
 }) {
-  const overdue = isOverdue(task.dueDate, task.status);
-  const compact = variant === 'plan' && task.status.category === 'DONE' && !task.kind && task.assignees.length === 0 || (variant === 'plan' && task.status.category === 'DONE' && !task.coverImage && !task.kind);
-  const due = <span className={overdue ? 'card-due is-overdue' : 'card-due'}>{formatShortDate(task.dueDate)}</span>;
-  if (variant === 'board') {
-    return (
-      <div className={task.private ? 'tcard is-private board' : 'tcard board'} role="button" tabIndex={0} draggable={draggable} onDragStart={onDragStart} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(); }}>
-        <StatusIcon kind={statusKind(task.status)} milestone={task.type === 'MILESTONE'} />
-        <div className="tcard-text"><div className="tcard-name"><KindIcon kind={task.kind} />{task.name}<JiraKeyChip taskId={task.taskId} projectId={task.project.projectId} /></div><div className="tcard-proj">{task.project.name}</div>
-          <div className="tcard-foot"><AvatarStack people={task.assignees} size={20} />{due}<span className="tcard-cust"><span className="avatar" style={{ width: 20, height: 20, fontSize: 9, background: '#1d5de8' }}>{task.project.customerName.slice(0, 1)}</span></span></div></div>
-      </div>
-    );
-  }
+  const late = isOverdue(task.dueDate, task.status);
+  const done = task.status.category === 'DONE';
   return (
-    <div className={task.private ? 'tcard is-private' : 'tcard'} role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(); }}>
+    <div className={cx('tcard', task.private && 'is-private', done && 'is-done')} role="button" tabIndex={0} draggable={draggable} onDragStart={onDragStart} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(); }} data-testid="task-card">
       <Cover task={task} />
-      <div className={compact ? 'tcard-row compact' : 'tcard-row'}>
-        <StatusIcon kind={statusKind(task.status)} milestone={task.type === 'MILESTONE'} />
-        <span className="tcard-name"><KindIcon kind={task.kind} />{task.name}<JiraKeyChip taskId={task.taskId} projectId={task.project.projectId} /></span>
+      <div className="tcard-top">
+        <StatusIcon kind={statusKind(task.status)} milestone={task.type === 'MILESTONE'} size={18} />
+        <span className="tcard-name"><KindIcon kind={task.kind} /> {task.name}</span>
+        <JiraKeyChip taskId={task.taskId} projectId={task.project.projectId} type={task.parentId ? 'SUBTASK' : 'TASK'} />
       </div>
-      {!compact && (
-        <>
-          <div className="tcard-due-row">{due}</div>
-          <div className="tcard-foot">
-            {task.assignees.length ? <AvatarStack people={task.assignees} size={22} /> : <UserCircle2 size={20} color="#2a6df4" strokeWidth={1.5} />}
-            <span className="tcard-cust"><span className="avatar" style={{ width: 20, height: 20, fontSize: 9, background: '#1d5de8' }}>{task.project.customerName.slice(0, 1)}</span></span>
-          </div>
-          {task.kind === 'form' && <div className="tcard-resp">No responses</div>}
-        </>
+      {showProject && <div className="tcard-proj">{task.project.name}</div>}
+      {(task.dueDate || task.priority || task.atRisk) && (
+        <div className="tcard-meta">
+          {task.dueDate && <span className={cx('tcard-chip', late && 'is-late')}><CalendarDays size={12} />{dueLabel(task.dueDate)}</span>}
+          {task.atRisk && <span className="tcard-chip is-risk"><TriangleAlert size={12} />At risk</span>}
+          {task.priority && !done && <PriorityTag priority={task.priority} />}
+        </div>
       )}
+      <div className="tcard-foot">
+        {task.assignees.length ? <AvatarGroup people={task.assignees} max={3} size={22} /> : <span className="tcard-unassigned">Unassigned</span>}
+        {task.subtaskCount > 0 && <span className="tcard-sub"><ListChecks size={13} />{task.subtaskCount}</span>}
+      </div>
     </div>
   );
 }
