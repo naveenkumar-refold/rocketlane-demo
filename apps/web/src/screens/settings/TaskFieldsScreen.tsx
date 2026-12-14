@@ -1,7 +1,6 @@
-import { ListChecks } from 'lucide-react';
-import { PlaceholderScreen } from '../PlaceholderScreen';
+import { FieldsScreen } from './FieldsScreen';
 
-/** Placeholder: a later stage replaces this screen. */
+/** Screens 32 and 33. */
 export function TaskFieldsScreen() {
-  return <PlaceholderScreen title="Task fields" icon={<ListChecks size={18} />} note="Task fields and new-field drawer (screens 32, 33)" />;
+  return <FieldsScreen objectType="TASK" />;
 }

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
-import { schema } from '../db/client.js';
+import { schema, nextId } from '../db/client.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { loadLookups } from '../domain/lookups.js';
 import { createField, updateField, deleteField, type FieldType } from '../domain/fields.js';
@@ -9,6 +9,22 @@ import { uiContext } from './session.js';
 import { body, pid } from './util.js';
 
 const sectionKey = (objectType: string) => `field_sections:${objectType}`;
+
+const PROJECT_NATIVES: Array<[string, string]> = [['Status', 'SINGLE_CHOICE'], ['Start Date', 'DATE'], ['Due Date', 'DATE'], ['ARR', 'NUMBER'], ['Project Fee', 'NUMBER']];
+
+/** The Settings > Project fields page lists UI-only native rows; create them once if the seed didn't. */
+async function ensureProjectNatives(app: FastifyInstance, userId: number) {
+  const have = await app.db.select().from(schema.fields).where(eq(schema.fields.objectType, 'PROJECT'));
+  if (have.some((f) => f.native)) return;
+  const now = Date.now();
+  let pos = 0;
+  for (const [label, type] of PROJECT_NATIVES) {
+    await app.db.insert(schema.fields).values({
+      id: await nextId(app.db), objectType: 'PROJECT', type, label, native: true, enabled: true, section: 'Native', position: -100 + pos++,
+      createdAt: now, updatedAt: now, createdBy: userId, updatedBy: userId,
+    });
+  }
+}
 
 async function listFields(app: FastifyInstance, objectType: string) {
   const lk = await loadLookups(app.db);
@@ -29,6 +45,7 @@ export async function fieldRoutes(app: FastifyInstance) {
   app.get('/app/fields', async (req) => {
     const t = ((req.query as any).objectType ?? 'TASK') as string;
     if (!['PROJECT', 'TASK'].includes(t)) throw badRequest('objectType must be PROJECT or TASK', 'objectType');
+    if (t === 'PROJECT') await ensureProjectNatives(app, req.user!.userId);
     return listFields(app, t);
   });
 
@@ -36,7 +53,7 @@ export async function fieldRoutes(app: FastifyInstance) {
     const b = body(req);
     const f = await createField(uiContext(app, req), {
       fieldLabel: b.label, fieldDescription: b.description ?? null, fieldType: b.type as FieldType, objectType: b.objectType,
-      fieldOptions: (b.options ?? []).map((o: any) => ({ optionLabel: o.label, optionColor: o.color ?? 'BLUE' })), section: b.section ?? 'Custom fields',
+      fieldOptions: (b.options ?? []).map((o: any) => ({ optionLabel: o.label, optionColor: o.color ?? 'BLUE' })), section: b.section ?? 'Custom fields', private: !!b.private,
     });
     return { fieldId: f.fieldId };
   });
