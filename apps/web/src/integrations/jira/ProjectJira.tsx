@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, Unlink } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Mapping, ProjectLink, ProjectLinkPreview } from '@rl/shared';
 import { Banner } from '../../ui/Banner';
@@ -7,7 +7,9 @@ import { Button } from '../../ui/Button';
 import { Modal } from '../../ui/Modal';
 import { Radio } from '../../ui/Radio';
 import { useToast } from '../../ui/Toast';
-import { Dot, fmtTime, JiraChip, jiraUrl, JrSection, siteHost } from './common';
+import { JiraMark } from '../../ui/BrandIcons';
+import { Skeleton } from '../../ui/Skeleton';
+import { Ago, JiraChip, jiraUrl, siteHost, Tag } from './common';
 import { LogsView } from './LogsView';
 import { MappingEditor, useMappingValidation } from './MappingEditor';
 import { jira, useJira, useJiraRefresh } from './rpc';
@@ -19,7 +21,18 @@ const pretty = (line: string): ReactNode => {
   return m ? <>Links to <b>{m[1]}</b>{m[2]}{m[3]}</> : text;
 };
 
-function StatusCard({ children }: { children: ReactNode }) { return <div className="jr-card"><dl className="jr-kv">{children}</dl></div>; }
+/** Friendly card for a project that isn't linked (yet). */
+function UnlinkedCard({ title, text, children }: { title: string; text?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="card jr-unlinked" data-testid="jira-unlinked">
+      <span className="jr-hero-logo"><JiraMark size={36} /></span>
+      <Tag tone="off">Not linked to Jira</Tag>
+      <h2>{title}</h2>
+      {text && <p>{text}</p>}
+      {children}
+    </div>
+  );
+}
 
 /** Project settings → Jira: link / unlink the project and (setup 2) edit its own mapping. */
 export function ProjectJira({ projectId, projectName }: { projectId: number; projectName: string }) {
@@ -32,7 +45,7 @@ export function ProjectJira({ projectId, projectName }: { projectId: number; pro
   const [unlinking, setUnlinking] = useState(false);
   const site = siteHost(conn.data?.site ?? '');
 
-  if (!conn.isSuccess || !link.isSuccess) return <div className="jr-skel" />;
+  if (!conn.isSuccess || !link.isSuccess) return <><Skeleton h={150} r={12} /><Skeleton h={90} r={12} /></>;
   const desc = link.data ? 'How this project is linked to Jira.'
     : setup === 'per_project' ? 'Set up how this project syncs with Jira.' : 'Link this project to Jira using the mapping your workspace admin set up.';
   const doUnlink = async () => {
@@ -40,38 +53,46 @@ export function ProjectJira({ projectId, projectName }: { projectId: number; pro
     setUnlinking(false);
   };
   return (
-    <>
+    <div className="jr-body" style={{ padding: 0 }}>
       <p className="jr-pdesc">{desc}</p>
       {link.data
         ? <Linked link={link.data} setup={setup} site={site} projectId={projectId} projectName={projectName} onUnlink={() => setUnlinking(true)} />
         : <Unlinked setup={setup} preview={preview.data} projectId={projectId} projectName={projectName} site={site} />}
-      <div className="jr-mt20"><LogsView projectId={projectId} compact /></div>
+      <LogsView projectId={projectId} compact />
       <Modal open={unlinking} onClose={() => setUnlinking(false)} title="Unlink this project from Jira?"
         actions={<><Button variant="secondary" onClick={() => setUnlinking(false)}>Cancel</Button><Button variant="danger" onClick={doUnlink}>Unlink</Button></>}>
         <p style={{ margin: 0 }}>Syncing stops for this project. <b>Nothing is deleted in Jira.</b>{setup === 'per_project' ? ' You can link again later, with a different space or structure.' : ' You can link it again later.'}</p>
       </Modal>
-    </>
+    </div>
   );
 }
 
 function Linked({ link, setup, site, projectId, projectName, onUnlink }: { link: ProjectLink; setup: string | null; site: string; projectId: number; projectName: string; onUnlink: () => void }) {
   const objs = useJira('listProjectObjectLinks', [projectId]);
   const counts = Object.keys(objs.data ?? {}).reduce<Record<string, number>>((a, k) => { const t = k.split(':')[0]!; a[t] = (a[t] ?? 0) + 1; return a; }, {});
-  const countText = [['PHASE', 'phase'], ['TASK', 'task'], ['SUBTASK', 'subtask']].filter(([k]) => counts[k!]).map(([k, w]) => `${counts[k!]} ${w}${counts[k!] === 1 ? '' : 's'}`).join(', ');
   const paused = link.status === 'paused';
+  const stat = (n: number, label: string) => <div className="jr-stat" key={label}><b>{n}</b><span>{label}</span></div>;
   return (
     <>
       {paused && <div className="jr-banner"><Banner tone="warning" icon={<span />}>Syncing is paused because Jira isn’t connected. <Link to="/settings/integrations/advanced-jira">Open Jira settings</Link> to reconnect.</Banner></div>}
-      <StatusCard>
-        <dt>Status</dt><dd><Dot tone={paused ? 'warn' : 'ok'} />{paused ? 'Paused' : 'Linked'}</dd>
-        <dt>Jira space</dt><dd>{link.spaceLabel}</dd>
-        {link.epicKey && <><dt>Project’s Epic</dt><dd><a className="jr-keylink" href={jiraUrl(site, link.epicKey)} target="_blank" rel="noreferrer"><JiraChip>{link.epicKey}</JiraChip>{link.epicSummary}<ExternalLink size={12} /></a></dd></>}
-        <dt>Last synced</dt><dd>{link.lastSyncedAt ? fmtTime(link.lastSyncedAt) : 'Not yet'}</dd>
-        <dt>Linked work items</dt><dd>{countText || 'None yet'}</dd>
-      </StatusCard>
-      <div className="jr-actions"><Button variant="secondary" className="jr-danger-btn" onClick={onUnlink}>Unlink</Button></div>
-      <div className="jr-help">{setup === 'per_project' ? 'To change the space or structure, unlink and set up again. Field mapping and sync rules can be changed while linked.' : 'To link again later, unlink first.'} Unlinking stops syncing; nothing is deleted in Jira.</div>
-      {setup === 'per_project' && <div className="jr-mt20"><ProjectMappingEditor projectId={projectId} projectName={projectName} site={site} locked /></div>}
+      <section className="card" style={{ maxWidth: 940 }} data-testid="jira-link-card">
+        <div className="jr-pstatus">
+          <span className="jr-pstatus-ic"><JiraMark size={26} /></span>
+          <div className="jr-pstatus-t"><strong>{link.spaceLabel}</strong><span>Syncs with {site}</span></div>
+          {paused ? <Tag tone="warn">Paused</Tag> : <Tag tone="ok">Linked</Tag>}
+          <Button variant="secondary" className="jr-danger-btn" leading={<Unlink size={14} />} onClick={onUnlink}>Unlink</Button>
+        </div>
+        <div className="jr-pmeta">
+          <div className="jr-meta-i"><small>Jira space</small><div>{link.spaceKey}</div></div>
+          <div className="jr-meta-i"><small>Project’s Epic</small><div>{link.epicKey ? <a className="jr-keylink" href={jiraUrl(site, link.epicKey)} target="_blank" rel="noreferrer"><JiraChip>{link.epicKey}</JiraChip>{link.epicSummary}<ExternalLink size={12} /></a> : <span className="jr-muted">None</span>}</div></div>
+          <div className="jr-meta-i"><small>Last synced</small><div>{link.lastSyncedAt ? <Ago ms={link.lastSyncedAt} /> : 'Not yet'}</div></div>
+        </div>
+      </section>
+      {(counts.PHASE ?? 0) + (counts.TASK ?? 0) + (counts.SUBTASK ?? 0) === 0
+        ? <div className="jr-note-grey" style={{ margin: 0 }}><b>None yet</b> · Linked phases, tasks and subtasks show up here as they sync.</div>
+        : <div className="jr-stats">{stat(counts.PHASE ?? 0, 'Linked phases')}{stat(counts.TASK ?? 0, 'Linked tasks')}{stat(counts.SUBTASK ?? 0, 'Linked subtasks')}</div>}
+      <div className="jr-help jr-flush">{setup === 'per_project' ? 'To change the space or structure, unlink and set up again. Field mapping and sync rules can be changed while linked.' : 'To link again later, unlink first.'} Unlinking stops syncing; nothing is deleted in Jira.</div>
+      {setup === 'per_project' && <ProjectMappingEditor projectId={projectId} projectName={projectName} site={site} locked />}
     </>
   );
 }
@@ -93,7 +114,7 @@ function ProjectMappingEditor({ projectId, projectName, site, locked, onLink, on
     if (saved.data) { setDraft(structuredClone(saved.data)); setBase(JSON.stringify(saved.data)); }
     else jira('defaultMapping', 'project', null).then((d) => { setDraft({ ...d, projectId }); setBase(''); });
   }, [saved.isSuccess, saved.data, draft, projectId]);
-  if (!draft) return <div className="jr-skel" />;
+  if (!draft) return <Skeleton h={160} r={12} />;
   const errors = val.data?.errors ?? [];
   const bad = errors.length > 0 || !draft.spaceKey;
   const save = async () => {
@@ -133,7 +154,6 @@ function Unlinked({ setup, preview, projectId, projectName, site }: { setup: str
   const choice = preview?.epicChoice ?? null;
   const mode = epicMode ?? choice?.default ?? null;
   const epicType = mapping.data?.structure.project;
-  const statusCard = <StatusCard><dt>Status</dt><dd><span className="jr-ex">Not linked to Jira</span></dd></StatusCard>;
 
   const doLink = async (m?: Mapping) => {
     setBusy(true); setError(null);
@@ -147,7 +167,12 @@ function Unlinked({ setup, preview, projectId, projectName, site }: { setup: str
   };
 
   if (setup == null) {
-    return <>{statusCard}<div className="jr-banner"><Banner tone="warning" icon={<span />}>{preview?.reason ?? 'Jira isn’t connected'}. <Link to="/settings/integrations/advanced-jira">Open Jira settings</Link></Banner></div></>;
+    return (
+      <>
+        <UnlinkedCard title="Jira isn’t connected" text="Connect Jira in workspace settings to link this project." />
+        <div className="jr-banner"><Banner tone="warning" icon={<span />}>{preview?.reason ?? 'Jira isn’t connected'}. <Link to="/settings/integrations/advanced-jira">Open Jira settings</Link></Banner></div>
+      </>
+    );
   }
 
   const taskOptions = (
@@ -162,14 +187,9 @@ function Unlinked({ setup, preview, projectId, projectName, site }: { setup: str
     const hasMapping = Boolean(mapping.data);
     if (!editing && !hasMapping) {
       return (
-        <>
-          {statusCard}
-          <div className="jr-card jr-empty">
-            <div className="jr-empty-t">Jira isn’t set up for this project yet</div>
-            <div className="jr-help">Choose the Jira space for this project, how its work maps to Jira, which fields sync and which tasks sync. Nothing is sent to Jira until you link.</div>
-            <Button onClick={() => setEditing(true)}>Set up Jira</Button>
-          </div>
-        </>
+        <UnlinkedCard title="Jira isn’t set up for this project yet" text="Choose the Jira space for this project, how its work maps to Jira, which fields sync and which tasks sync. Nothing is sent to Jira until you link.">
+          <div className="jr-actions"><Button onClick={() => setEditing(true)}>Set up Jira</Button></div>
+        </UnlinkedCard>
       );
     }
     return (
@@ -187,25 +207,22 @@ function Unlinked({ setup, preview, projectId, projectName, site }: { setup: str
   const needsEpic = mode === 'link';
   const blocked = !preview?.canLink || (needsEpic && !epicKey);
   return (
-    <>
-      {statusCard}
-      <h2 className="jr-h2">Link this project to Jira</h2>
-      {space && <p className="jr-help jr-flush jr-mb14">All projects in this workspace link to {space}.</p>}
-      {preview && !preview.canLink && <div className="jr-banner"><Banner tone="warning" icon={<span />}>{preview.reason}</Banner></div>}
+    <UnlinkedCard title="Link this project to Jira" text={space ? `All projects in this workspace link to ${space}.` : undefined}>
+      {preview && !preview.canLink && <div className="jr-banner" style={{ textAlign: 'left' }}><Banner tone="warning" icon={<span />}>{preview.reason}</Banner></div>}
       {preview?.canLink && (
         <>
           {needsEpic && epicType && (
-            <div className="jr-field">
+            <div className="jr-field" style={{ textAlign: 'left', width: '100%' }}>
               <div className="jr-lbl">{epicType}</div>
               {epicKey && <div className="jr-chosen">Chosen: <b>{epicKey}</b></div>}
               <WorkItemPicker spaceKey={space} types={[epicType]} value={epicKey} onChange={setEpicKey} placeholder={`Search ${space} for an existing ${epicType}`} />
             </div>
           )}
           {!(needsEpic && !epicKey) && (
-            <div className="jr-help jr-mb14">{pretty(preview.summaryLine)} <button type="button" className="jr-link" onClick={() => setShowOpts((v) => !v)}>{showOpts ? 'Hide options' : 'Change'}</button></div>
+            <div className="jr-previewline">{pretty(preview.summaryLine)} <button type="button" className="jr-link" onClick={() => setShowOpts((v) => !v)}>{showOpts ? 'Hide options' : 'Change'}</button></div>
           )}
           {showOpts && (
-            <div className="jr-opt-card">
+            <div className="jr-opt-card" style={{ textAlign: 'left', width: '100%', maxWidth: 560, marginTop: 8 }}>
               {choice && choice.allowed.length > 1 && (
                 <div className="jr-optgrp">
                   <div className="jr-lbl">Project’s {epicType}</div>
@@ -222,6 +239,6 @@ function Unlinked({ setup, preview, projectId, projectName, site }: { setup: str
       )}
       {error && <div className="jr-err jr-mb8">{error}</div>}
       <div className="jr-actions"><Button disabled={blocked} loading={busy} onClick={() => doLink()}>Link to Jira</Button></div>
-    </>
+    </UnlinkedCard>
   );
 }

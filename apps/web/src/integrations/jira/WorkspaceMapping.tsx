@@ -3,7 +3,7 @@ import type { Mapping } from '@rl/shared';
 import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
 import { useToast } from '../../ui/Toast';
-import { JrSection } from './common';
+import { SkeletonBlock } from '../../ui/Skeleton';
 import { MappingEditor, useMappingValidation } from './MappingEditor';
 import { jira, useJira, useJiraRefresh } from './rpc';
 
@@ -23,7 +23,7 @@ export function WorkspaceMapping({ site }: { site: string }) {
     else jira('defaultMapping', 'workspace', null).then((d) => { setDraft(d); setBase(JSON.stringify(d)); });
   }, [saved.isSuccess, saved.data, draft]);
 
-  if (!draft) return <div className="jr-skel" />;
+  if (!draft) return <SkeletonBlock h={160} />;
   const dirty = JSON.stringify(draft) !== base || !saved.data;
   const errors = val.data?.errors ?? [];
   const save = async () => {
@@ -37,11 +37,11 @@ export function WorkspaceMapping({ site }: { site: string }) {
     setSaving(false);
   };
   return (
-    <>
-      <div className="jr-mapping-head"><h2>Mapping</h2><p className="jr-lead">How every project maps to Jira: the space, structure, field mapping and sync rules.</p></div>
+    <div className="jr-mapwrap" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div><h2 style={{ fontSize: 'var(--fs-section)', fontWeight: 600, margin: '0 0 4px' }}>Mapping</h2><p className="jr-lead" style={{ margin: 0 }}>How every project maps to Jira: the space, structure, field mapping and sync rules.</p></div>
       <MappingEditor value={draft} onChange={setDraft} setup="single" site={site} />
       {errors.length > 0 && draft.spaceKey && <div className="jr-banner"><Banner tone="danger" icon={<span />}>{errors.length === 1 ? errors[0]!.message : `${errors.length} things need fixing before this can be saved. Start with: ${errors[0]!.message}`}</Banner></div>}
       <div className="jr-actions"><Button disabled={!dirty || !draft.spaceKey || errors.length > 0} loading={saving} onClick={save}>Save changes</Button></div>
-    </>
+    </div>
   );
 }
