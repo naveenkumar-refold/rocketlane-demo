@@ -6,6 +6,6 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: { '/api': target, '/app': target, '/__admin': target, '/healthz': target },
+    proxy: { '/api': target, '/app': target, '/__admin': target, '/__refold': target, '/healthz': target },
   },
 });

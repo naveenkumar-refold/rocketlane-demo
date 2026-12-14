@@ -54,7 +54,7 @@ describe('Refold mock mode', () => {
     const reuse = await j('GET', hosted);
     expect(reuse.status).toBe(410);
 
-    const auth = await app.inject({ method: 'POST', url: `/__refold/authorize/${sid}` });
+    const auth = await app.inject({ method: 'POST', url: `/__refold/authorize/${sid}`, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: '' });   // the hosted page posts an HTML form
     expect(auth.statusCode).toBe(302);
     expect(auth.headers.location).toBe('/settings/integrations?connected=jira');
     expect((await app.inject({ method: 'POST', url: `/__refold/authorize/${sid}` })).statusCode).toBe(410);

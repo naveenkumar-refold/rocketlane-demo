@@ -57,6 +57,7 @@ browser download is needed. Specs live in `e2e/`:
 | `uc13-failures` | UC13 skipped events, failures, Retry |
 | `webhook` | Webhook + automation created in the UI, delivery received and logged |
 | `dev-presets` | Dev panel Fake Jira presets |
+| `refold-connect` | Refold mock: catalog filters, Connect via the mock hosted page, Disconnect, Configure drawer |
 
 Each test resets the database (`POST /__admin/reset`) and mostly starts from a dev-panel preset. Simulated Jira-side
 changes and `sync-now` go through `/__admin/jira/*`.

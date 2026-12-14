@@ -12,8 +12,14 @@ const ACCOUNT_ID = /^[A-Za-z0-9._:@-]{1,120}$/;
 
 const originOf = (req: FastifyRequest) => `${(req.headers['x-forwarded-proto'] as string) ?? req.protocol}://${(req.headers['x-forwarded-host'] as string) ?? req.headers.host}`;
 
-function backendFor(s: RefoldSettings, req: FastifyRequest): RefoldBackend {
-  if (s.mode === 'mock') return new MockRefold(req.server, originOf(req));
+/** The mock hosted page is served by this server but must be reached through the origin the browser is on (the Vite proxy in dev). */
+function browserOrigin(req: FastifyRequest, returnUrl?: string): string {
+  try { const u = new URL(returnUrl ?? ''); if (/^https?:$/.test(u.protocol)) return u.origin; } catch { /* fall through */ }
+  return originOf(req);
+}
+
+function backendFor(s: RefoldSettings, req: FastifyRequest, origin = originOf(req)): RefoldBackend {
+  if (s.mode === 'mock') return new MockRefold(req.server, origin);
   if (!s.apiKey) throw new RefoldError(401, 'REFOLD_NOT_CONFIGURED', 'Live mode needs a Refold Org API key. Open Configure and add one.');
   return new LiveRefoldClient({ baseUrl: s.baseUrl, apiKey: s.apiKey });
 }
@@ -49,6 +55,8 @@ const errorBody = (e: unknown) => (e instanceof RefoldError ? e.toBody().errors[
 
 /** Refold integrations: /app/refold/* (session auth) and the mock hosted Connect pages /__refold/* (public, like Refold's own). */
 export async function refoldPlugin(app: FastifyInstance) {
+  // The mock hosted page posts a plain HTML form (this plugin's scope only).
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => done(null, body));
   await app.register(async (r) => {
     r.addHook('preHandler', sessionAuth(app));
 
@@ -87,7 +95,8 @@ export async function refoldPlugin(app: FastifyInstance) {
       if (!SLUG.test(slug)) throw badRequest('invalid application slug', 'slug');
       const s = await loadSettings(app);
       // Properties are stored on the Connect session and returned to the hosted page by GET /hosted-properties.
-      const r2 = await backendFor(s, req).createConnectUrl(s.linkedAccountId, { slug, return_url: req.body?.returnUrl ?? `${originOf(req)}/settings/integrations` });
+      const returnUrl = req.body?.returnUrl ?? `${originOf(req)}/settings/integrations`;
+      const r2 = await backendFor(s, req, browserOrigin(req, returnUrl)).createConnectUrl(s.linkedAccountId, { slug, return_url: returnUrl });
       return { hostedUrl: r2.hosted_url };   // single-use, 5 minutes: returned to the caller, never stored
     });
 
