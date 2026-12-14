@@ -64,7 +64,7 @@ describe('UC5: each project its own space, phases as Epics', () => {
   it('previews, links, creates phase Epics and tasks under them', async () => {
     const pid = await setup();
     const pre = await prov(app).previewProjectLink(pid);
-    expect(pre.summaryLine).toBe('Links to GLX, creates an Epic for each phase. Its 14 existing tasks will be created as work items if they meet sync rules.');
+    expect(pre.summaryLine).toBe('Links to GLX, creates an Epic for each phase. Its 14 existing tasks will be created as work items.');
     expect(pre).toMatchObject({ canLink: true, setup: 'per_project', existingTaskCount: 14, epicChoice: null });
     const link = await prov(app).linkProject(pid, { existingTasks: 'create' });
     await settle(app);
