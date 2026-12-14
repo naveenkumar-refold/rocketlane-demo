@@ -14,3 +14,4 @@ test-results/
 playwright-report/
 .DS_Store
 apps/web/screenshots-out/
+node_modules
