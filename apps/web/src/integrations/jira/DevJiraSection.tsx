@@ -43,6 +43,10 @@ export function DevJiraSection() {
       <h2>Fake Jira</h2>
       <div className="wh-muted">Simulates things that happen on the Jira side. Changes made here sync back into Rocketlane through the inbound rules. Admin calls send the dev token.</div>
       <div className="wh-row">
+        <Button variant="secondary" onClick={() => run('Preset applied: connected, setup 1 mapped', () => admin('/preset/setup1-mapped'))}>Preset: connected, setup 1 mapped</Button>
+        <Button variant="secondary" onClick={() => run('Preset applied: connected, setup 2', () => admin('/preset/setup2'))}>Preset: connected, setup 2</Button>
+      </div>
+      <div className="wh-row">
         <div style={{ width: 200 }}><Select value={space} onChange={(v) => { setSpace(v); setSel(null); }} aria-label="Space" options={(spaces.data?.length ? spaces.data : ['SCRUM', 'COM2', 'SP2MON', 'OPS']).map((s) => ({ value: s, label: s }))} /></div>
         <Button variant="secondary" onClick={() => run('Synced', () => admin('/sync-now'))}>Sync now</Button>
         <Button variant="danger" onClick={() => run('Token error forced: Jira shows the reconnect banner', () => admin('/token-error'))}>Force token error</Button>

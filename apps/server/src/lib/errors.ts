@@ -1,5 +1,6 @@
 /** Rocketlane error envelope: { errors: [{ errorCode, errorMessage, field? }] } (API reference Part 1). */
-export type ErrorCode = 'BAD_REQUEST' | 'NOT_AUTHORIZED' | 'NOT_FOUND' | 'SERVER_ERROR' | 'TOO_MANY_REQUESTS' | 'NOT_IMPLEMENTED';
+export type ErrorCode = 'BAD_REQUEST' | 'NOT_AUTHORIZED' | 'NOT_FOUND' | 'SERVER_ERROR' | 'TOO_MANY_REQUESTS' | 'NOT_IMPLEMENTED'
+  | 'UPSTREAM_TIMEOUT' | 'UPSTREAM_UNAVAILABLE' | 'UPSTREAM_ERROR';
 
 export class RlError extends Error {
   constructor(

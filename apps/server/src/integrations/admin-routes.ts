@@ -7,6 +7,7 @@ import * as store from './fake-jira/store.js';
 import { NoTransitionPath, JiraRejected } from './fake-jira/store.js';
 import { syncNow } from './fake-jira/jobs.js';
 import { connectionRow } from './fake-jira/env.js';
+import { resetAndSeed } from '../db/seed/index.js';
 
 /** Fake Jira simulation endpoints for the dev panel and E2E tests (header x-admin-token). Writes use source 'jira' so inbound sync picks them up. */
 export async function registerAdminRoutes(app: FastifyInstance) {
@@ -92,6 +93,20 @@ export async function registerAdminRoutes(app: FastifyInstance) {
       const r = await syncNow(provider().syncEnv);
       await app.bus.drain();
       return { ok: true, ...r };
+    });
+
+    /** Reset everything (Rocketlane data and fake Jira), connect, pick the setup, and for setup 1 save the default mapping. */
+    scope.post<{ Params: { name: string } }>('/__admin/jira/preset/:name', async (req) => {
+      const name = req.params.name;
+      if (name !== 'setup1-mapped' && name !== 'setup2') throw notFound();
+      await resetAndSeed(db);
+      const p = provider();
+      await p.completeConnect('safwaan-rl-jira');
+      if (name === 'setup1-mapped') {
+        await p.setSetup('single');
+        await p.saveWorkspaceMapping(await p.defaultMapping('workspace', 'SCRUM'));
+      } else await p.setSetup('per_project');
+      return { ok: true, preset: name, connection: await p.getConnection() };
     });
 
     scope.post('/__admin/jira/token-error', async () => {
