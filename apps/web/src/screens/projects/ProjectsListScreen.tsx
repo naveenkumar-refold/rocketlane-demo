@@ -38,16 +38,16 @@ export function ProjectsListScreen() {
   const chips = [{ key: 'all', label: `All ${all.length}` }, ...(lk.data?.statuses.PROJECT ?? []).filter((s) => counts(String(s.value)) > 0).map((s) => ({ key: String(s.value), label: `${s.label} ${counts(String(s.value))}` }))];
 
   const cols: Column<ProjectRow>[] = [
-    { key: 'name', header: 'Project', width: 240, render: (r) => (
+    { key: 'name', header: 'Project', width: 220, render: (r) => (
       <span className="pj-name"><ProjectAvatar p={r} size={34} /><span className="pj-name-text"><b>{r.name}</b><small>{r.customer?.name ?? 'No customer'}</small></span></span>
     ) },
-    { key: 'status', header: 'Status', width: 140, render: (r) => <StatusPill kind={statusKind(r.status, true)} label={r.status.label} dot /> },
-    { key: 'phase', header: 'Current phase', width: 170, render: (r) => (r.currentPhases[0] ? <span className="cell-flex"><PhaseChip index={r.currentPhases[0].index}>{r.currentPhases[0].name}</PhaseChip>{r.currentPhases.length > 1 && <span className="muted">+{r.currentPhases.length - 1}</span>}</span> : <span className="tbl-dash">—</span>) },
-    { key: 'progress', header: 'Progress', width: 130, render: (r) => <span className="pj-prog"><ProgressBar completed={r.progress.completed} inProgress={r.progress.inProgress} height={6} /><span>{Math.round(r.progress.completed)}%</span></span> },
-    { key: 'phases', header: 'Phases', width: 100, render: (r) => <PhaseSteps states={r.phaseStates} /> },
-    { key: 'due', header: 'Due', width: 120, render: (r) => <span className={isOverdue(r.dueDate, r.status) ? 'due-date is-late' : 'due-date'}>{dueText(r)}</span> },
-    { key: 'team', header: 'Team', width: 110, render: (r) => <ProjectTeam projectId={r.projectId} /> },
-    { key: 'jira', header: 'Jira', width: 90, render: (r) => <ProjectJiraKey projectId={r.projectId} /> },
+    { key: 'status', header: 'Status', width: 125, render: (r) => <StatusPill kind={statusKind(r.status, true)} label={r.status.label} dot /> },
+    { key: 'phase', header: 'Current phase', width: 170, render: (r) => (r.currentPhases[0] ? <span className="cell-flex pj-phase"><PhaseChip className="pj-phase-chip" index={r.currentPhases[0].index}>{r.currentPhases[0].name}</PhaseChip>{r.currentPhases.length > 1 && <span className="muted">+{r.currentPhases.length - 1}</span>}</span> : <span className="tbl-dash">—</span>) },
+    { key: 'progress', header: 'Progress', width: 120, render: (r) => <span className="pj-prog"><ProgressBar completed={r.progress.completed} inProgress={r.progress.inProgress} height={6} /><span>{Math.round(r.progress.completed)}%</span></span> },
+    { key: 'phases', header: 'Phases', width: 90, render: (r) => <PhaseSteps states={r.phaseStates} /> },
+    { key: 'due', header: 'Due', width: 110, render: (r) => <span className={isOverdue(r.dueDate, r.status) ? 'due-date is-late' : 'due-date'}>{dueText(r)}</span> },
+    { key: 'team', header: 'Team', width: 100, render: (r) => <ProjectTeam projectId={r.projectId} /> },
+    { key: 'jira', header: 'Jira', width: 130, render: (r) => <ProjectJiraKey projectId={r.projectId} /> },
   ];
 
   return (
@@ -68,7 +68,7 @@ export function ProjectsListScreen() {
               {rows.map((r) => (
                 <div key={r.projectId} className="card card-interactive pj-card" role="button" tabIndex={0} onClick={() => open(r)} onKeyDown={(e) => { if (e.key === 'Enter') open(r); }}>
                   <div className="pj-card-top"><ProjectAvatar p={r} size={40} /><div className="pj-name-text"><b>{r.name}</b><small>{r.customer?.name ?? 'No customer'}</small></div><ProgressRing value={r.progress.completed} size={40} label={`${r.name} completion`} /></div>
-                  <div className="pj-card-mid"><StatusPill kind={statusKind(r.status, true)} label={r.status.label} dot />{r.currentPhases[0] && <PhaseChip index={r.currentPhases[0].index}>{r.currentPhases[0].name}</PhaseChip>}<ProjectJiraKey projectId={r.projectId} /></div>
+                  <div className="pj-card-mid"><StatusPill kind={statusKind(r.status, true)} label={r.status.label} dot />{r.currentPhases[0] && <PhaseChip className="pj-phase-chip" index={r.currentPhases[0].index}>{r.currentPhases[0].name}</PhaseChip>}<ProjectJiraKey projectId={r.projectId} /></div>
                   <PhaseSteps states={r.phaseStates} />
                   <div className="pj-card-foot"><span className={isOverdue(r.dueDate, r.status) ? 'due-date is-late' : 'due-date'}>Due {dueText(r)}</span><ProjectTeam projectId={r.projectId} /></div>
                 </div>

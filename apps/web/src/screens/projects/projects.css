@@ -10,3 +10,7 @@
 .pj-card-top { display: flex; align-items: center; gap: 12px; } .pj-card-top .pj-name-text { flex: 1; }
 .pj-card-mid { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pj-card-foot { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-sm); color: var(--text-muted); padding-top: 10px; border-top: 1px solid #f0f1f4; }
+
+/* Keep long phase names inside the Current phase column. */
+.pj-phase { min-width: 0; max-width: 100%; }
+.pj-phase-chip { display: inline-block; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
