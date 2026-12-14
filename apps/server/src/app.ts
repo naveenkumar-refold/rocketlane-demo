@@ -13,6 +13,7 @@ import { publicApi } from './api/index.js';
 import { appApi } from './app-api/index.js';
 import { adminApi } from './admin/index.js';
 import { setupWebhooks, faultHook } from './webhooks/index.js';
+import { refoldPlugin } from './refold/index.js';
 import { createProvider, setupIntegrations } from './integrations/index.js';
 
 export async function buildApp(overrides: Partial<Config> = {}): Promise<FastifyInstance> {
@@ -58,6 +59,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   await app.register(publicApi);
   await app.register(appApi);
   await app.register(adminApi);
+  await app.register(refoldPlugin);
   await setupWebhooks(app);
   await setupIntegrations(app);
 
@@ -67,7 +69,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   if (fs.existsSync(config.webDistPath)) {
     await app.register(fastifyStatic, { root: config.webDistPath, wildcard: false });
     app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/api/') || req.url.startsWith('/app/') || req.url.startsWith('/__admin/')) {
+      if (req.url.startsWith('/api/') || req.url.startsWith('/app/') || req.url.startsWith('/__admin/') || req.url.startsWith('/__refold/')) {
         return reply.code(404).send({ errors: [{ errorCode: 'NOT_FOUND', errorMessage: 'Not Found: Resource not found for given ID' }] });
       }
       return reply.sendFile('index.html');
