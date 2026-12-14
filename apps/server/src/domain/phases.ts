@@ -85,3 +85,14 @@ export async function deletePhase(ctx: ServiceContext, id: number, opts: { silen
   await db.delete(schema.phases).where(eq(schema.phases.id, id));
   if (!opts.silent) await emitEvent(ctx, 'PHASE_DELETED', 'PHASE', id, row.projectId, before, null);
 }
+
+/** Reorder a project's phases to match `ids` (UI-only: positions are not part of the API object, so no event). */
+export async function reorderPhases(ctx: ServiceContext, projectId: number, ids: number[]) {
+  const { db } = ctx;
+  await mustProject(db, projectId);
+  for (let i = 0; i < ids.length; i++) {
+    const ph = await mustPhase(db, ids[i]);
+    if (ph.projectId !== projectId) throw badRequest('Phase does not belong to the project', 'ids');
+    await db.update(schema.phases).set({ position: i + 1 }).where(eq(schema.phases.id, ids[i]));
+  }
+}

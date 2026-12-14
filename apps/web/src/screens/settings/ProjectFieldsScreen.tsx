@@ -1,7 +1,6 @@
-import { ClipboardCheck } from 'lucide-react';
-import { PlaceholderScreen } from '../PlaceholderScreen';
+import { FieldsScreen } from './FieldsScreen';
 
-/** Placeholder: a later stage replaces this screen. */
+/** Screen 31. */
 export function ProjectFieldsScreen() {
-  return <PlaceholderScreen title="Project fields" icon={<ClipboardCheck size={18} />} note="Project fields (screen 31)" />;
+  return <FieldsScreen objectType="PROJECT" />;
 }

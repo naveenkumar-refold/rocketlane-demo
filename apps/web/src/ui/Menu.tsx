@@ -85,13 +85,15 @@ export function MenuList({ items, header, onClose, className }: MenuListProps) {
   );
 }
 
-export interface MenuProps extends Omit<MenuListProps, 'onClose' | 'className'> {
+export interface MenuProps extends Omit<MenuListProps, 'onClose' | 'className' | 'items'> {
+  /** Entries, or a function of `close` (lets extension slots dismiss the menu). */
+  items: MenuEntry[] | ((close: () => void) => MenuEntry[]);
   trigger: (p: { onClick: () => void; 'aria-haspopup': 'menu'; 'aria-expanded': boolean }) => ReactNode;
   align?: 'left' | 'right';
   placement?: 'bottom' | 'top-right';
 }
 
-export function Menu({ trigger, align = 'right', placement = 'bottom', ...list }: MenuProps) {
+export function Menu({ trigger, align = 'right', placement = 'bottom', items, ...list }: MenuProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(ref, open, () => setOpen(false));
@@ -100,7 +102,7 @@ export function Menu({ trigger, align = 'right', placement = 'bottom', ...list }
       {trigger({ onClick: () => setOpen((o) => !o), 'aria-haspopup': 'menu', 'aria-expanded': open })}
       {open && (
         <div className={cx('menu-pos', `align-${align}`, `place-${placement}`)}>
-          <MenuList {...list} onClose={() => setOpen(false)} />
+          <MenuList {...list} items={typeof items === 'function' ? items(() => setOpen(false)) : items} onClose={() => setOpen(false)} />
         </div>
       )}
     </div>
