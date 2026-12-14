@@ -19,9 +19,11 @@ export interface Shape {
   include?: Record<string, string[]>;
 }
 
-export function shape<T extends Record<string, any>>(obj: T, s: Shape, includeFields: string[] = [], all = false): Record<string, any> {
+export function shape<T extends Record<string, any>>(obj: T, s: Shape, includeFieldsIn: string[] | string = [], all = false): Record<string, any> {
   if (all) return obj;
   const keys = new Set(s.defaults);
+  // some operations (search-time-entries) declare includeFields as a plain comma-separated string
+  const includeFields = typeof includeFieldsIn === 'string' ? includeFieldsIn.split(',').map((x) => x.trim()).filter(Boolean) : includeFieldsIn;
   for (const f of includeFields) for (const k of s.include?.[f] ?? [f]) keys.add(k);
   const out: Record<string, any> = {};
   for (const k of keys) if (k in obj && obj[k] !== undefined) out[k] = obj[k];

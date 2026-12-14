@@ -156,9 +156,74 @@ describe('contract: spec-valid responses for every implemented operation', () =>
     await expectOp('delete-field', 204, await call(app, 'DELETE', `/fields/${ids.field}`));
   });
 
+  it('time tracking, time-offs and resource allocations', async () => {
+    const created = await call(app, 'POST', '/time-entries', { body: { date: '2026-12-12', minutes: 90, activityName: 'Contract activity', notes: 'n', billable: false, category: { categoryName: 'Meeting' } }, query: { includeAllFields: true } });
+    await expectOp('create-time-entry', 201, created);
+    ids.entry = created.body.timeEntryId;
+    await expectOp('get-time-entry', 200, await call(app, 'GET', `/time-entries/${ids.entry}`, { query: { includeAllFields: true } }));
+    await expectOp('get-all-time-entries', 200, await call(app, 'GET', '/time-entries', { query: { includeAllFields: true, pageSize: 20, 'date.ge': '2026-09-01', sortBy: 'date' } }));
+    await expectOp('search-time-entries', 200, await call(app, 'GET', '/time-entries/search', { query: { includeFields: 'notes,sourceType,status', 'activityName.cn': 'Contract', 'approvalStatus.eq': 'NOT_SUBMITTED' } }));
+    await expectOp('get-time-entry-categories', 200, await call(app, 'GET', '/time-entries/categories'));
+    await expectOp('update-time-entry', 200, await call(app, 'PUT', `/time-entries/${ids.entry}`, { body: { date: '2026-12-12', minutes: 120, notes: 'updated', activityName: 'Renamed' } }));
+    await expectOp('delete-time-entry', 204, await call(app, 'DELETE', `/time-entries/${ids.entry}`));
+
+    const off = await call(app, 'POST', '/time-offs', { body: { user: { userId: ids.priya }, startDate: '2027-02-01', endDate: '2027-02-02', type: 'FULL_DAY', note: 'Trip', notifyUsers: { projectOwners: true, others: [{ userId: ids.shrey }] } }, query: { includeAllFields: true } });
+    await expectOp('create-timeoff', 201, off);
+    await expectOp('get-timeoff', 200, await call(app, 'GET', `/time-offs/${off.body.timeOffId}`, { query: { includeFields: 'note,notifyUsers' } }));
+    await expectOp('get-all-timeoffs', 200, await call(app, 'GET', '/time-offs', { query: { includeAllFields: true, 'type.oneOf': 'FULL_DAY,CUSTOM' } }));
+    await expectOp('delete-timeoff', 204, await call(app, 'DELETE', `/time-offs/${off.body.timeOffId}`));
+
+    const al = await call(app, 'GET', '/resource-allocations', { query: { startDate: '2026-09-01', endDate: '2027-03-01', includeFields: 'member,task,placeholder,duration' } });
+    await expectOp('get-all-resource-allocations', 200, al);
+    expect(al.body.data.length).toBeGreaterThan(5);
+  });
+
+  it('spaces and space documents', async () => {
+    const sp = await call(app, 'POST', '/spaces', { body: { spaceName: 'Contract space', project: { projectId: ids.acme }, private: true } });
+    await expectOp('create-space', 201, sp);
+    ids.space = sp.body.spaceId;
+    await expectOp('get-space', 200, await call(app, 'GET', `/spaces/${ids.space}`));
+    await expectOp('get-all-spaces', 200, await call(app, 'GET', '/spaces', { query: { projectId: ids.acme, 'spaceName.cn': 'space' } }));
+    await expectOp('update-space', 200, await call(app, 'PUT', `/spaces/${ids.space}`, { body: { spaceName: 'Contract space 2' } }));
+    const doc = await call(app, 'POST', '/space-documents', { body: { spaceDocumentName: 'Doc', space: { spaceId: ids.space }, spaceDocumentType: 'EMBEDDED_DOCUMENT', url: 'https://example.com/doc' } });
+    await expectOp('create-space-document', 201, doc);
+    ids.doc = doc.body.spaceDocumentId;
+    await expectOp('get-space-document', 200, await call(app, 'GET', `/space-documents/${ids.doc}`));
+    await expectOp('get-all-space-documents', 200, await call(app, 'GET', '/space-documents', { query: { projectId: ids.acme, 'spaceId.eq': ids.space } }));
+    await expectOp('update-space-document', 200, await call(app, 'PUT', `/space-documents/${ids.doc}`, { body: { spaceDocumentName: 'Doc 2', url: 'https://example.com/doc2' } }));
+    await expectOp('delete-space-document', 204, await call(app, 'DELETE', `/space-documents/${ids.doc}`));
+    await expectOp('delete-space', 204, await call(app, 'DELETE', `/spaces/${ids.space}`));
+  });
+
+  it('budgets, revenue recognition and invoices', async () => {
+    const cfgs = await call(app, 'GET', '/custom-revenue-recognition-configs');
+    await expectOp('get-all-custom-revenue-recognition-configs', 200, cfgs);
+    const cfg = cfgs.body.data.find((c: any) => c.billingType === 'FIXED_FEE');
+    await expectOp('get-custom-revenue-recognition-config', 200, await call(app, 'GET', `/custom-revenue-recognition-configs/${cfg.customRevenueRecognitionConfigId}`));
+    const b = await call(app, 'POST', '/budgets', { body: { projectId: ids.acme, budgetName: 'Contract budget', startDate: '2026-12-01', endDate: '2027-03-01', billingType: 'FIXED_FEE', budgetAmount: 1000, budgetHours: 1.65, revenueRecognitionType: 'CUSTOM_REVENUE_RECOGNITION', customRevenueRecognitionConfigId: cfg.customRevenueRecognitionConfigId }, query: { includeAllFields: true } });
+    await expectOp('create-budget', 201, b);
+    ids.budget = b.body.budgetId;
+    await expectOp('get-budget', 200, await call(app, 'GET', `/budgets/${ids.budget}`, { query: { includeAllFields: true } }));
+    await expectOp('search-budgets', 200, await call(app, 'GET', '/budgets', { query: { includeAllFields: true, 'projectId.eq': ids.acme, sortBy: 'budgetName' } }));
+    await expectOp('update-budget', 200, await call(app, 'PUT', `/budgets/${ids.budget}`, { body: { budgetName: 'Contract budget 2', revenueRecognitionType: 'MANUAL', budgetHours: 2.5 } }));
+    await expectOp('update-budget-manual-revenue-recognition-configs', 200, await call(app, 'PUT', `/budgets/${ids.budget}/manual-revenue-recognition-configs`, { body: { manualRevenueRecognitionConfigs: [{ recognitionDate: '2026-12-31', recognisedPercentage: 50 }, { recognitionDate: '2027-01-31', recognisedRevenue: 500 }] }, query: { includeFields: 'manualRevenueRecognitionConfigs' } }));
+    const ms = (await call(app, 'GET', '/tasks', { query: { 'projectId.eq': ids.acme, 'taskName.eq': 'Go-live' } })).body.data[0];
+    await expectOp('update-budget-milestone-revenue-recognition-configs', 200, await call(app, 'PUT', `/budgets/${ids.budget}/milestone-revenue-recognition-configs`, { body: { milestoneRevenueRecognitionConfigs: [{ sourceType: 'TASK', sourceId: ms.taskId, recognisedPercentage: 100 }] }, query: { includeAllFields: true } }));
+    await expectOp('delete-budget', 204, await call(app, 'DELETE', `/budgets/${ids.budget}`));
+
+    const inv = await call(app, 'GET', '/invoices', { query: { includeAllFields: true } });
+    await expectOp('search-invoices', 200, inv);
+    expect(inv.body.data.length).toBeGreaterThanOrEqual(4);
+    const iid = inv.body.data[0].invoiceId;
+    await expectOp('get-invoice', 200, await call(app, 'GET', `/invoices/${iid}`, { query: { includeFields: 'notes,attachments' } }));
+    await expectOp('get-invoice-line-items', 200, await call(app, 'GET', `/invoices/${iid}/lines`));
+    await expectOp('get-invoice-payments', 200, await call(app, 'GET', `/invoices/${iid}/payments`));
+  });
+
   it('covers every implemented operation', () => {
     const missing = Object.keys(handlers).filter((id) => !covered.has(id));
     expect(missing).toEqual([]);
-    expect(Object.keys(handlers)).toHaveLength(44);
+    expect(Object.keys(handlers)).toHaveLength(79);
+    expect(app.spec.operations.map((o) => o.operationId).filter((id) => !covered.has(id))).toEqual([]);
   });
 });
