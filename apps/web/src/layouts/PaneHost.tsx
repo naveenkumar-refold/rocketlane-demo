@@ -1,17 +1,11 @@
-import { EmptyState } from '../ui/EmptyState';
-import { SlideOverPane } from '../ui/SlideOverPane';
+import { PhasePane } from '../screens/pane/PhasePane';
+import { TaskPane } from '../screens/pane/TaskPane';
 import { usePaneParam } from './usePaneParam';
 
-/**
- * Renders the task/phase pane at shell level whenever `?task=` or `?phase=` is present.
- * Stage 3b replaces the placeholder body with the real pane.
- */
+/** Renders the task/subtask/phase pane at shell level whenever `?task=` or `?phase=` is present. */
 export function PaneHost() {
-  const { kind, id, close } = usePaneParam();
-  if (!kind || !id) return null;
-  return (
-    <SlideOverPane open onClose={close} title={`${kind === 'task' ? 'Task' : 'Phase'} ${id}`}>
-      <EmptyState title="Task pane" text={`The ${kind} pane for ${id} will be built in stage 3b.`} />
-    </SlideOverPane>
-  );
+  const { kind, id } = usePaneParam();
+  const n = Number(id);
+  if (!kind || !Number.isInteger(n)) return null;
+  return kind === 'task' ? <TaskPane key={`t${n}`} id={n} /> : <PhasePane key={`p${n}`} id={n} />;
 }

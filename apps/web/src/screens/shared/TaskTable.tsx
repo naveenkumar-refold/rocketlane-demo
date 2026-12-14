@@ -35,7 +35,7 @@ export function TaskTable({ rows, onOpen, showProject, onAdd, addLabel = 'Add ne
 
   const cols: Column<TaskRow>[] = [
     { key: 'name', header: 'Task', width: showProject ? 330 : 388, sortable: true, render: (t) => <span className="cell-flex" style={{ gap: 10 }}><StatusIcon kind={statusKind(t.status)} milestone={t.type === 'MILESTONE'} /><KindIcon kind={t.kind} /><span className="cell-text">{t.name}</span></span> },
-    ...(showProject ? [{ key: 'project', header: 'Project', width: 220, sortable: true, render: (t: TaskRow) => <span className="cell-text">{t.project.name}</span> } as Column<TaskRow>] : []),
+    ...(showProject ? [{ key: 'project', header: 'Project', width: 220, sortable: true, render: (t: TaskRow) => <PhaseChip variant="purple" className="proj-chip">{t.project.name}</PhaseChip> } as Column<TaskRow>] : []),
     { key: 'status', header: 'Status', width: 156, sortable: true, render: (t) => <span className="cell-flex" style={{ gap: 8 }}><StatusIcon kind={statusKind(t.status)} milestone={t.type === 'MILESTONE'} />{t.status.label}</span> },
     { key: 'phase', header: 'Project phase', width: 136, sortable: true, render: (t) => (t.phase ? <PhaseChip variant={VARIANTS[t.phase.index % VARIANTS.length]}>{t.phase.name}</PhaseChip> : <Dash />) },
     { key: 'assignee', header: 'Assignee', width: 164, render: (t) => <AssigneeChips people={t.assignees} /> },
