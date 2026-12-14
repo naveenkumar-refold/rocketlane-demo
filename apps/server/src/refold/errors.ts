@@ -17,8 +17,9 @@ export class RefoldError extends RlError {
 /** Map a non-2xx Refold response to a RefoldError. `body` is the parsed JSON (or text). */
 export function mapRefoldStatus(status: number, body: unknown, retryAfterHeader?: string | null): RefoldError {
   const b = (typeof body === 'object' && body ? body : {}) as Record<string, unknown>;
-  const detail = String(b.error ?? b.message ?? b.error_code ?? (typeof body === 'string' ? body : '') ?? '').slice(0, 300);
-  if (status === 401 || (status === 400 && /api key/i.test(detail))) {
+  // Refold puts the reason in `message`; `error` is often a generic class such as SERVER_ERROR.
+  const detail = String(b.message ?? b.error_code ?? b.error ?? (typeof body === 'string' ? body : '') ?? '').slice(0, 300);
+  if (status === 401 || (status === 400 && /api key|credential/i.test(detail))) {
     return new RefoldError(401, 'REFOLD_UNAUTHORIZED', `Refold rejected the credentials${detail ? `: ${detail}` : ''}`);
   }
   if (status === 403) return new RefoldError(403, 'REFOLD_UNAUTHORIZED', `Refold denied access${detail ? `: ${detail}` : ''}`);

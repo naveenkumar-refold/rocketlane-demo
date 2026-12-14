@@ -147,6 +147,14 @@ describe('Refold live mode (fake HTTP server)', () => {
       expect((await j('GET', '/app/refold/applications')).body.errors[0].errorCode).toBe('REFOLD_UNAUTHORIZED');
     });
 
+    it('Refold\'s real 400 shape (error: SERVER_ERROR, message: Invalid API Key) reports the message as unauthorized', async () => {
+      await goLive(); fail(400, { status_code: 400, http_error_type: 'BAD_REQUEST', error: 'SERVER_ERROR', message: 'Invalid API Key' });
+      const t = await j('POST', '/app/refold/test');
+      expect(t.body).toMatchObject({ ok: false, error: { errorCode: 'REFOLD_UNAUTHORIZED' } });
+      expect(t.body.error.errorMessage).toContain('Invalid API Key');
+      expect(t.body.error.errorMessage).not.toContain('SERVER_ERROR');
+    });
+
     it('404 -> REFOLD_NOT_FOUND', async () => {
       await goLive(); fail(404, { error: 'Linked account not found' });
       const l = await j('GET', '/app/refold/applications');
