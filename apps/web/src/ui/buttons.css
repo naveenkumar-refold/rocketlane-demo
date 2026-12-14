@@ -1,0 +1,27 @@
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--btn-h); padding: 0 12px; border: 1px solid transparent; border-radius: var(--btn-radius); font-size: 14px; font-weight: 500; line-height: 1; cursor: pointer; white-space: nowrap; transition: background .12s; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn-sm { height: 28px; padding: 0 10px; font-size: 13px; }
+.btn-lg { height: 36px; padding: 0 16px; }
+.btn-primary { background: var(--primary); color: var(--primary-text); }
+.btn-primary:hover:not(:disabled) { background: #262626; }
+.btn-secondary { background: var(--secondary); color: var(--text); }
+.btn-secondary:hover:not(:disabled) { background: #e8eaed; }
+.btn-ghost { background: transparent; color: var(--text); }
+.btn-ghost:hover:not(:disabled) { background: var(--secondary); }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-danger:hover:not(:disabled) { background: #b91c1c; }
+.btn-link { background: transparent; color: var(--link); padding: 0 2px; height: auto; font-weight: 400; }
+.btn-link:hover:not(:disabled) { text-decoration: underline; }
+.btn-icon { display: inline-flex; align-items: center; }
+
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; background: transparent; border-radius: 6px; color: #444; cursor: pointer; padding: 0; }
+.icon-btn-sm { width: 24px; height: 24px; }
+.icon-btn:hover, .icon-btn.is-active { background: rgba(0, 0, 0, .07); }
+.icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+.tt-wrap { position: relative; display: inline-flex; }
+.tt { position: absolute; z-index: var(--z-menu); background: var(--tooltip-bg); color: #fff; font-size: 12px; font-weight: 500; line-height: 1; padding: 8px 9px; border-radius: 6px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .1s; }
+.tt-bottom { top: calc(100% + 6px); left: 50%; transform: translateX(-50%); }
+.tt-top { bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); }
+.tt-right { left: calc(100% + 8px); top: 50%; transform: translateY(-50%); }
+.tt-wrap:hover > .tt, .tt-wrap:focus-within > .tt { opacity: 1; transition-delay: .25s; }
