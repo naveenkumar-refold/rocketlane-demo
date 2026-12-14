@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, Outlet, useLocation, useParams } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ChartNoAxesColumn, Eye, FileText, FolderOpen, Home, LayoutGrid, Megaphone, MessageSquare, MoreVertical, Plane, Settings, SlidersHorizontal, Table2, Users, Layers } from 'lucide-react';
 import { api } from '../api';
+import { post, useRun } from '../data/hooks';
+import type { ProjectDetail } from '../data/types';
 import { AvatarGroup } from '../ui/Avatar';
 import { Button } from '../ui/Button';
 import { IconButton } from '../ui/IconButton';
@@ -31,12 +33,15 @@ export interface ProjectHeaderProps {
   logoColor?: string;
   activeTab: string;
   chatCount?: number;
+  /** Team avatars shown top right. */
+  people?: Array<{ name: string }>;
+  onArchive?: () => void;
   /** Router base for tab links; pass null for a static (non-routing) header. */
   basePath?: string | null;
 }
 
 /** Presentational project header (logo tile, customer link, name, tabs, right-side controls). Also used by gallery demos. */
-export function ProjectHeader({ projectId, name, customer, logoText, logoColor = '#0f62fe', activeTab, chatCount = 0, basePath }: ProjectHeaderProps) {
+export function ProjectHeader({ projectId, name, customer, logoText, logoColor = '#0f62fe', activeTab, chatCount = 0, basePath, people, onArchive }: ProjectHeaderProps) {
   const base = basePath === undefined ? `/projects/${projectId}` : basePath;
   const items: TabItem[] = PROJECT_TABS.map((t) => ({ key: t.key, label: t.label, icon: t.icon, to: base ? `${base}/${t.key}` : undefined, badge: t.key === 'chat' ? chatCount : undefined }));
   return (
@@ -50,7 +55,7 @@ export function ProjectHeader({ projectId, name, customer, logoText, logoColor =
           </div>
         </div>
         <div className="proj-right">
-          <AvatarGroup people={[{ name: 'Karthik Ramaiah' }, { name: 'Rachel' }, { name: 'Paul' }]} size={20} />
+          <AvatarGroup people={people ?? [{ name: 'Karthik Ramaiah' }, { name: 'Rachel' }, { name: 'Paul' }]} size={20} />
           <IconButton icon={<Eye size={16} />} label="Visibility" />
           {base ? (
             <Link to={`${base}/settings/general`} aria-label="Project settings" className="icon-btn"><Settings size={16} /></Link>
@@ -61,7 +66,7 @@ export function ProjectHeader({ projectId, name, customer, logoText, logoColor =
       <div className="proj-tabs-row">
         <Tabs variant="page" items={items} activeKey={activeTab} aria-label="Project sections"
           trailing={
-            <Menu header="More" items={[{ label: 'Export project' }, { label: 'Archive project' }]} trigger={(p) => <IconButton icon={<MoreVertical size={15} />} label="More" {...p} />} />
+            <Menu header="More" items={[{ label: 'Export project' }, { label: 'Archive project', onSelect: onArchive }]} trigger={(p) => <IconButton icon={<MoreVertical size={15} />} label="More" {...p} />} />
           } />
         <IconButton icon={<SlidersHorizontal size={16} />} label="Customize tabs" />
       </div>
@@ -69,20 +74,20 @@ export function ProjectHeader({ projectId, name, customer, logoText, logoColor =
   );
 }
 
-interface ProjectSummary { name?: string; projectName?: string; customer?: { companyName?: string; name?: string } | null; customerName?: string }
-
 /** Project header + tabs, with the active tab section rendered below via <Outlet/>. */
 export function ProjectLayout() {
   const { projectId = '' } = useParams();
   const { pathname } = useLocation();
-  const q = useQuery({ queryKey: ['project-header', projectId], queryFn: () => api<ProjectSummary>(`/app/projects/${projectId}`), enabled: Boolean(projectId) });
+  const nav = useNavigate();
+  const run = useRun();
+  const q = useQuery({ queryKey: ['project', projectId], queryFn: () => api<ProjectDetail>(`/app/projects/${projectId}`), enabled: Boolean(projectId) });
   const d = q.data;
-  const name = d?.name ?? d?.projectName ?? `Project ${projectId}`;
-  const customer = d?.customer?.companyName ?? d?.customer?.name ?? d?.customerName ?? 'Customer';
   const active = pathname.split('/')[3] ?? 'overview';
+  const people = d ? [...d.team.internal, ...d.team.customers].map((p) => ({ name: p.name })) : undefined;
   return (
     <div className="stack">
-      <ProjectHeader projectId={projectId} name={name} customer={customer} activeTab={active} />
+      <ProjectHeader projectId={projectId} name={d?.name ?? `Project ${projectId}`} customer={d?.customerName ?? 'Customer'} logoText={d?.logo.text} logoColor={d?.logo.color}
+        activeTab={active} people={people} onArchive={async () => { if (await run(() => post(`/app/projects/${projectId}/archive`), { success: 'Project archived' })) nav('/projects'); }} />
       <div className="stack">
         <Outlet context={{ projectId }} />
       </div>

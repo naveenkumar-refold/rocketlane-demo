@@ -25,7 +25,7 @@ export interface TableProps<T> {
   sort?: SortState | null;
   onSortChange?: (next: SortState) => void;
   /** Inline "+ Add new task" row at the top of the body. */
-  addRow?: { label: string; onClick: () => void; cells?: Record<string, ReactNode> };
+  addRow?: { label: string; onClick: () => void; cells?: Record<string, ReactNode>; /** Replaces the button (e.g. an inline name input). */ editor?: ReactNode };
   /** Pinned footer, e.g. "16 tasks". */
   footer?: ReactNode;
   empty?: ReactNode;
@@ -74,9 +74,9 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, highlight, selecte
                 {gutter ? <td /> : null}
                 {columns.map((c, i) => (
                   <td key={c.key}>
-                    {i === 0 ? (
+                    {i === 0 ? (addRow.editor ?? (
                       <button type="button" className="tbl-add-btn" onClick={addRow.onClick}><Plus size={15} /><span>{addRow.label}</span></button>
-                    ) : addRow.cells?.[c.key] ?? (i === 1 ? <span className="tbl-dash">—</span> : null)}
+                    )) : addRow.cells?.[c.key] ?? (i === 1 ? <span className="tbl-dash">—</span> : null)}
                   </td>
                 ))}
               </tr>

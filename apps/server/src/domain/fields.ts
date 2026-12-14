@@ -10,6 +10,8 @@ export interface FieldInput {
   fieldLabel?: string; fieldDescription?: string | null; fieldType?: FieldType; objectType?: 'PROJECT' | 'TASK' | 'USER' | 'BUDGET' | 'COMPANY';
   fieldOptions?: Array<{ optionLabel: string; optionColor: string }>; ratingScale?: 'THREE' | 'FIVE' | 'SEVEN' | 'TEN';
   enabled?: boolean; private?: boolean;
+  /** UI-only: the Settings > fields section the field is listed under. */
+  section?: string | null;
 }
 const OPTION_TYPES = new Set(['SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'NOTE']);
 
@@ -44,7 +46,7 @@ export async function createField(ctx: ServiceContext, input: FieldInput & { fie
     id, objectType: input.objectType, type: input.fieldType, label, description: input.fieldDescription ?? null,
     enabled: input.enabled ?? true, private: input.private ?? false,
     ratingScale: input.fieldType === 'RATING' ? (input.ratingScale ?? 'FIVE') : null,
-    position: (m ?? 0) + 1, nextOptionValue: options.length + 1, createdAt: now, updatedAt: now, createdBy: uid, updatedBy: uid,
+    section: input.section ?? 'Custom fields', position: (m ?? 0) + 1, nextOptionValue: options.length + 1, createdAt: now, updatedAt: now, createdBy: uid, updatedBy: uid,
   });
   for (let i = 0; i < options.length; i++) {
     await db.insert(schema.fieldOptions).values({ id: await nextId(db), fieldId: id, value: i + 1, label: options[i].optionLabel, color: options[i].optionColor, position: i + 1 });
@@ -66,6 +68,7 @@ export async function updateField(ctx: ServiceContext, id: number, patch: FieldI
   if (patch.fieldDescription !== undefined) set.description = patch.fieldDescription;
   if (patch.enabled !== undefined) set.enabled = patch.enabled;
   if (patch.private !== undefined) set.private = patch.private;
+  if (patch.section !== undefined) set.section = patch.section;
   await db.update(schema.fields).set({ ...set, updatedAt: Date.now(), updatedBy: ctx.actor.user.userId }).where(eq(schema.fields.id, id));
   return getField(db, id);
 }
