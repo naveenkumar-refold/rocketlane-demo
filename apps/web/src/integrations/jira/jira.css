@@ -165,3 +165,13 @@
 .atl-primary { background: #0052cc; color: #fff; } .atl-primary:disabled { opacity: .5; cursor: not-allowed; }
 .atl-ghost { background: transparent; color: #172b4d; border-color: var(--border-strong); }
 .atl-err { color: var(--danger); font-size: 13px; margin-top: 12px; }
+.jr-vm, .jr-form { max-height: calc(100vh - 230px); overflow: auto; padding-right: 4px; }
+.jr-warn { color: #92400e; font-size: 12px; margin-top: 3px; }
+.jr-mapping-head h2 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+.jr-mapping-head { margin-bottom: 18px; }
+.jr-sec .choice { margin: 8px 0; }
+.jr-opt-card .choice { margin: 6px 0; }
+.jr-logs td:last-child { white-space: nowrap; }
+.jr-notecell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.jr-notecell .icon-btn { margin-left: auto; }
+.jr-sec .choice, .jr-opt-card .choice { display: flex; }

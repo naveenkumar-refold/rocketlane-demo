@@ -12,7 +12,8 @@ import { useGet } from '../../data/hooks';
 import { JrSection } from './common';
 import { useJira } from './rpc';
 import { compatible, DIRECTION_LABEL, LEVEL_LABEL, LEVELS, mappedType, NATIVE, defaultPriorityMap, type RlType } from './structure';
-import { ValueMapModal, vmapCount } from './ValueMapModal';
+import { missingValues, ValueMapModal, vmapCount } from './ValueMapModal';
+import { useLookups } from '../../data/hooks';
 import type { MapErrors } from './StructureTab';
 
 const dirOpts = (list: FieldDirection[]) => list.map((d) => ({ value: d, label: DIRECTION_LABEL[d].label, description: DIRECTION_LABEL[d].sub, icon: <span className="jr-glyph">{DIRECTION_LABEL[d].glyph}</span> }));
@@ -33,6 +34,12 @@ export function FieldsTab({ m, space, site, onChange, errors, projectName }: {
   const rows = m.fieldMaps[cur] ?? [];
   const jf = useJira('listFields', [m.spaceKey ?? '', type ?? ''], { enabled: Boolean(m.spaceKey && type) });
   const jfields = useMemo(() => new Map((jf.data ?? []).map((f) => [f.id, f])), [jf.data]);
+  const lk = useLookups();
+  const jStatuses = useJira('listStatuses', [m.spaceKey ?? ''], { enabled: Boolean(m.spaceKey) });
+  const jPrios = useJira('listPriorities', []);
+  const missing = (r: FieldMapRow, vm: Mapping['valueMaps'][string] | undefined) => r.rlField === 'status'
+    ? missingValues(vm, r.direction, (jStatuses.data ?? []).map((x) => x.name), (lk.data?.statuses.TASK ?? []).map((x) => x.label))
+    : missingValues(vm, r.direction, jPrios.data ?? [], (lk.data?.priorities ?? []).map((x) => x.label));
   const [vmodal, setVmodal] = useState<FieldMapRow | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -78,16 +85,16 @@ export function FieldsTab({ m, space, site, onChange, errors, projectName }: {
                       onChange={(v) => setRows(rows.map((x, k) => (k === i ? { ...x, direction: v as FieldDirection } : x)))} options={dirOpts(dirs)} />
                     {rowErr.map((e, k) => <div className="jr-err" key={k}>{e}</div>)}
                   </td>
-                  <td>{r.jiraLabel || r.jiraField}{j?.requiredOnCreate && <span className="jr-req">required in Jira</span>}</td>
-                  <td className="jr-nt">
+                  <td>{r.jiraLabel || r.jiraField}{j?.requiredOnCreate && <span className="jr-req jr-nowrap">required in Jira</span>}</td>
+                  <td className="jr-nt"><div className="jr-notecell">
                     {lockedRow ? <span className="jr-ro"><Lock size={12} />Read-only in Jira</span>
-                      : hasChoices(r) && r.direction !== 'off' ? <button type="button" className="jr-link" onClick={() => setVmodal(r)}>Map values ({vmapCount(vm ?? (r.rlField === 'priority' ? defaultPriorityMap() : m.valueMaps[`${cur}:status`]))})</button>
+                      : hasChoices(r) && r.direction !== 'off' ? <><button type="button" className="jr-link" onClick={() => setVmodal(r)}>Map values ({vmapCount(vm ?? (r.rlField === 'priority' ? defaultPriorityMap() : m.valueMaps[`${cur}:status`]))})</button>{missing(r, vm) > 0 && <span className="jr-warn"> · {missing(r, vm)} {missing(r, vm) === 1 ? 'value has' : 'values have'} no match</span>}</>
                       : isDefault || (j?.requiredOnCreate && r.direction !== 'rl2j' && r.direction !== 'both') ? (
                         <TextInput value={String(r.defaultValue ?? '')} placeholder="Default value" aria-label={`Default value for ${r.jiraLabel}`} className="jr-defin"
                           onChange={(e) => setRows(rows.map((x, k) => (k === i ? { ...x, defaultValue: e.target.value } : x)))} />
                       ) : r.rlField === 'description' ? 'Tables may lose formatting' : r.jiraField === 'summary' ? 'Required in Jira' : r.rlField === 'assignee' || r.rlField === 'owner' ? 'Matched by email' : ''}
                     <IconButton icon={<Trash2 size={14} />} label="Remove field mapping" size="sm" onClick={() => setRows(rows.filter((_, k) => k !== i))} />
-                  </td>
+                  </div></td>
                 </tr>
               );
             })}
@@ -152,7 +159,6 @@ function AddFieldModal({ level, spaceKey, type, mapping, jfields, onAdd, onClose
             {(f) => (j?.options?.length ? <Select id={f.id} value={def || null} onChange={setDef} placeholder="Choose" options={j.options.map((o) => ({ value: o, label: o }))} /> : <TextInput id={f.id} value={def} onChange={(e) => setDef(e.target.value)} />)}
           </Field>
         )}
-        <div className="jr-help jr-flush">{spaceKey}</div>
       </div>
     </Modal>
   );

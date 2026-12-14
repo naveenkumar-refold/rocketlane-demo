@@ -82,7 +82,7 @@ function CreateForm({ d, p, onDone }: { d: NonNullable<DialogState>; p: CreateDi
           <Field label={<>Due date {tag}</>}>{(f) => <TextInput id={f.id} type="date" value={due} onChange={(e) => setDue(e.target.value)} />}</Field>
         </div>
         {p.extraFields.map((f) => (
-          <Field key={f.jiraField} label={<>{f.label} <span className="jr-fromtag">required by Jira</span></>}>
+          <Field key={f.jiraField} label={<>{f.label} <span className="jr-fromtag">from field mapping</span></>}>
             {(x) => <TextInput id={x.id} value={extra[f.jiraField] ?? ''} onChange={(e) => setExtra({ ...extra, [f.jiraField]: e.target.value })} />}
           </Field>
         ))}

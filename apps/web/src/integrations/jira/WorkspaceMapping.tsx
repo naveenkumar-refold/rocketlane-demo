@@ -38,7 +38,7 @@ export function WorkspaceMapping({ site }: { site: string }) {
   };
   return (
     <>
-      <JrSection title="Mapping" lead="How every project maps to Jira: the space, structure, field mapping and sync rules." />
+      <div className="jr-mapping-head"><h2>Mapping</h2><p className="jr-lead">How every project maps to Jira: the space, structure, field mapping and sync rules.</p></div>
       <MappingEditor value={draft} onChange={setDraft} setup="single" site={site} />
       {errors.length > 0 && draft.spaceKey && <div className="jr-banner"><Banner tone="danger" icon={<span />}>{errors.length === 1 ? errors[0]!.message : `${errors.length} things need fixing before this can be saved. Start with: ${errors[0]!.message}`}</Banner></div>}
       <div className="jr-actions"><Button disabled={!dirty || !draft.spaceKey || errors.length > 0} loading={saving} onClick={save}>Save changes</Button></div>

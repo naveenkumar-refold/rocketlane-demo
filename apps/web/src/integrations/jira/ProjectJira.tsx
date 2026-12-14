@@ -45,7 +45,7 @@ export function ProjectJira({ projectId, projectName }: { projectId: number; pro
       {link.data
         ? <Linked link={link.data} setup={setup} site={site} projectId={projectId} projectName={projectName} onUnlink={() => setUnlinking(true)} />
         : <Unlinked setup={setup} preview={preview.data} projectId={projectId} projectName={projectName} site={site} />}
-      <LogsView projectId={projectId} compact />
+      <div className="jr-mt20"><LogsView projectId={projectId} compact /></div>
       <Modal open={unlinking} onClose={() => setUnlinking(false)} title="Unlink this project from Jira?"
         actions={<><Button variant="secondary" onClick={() => setUnlinking(false)}>Cancel</Button><Button variant="danger" onClick={doUnlink}>Unlink</Button></>}>
         <p style={{ margin: 0 }}>Syncing stops for this project. <b>Nothing is deleted in Jira.</b>{setup === 'per_project' ? ' You can link again later, with a different space or structure.' : ' You can link it again later.'}</p>

@@ -7,6 +7,14 @@ import { useLookups } from '../../data/hooks';
 import { useJira } from './rpc';
 import { defaultPriorityMap } from './structure';
 
+/** Values on either side that have no mapping, for the "has no match" warning next to "Map values". */
+export function missingValues(vm: ValueMap | undefined, direction: FieldDirection, jiraValues: string[], rlValues: string[]): number {
+  if (!vm) return 0;
+  const j = direction === 'both' || direction === 'j2rl' ? jiraValues.filter((v) => !vm.j2r[v]).length : 0;
+  const r = direction === 'both' || direction === 'rl2j' ? rlValues.filter((v) => !vm.r2j[v]).length : 0;
+  return j + r;
+}
+
 export const vmapCount = (v: ValueMap | undefined) => v ? Object.values(v.j2r).filter(Boolean).length + Object.values(v.r2j).filter(Boolean).length : 0;
 
 /** Status defaults follow each Jira status's category; Blocked has its own Rocketlane value (same as the server). */
@@ -46,7 +54,7 @@ export function ValueMapModal({ field, spaceKey, direction, value, onChange, onC
               {jiraValues.map((j) => (
                 <tr key={j.name}>
                   <td>{j.name}{j.category && <span className="jr-pill jr-pill-sm">{j.category}</span>}</td><td className="jr-muted">→</td>
-                  <td className="jr-w260"><Select value={vm.j2r[j.name] ?? ''} onChange={(v) => upd({ j2r: { ...vm.j2r, [j.name]: v } })} options={[dont, ...rlValues.map((r) => ({ value: r, label: r }))]} aria-label={`Rocketlane ${W} for Jira ${j.name}`} /></td>
+                  <td className="jr-w260"><Select value={vm.j2r[j.name] ?? ''} onChange={(v) => upd({ j2r: { ...vm.j2r, [j.name]: v } })} options={[dont, ...rlValues.map((r) => ({ value: r, label: r }))]} aria-label={`Rocketlane ${W} for Jira ${j.name}`} />{!vm.j2r[j.name] && <div className="jr-warn">“{j.name}” has no match in Rocketlane</div>}</td>
                 </tr>
               ))}
             </tbody></table>
@@ -60,7 +68,7 @@ export function ValueMapModal({ field, spaceKey, direction, value, onChange, onC
               {rlValues.map((r) => (
                 <tr key={r}>
                   <td>{r}</td><td className="jr-muted">→</td>
-                  <td className="jr-w260"><Select value={vm.r2j[r] ?? ''} onChange={(v) => upd({ r2j: { ...vm.r2j, [r]: v } })} options={[dont, ...jiraValues.map((j) => ({ value: j.name, label: j.name, description: j.category ? `${j.category} category` : undefined }))]} aria-label={`Jira ${W} for Rocketlane ${r}`} /></td>
+                  <td className="jr-w260"><Select value={vm.r2j[r] ?? ''} onChange={(v) => upd({ r2j: { ...vm.r2j, [r]: v } })} options={[dont, ...jiraValues.map((j) => ({ value: j.name, label: j.name, description: j.category ? `${j.category} category` : undefined }))]} aria-label={`Jira ${W} for Rocketlane ${r}`} />{!vm.r2j[r] && <div className="jr-warn">“{r}” has no match in Jira</div>}</td>
                 </tr>
               ))}
             </tbody></table>

@@ -26,7 +26,7 @@ export function WorkItemPicker({ spaceKey, types, value, onChange, placeholder, 
         {res.isLoading && <div className="jr-muted jr-pad">Searching…</div>}
         {res.isSuccess && items.length === 0 && <div className="jr-muted jr-pad">No work items found in {spaceKey}.</div>}
         {items.map((it) => {
-          const off = types && !types.includes(it.type) ? `Not a ${types.join(' / ')} work type in your mapping` : isDisabled?.(it) ?? null;
+          const off = types && !types.includes(it.type) ? `only ${types.join(' / ')} can be picked here (your mapping)` : isDisabled?.(it) ?? null;
           return (
             <button type="button" role="option" aria-selected={value === it.key} key={it.key} disabled={!!off}
               className={`jr-pick${value === it.key ? ' is-on' : ''}${off ? ' is-off' : ''}`} onClick={() => onChange(it.key, it)}>
