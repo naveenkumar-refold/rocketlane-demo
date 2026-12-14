@@ -1,9 +1,0 @@
-.gal { display: flex; flex-direction: column; min-height: 0; flex: 1; overflow: auto; }
-.gal-body { padding: 8px 24px 60px; display: flex; flex-direction: column; gap: 22px; }
-.gal-section h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin: 14px 0 10px; }
-.gal-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
-.gal-col { display: flex; flex-direction: column; gap: 12px; width: 240px; }
-.gal-box { border: 1px dashed var(--border-strong); border-radius: 8px; overflow: auto; min-width: 380px; }
-.gal-pair { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; font-size: 13px; color: var(--text-muted); }
-.gal-note { font-size: 13px; color: var(--text-muted); align-self: center; }
-.gal-demos { display: flex; gap: 12px; }

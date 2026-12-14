@@ -1,7 +1,11 @@
-import { Search } from 'lucide-react';
-import { PlaceholderScreen } from '../PlaceholderScreen';
+import { Link } from 'react-router-dom';
+import { Compass } from 'lucide-react';
+import { EmptyState } from '../../ui/EmptyState';
 
-/** Placeholder: a later stage replaces this screen. */
 export function NotFoundScreen() {
-  return <PlaceholderScreen title="Page not found" icon={<Search size={18} />} note="There is nothing at this address." />;
+  return (
+    <div className="stack" style={{ alignItems: 'center', justifyContent: 'center' }}>
+      <EmptyState icon={<Compass />} title="Page not found" text="There is nothing at this address." action={<Link to="/" className="btn btn-primary">Go home</Link>} />
+    </div>
+  );
 }

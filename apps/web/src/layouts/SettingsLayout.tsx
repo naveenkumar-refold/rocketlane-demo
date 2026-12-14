@@ -1,5 +1,5 @@
 import { Outlet, useLocation } from 'react-router-dom';
-import { SettingsSidebar } from '../ui/SettingsSidebar';
+import { SimpleSidebar } from '../ui/SimpleSidebar';
 import { SETTINGS_SECTIONS } from './settingsNav';
 import './shell.css';
 
@@ -16,7 +16,9 @@ export function SettingsLayout() {
   const { pathname } = useLocation();
   return (
     <div className="split">
-      <SettingsSidebar sections={SETTINGS_SECTIONS} activeKey={settingsActiveKey(pathname)} />
+      <div className="settings-nav">
+        <SimpleSidebar variant="full" title="Settings" sections={SETTINGS_SECTIONS} activeKey={settingsActiveKey(pathname)} />
+      </div>
       <div className="split-content">
         <Outlet />
       </div>
