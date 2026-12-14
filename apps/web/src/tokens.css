@@ -1,0 +1,48 @@
+/* Design tokens measured from screenshots/ (1394x868). Use these, not the prototype's Inter/blue. */
+:root {
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --fs-base: 14px;
+  --fs-sm: 13px;
+  --fs-xs: 12px;
+  --fs-title: 20px;
+
+  --text: #020817;
+  --text-title: #393939;
+  --text-muted: #6b7280;
+  --text-faint: #9ca3af;
+
+  --stage: #ececec;          /* app background behind the white panel */
+  --panel: #ffffff;
+  --panel-radius: 10px;
+  --sidebar: #f7f7f8;        /* settings / project-settings sidebar */
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
+  --row-hover: #f9fafb;
+  --row-highlight: #fffbea;  /* pale yellow rows (private tasks) */
+
+  --primary: #000000;        /* primary buttons are black */
+  --primary-text: #ffffff;
+  --secondary: #f3f4f6;      /* secondary buttons: light grey fill */
+  --btn-radius: 8px;
+  --btn-h: 32px;
+
+  --link: #0f62fe;           /* links, active tabs, selected states */
+  --selected-bg: #dbe7ff;    /* selected sidebar item */
+  --danger: #dc2626;
+  --overdue: #d6204e;
+
+  --st-todo: #5b8def;        /* hollow blue circle */
+  --st-progress: #3fb950;    /* green partial ring */
+  --st-done: #1f7a3d;        /* green ring with tick */
+  --st-blocked: #9ca3af;
+
+  --rail-w: 46px;
+  --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { font-family: var(--font); font-size: var(--fs-base); color: var(--text); background: var(--stage); -webkit-font-smoothing: antialiased; }
+a { color: var(--link); text-decoration: none; }
+button { font: inherit; }
