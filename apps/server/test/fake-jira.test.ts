@@ -38,7 +38,7 @@ describe('connection', () => {
     expect(e.statusCode).toBe(400);
     expect(e.field).toBe('siteId');
     expect((await p.getConnection())!.site).toBe('safwaan-rl-jira.atlassian.net');
-    const c = await p.completeConnect('safwaan-rl-dept-2?confirm=1');
+    const c = await p.completeConnect('safwaan-rl-dept-2', { confirm: true });
     expect(c.site).toBe('safwaan-rl-dept-2.atlassian.net');
     expect((await p.listSpaces()).map((s) => s.key).sort()).toEqual(['OPS', 'SP2MON']);
   });
@@ -381,5 +381,20 @@ describe('RPC route', () => {
     expect(s.statusCode).toBe(501);
     const b = await app.inject({ method: 'POST', url: '/app/jira/rpc/getHierarchy', payload: { args: 'x' } });
     expect(b.statusCode).toBe(400);
+  });
+});
+
+describe('contract additions', () => {
+  it('validateMapping reports errors without saving', async () => {
+    const app = await testApp();
+    const p = app.provider;
+    await p.completeConnect('safwaan-rl-jira');
+    const m = await p.defaultMapping('workspace', 'SCRUM');
+    m.structure.phase = 'Epic';
+    const v = await p.validateMapping(m);
+    expect(v.ok).toBe(false);
+    expect(v.errors.some((e) => e.path === 'structure.phase')).toBe(true);
+    expect(await p.getWorkspaceMapping()).toBeNull();
+    await app.close();
   });
 });

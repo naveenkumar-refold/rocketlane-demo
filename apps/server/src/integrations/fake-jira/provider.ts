@@ -56,11 +56,11 @@ export class FakeJiraProvider implements IntegrationProvider {
 
   /**
    * Connects (or re-points) the single connection row. Connecting a site different from the stored one throws
-   * badRequest unless the id is suffixed with `?confirm=1` (the interface has no confirm flag).
+   * badRequest unless `opts.confirm` is true.
    */
-  async completeConnect(siteId: string): Promise<Connection> {
-    const confirmed = /\?confirm=1$/.test(siteId);
-    const id = siteId.replace(/\?confirm=1$/, '');
+  async completeConnect(siteId: string, opts?: { confirm?: boolean }): Promise<Connection> {
+    const confirmed = !!opts?.confirm;
+    const id = siteId;
     const site = await this.db.query.fjSites.findFirst({ where: eq(schema.fjSites.id, id) });
     if (!site) throw badRequest(`Unknown Jira site ${id}`, 'siteId');
     const cur = await this.connRow();
@@ -132,6 +132,10 @@ export class FakeJiraProvider implements IntegrationProvider {
 
   // ---------------------------------------------------------------- mappings
   /** Setup 2 defaults when scope is 'project' or the connection's setup is per_project; otherwise setup 1. */
+  async validateMapping(m: Mapping): Promise<MappingValidation> {
+    return validateMapping(this.db, m);
+  }
+
   async defaultMapping(scope: 'workspace' | 'project', spaceKey: string | null): Promise<Mapping> {
     const conn = await this.connRow();
     const setup: SetupMode = scope === 'project' || conn?.setup === 'per_project' ? 'per_project' : 'single';
