@@ -1,0 +1,19 @@
+.fld-stack { display: flex; flex-direction: column; gap: 20px; }
+.fld-sec { transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
+.fld-sec.is-over { border-color: var(--accent); box-shadow: var(--focus-ring); }
+.fld-head { display: flex; align-items: center; gap: 8px; padding: 14px 18px; font-size: var(--fs-section); font-weight: var(--fw-semibold); border-bottom: 1px solid var(--card-border); }
+.fld-count { background: var(--st-todo-soft); color: var(--st-todo-ink); border-radius: var(--radius-pill); padding: 0 8px; font-size: var(--fs-xs); font-weight: var(--fw-medium); }
+.fld-table { width: 100%; border-collapse: collapse; }
+.fld-table th { text-align: left; font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-muted); padding: 8px 18px; background: var(--surface-2); }
+.fld-table td { padding: 0 18px; height: var(--row-h); border-top: 1px solid var(--card-border); }
+.fld-table tbody tr:hover { background: var(--surface-2); }
+.fld-name { display: inline-flex; align-items: center; gap: 8px; font-weight: var(--fw-medium); }
+.fld-grip { color: var(--text-faint); cursor: grab; }
+.fld-lock { color: var(--text-faint); }
+.fld-desc { color: var(--text-muted); max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fld-type { --tone: var(--accent); display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 7px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--tone) 12%, white); color: var(--tone); font-size: var(--fs-xs); font-weight: var(--fw-medium); }
+.fld-opt { display: grid; grid-template-columns: 140px 1fr 28px; gap: 8px; align-items: center; }
+.fld-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.fld-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fld-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: var(--radius-pill); background: var(--surface-2); border: 1px solid var(--card-border); font-size: var(--fs-sm); }
+.fld-stack > * { flex: none; }
