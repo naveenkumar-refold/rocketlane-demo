@@ -64,7 +64,7 @@ export async function previewProjectLink(env: Env, projectId: number): Promise<P
   let reason: string | undefined;
   if (conn.setup === 'per_project') {
     line = phaseMapped(m)
-      ? `Links to ${space}, creates a ${s.phase} for each phase. ${tail}`
+      ? `Links to ${space}, creates ${/^[aeiou]/i.test(s.phase) ? 'an' : 'a'} ${s.phase} for each phase. ${tail}`
       : `Links to ${space}. ${tail}`;
     if (phaseMapped(m) && !canWriteJira(m)) reason = 'This mapping only reads from Jira, so it can’t create work items for phases';
   } else if (!projectMapped(m)) {

@@ -154,7 +154,7 @@ export async function createWorkItemFor(pc: PCtx, rlType: RlObjectType, rlId: nu
   const notes = [...built.notes];
   if (built.status) notes.push(...(await transition(env, item.key, built.status, quoted(name))));
   await logNotes(pc, notes);
-  const event = `Created ${type} ${quoted(name)} (${item.key})`;
+  const event = `Created ${type} ${quoted(item.summary)} (${item.key})`;
   if (!o.silent) await log(pc, { event, result: 'ok' });
   await applyReadonlyFields(pc, link, level, rlType, rlId);
   await touch(env, { link });

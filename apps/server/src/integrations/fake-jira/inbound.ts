@@ -215,9 +215,7 @@ async function processChanges(env: Env): Promise<number> {
     try {
       const own = links.filter((l) => l.rlType !== 'PROJECT' || l.source === 'project_link');
       for (const l of own) await applyToLink(env, l, keys, item);
-      if (!links.some((l) => l.rlType !== 'PROJECT')) {
-        if (!links.length) await tryInboundCreate(env, item);
-      }
+      if (!links.length) await tryInboundCreate(env, item);
     } catch (e: any) {
       await log({ env, projectId: links[0]?.projectId ?? null }, { event: `Couldn’t process the Jira change to ${row.key}: ${e?.message ?? e}`, result: 'failed', guidance: 'Change the work item again to retry' });
     }
