@@ -7,7 +7,7 @@ import { cancelJobsOf, enqueueExistingTasks } from './jobs.js';
 import {
   canWriteJira, deleteLinksOfProject, getItemLink, getMappingById, getProjectLinkRow, insertItemLink, loadPCtx, log, phaseMapped, projectMapped, rowToMapping, touch,
 } from './links.js';
-import { actingName, actorLabel, createWorkItemFor, describeFailure } from './sync.js';
+import { actorLabel, createWorkItemFor, describeFailure } from './sync.js';
 import { integrationUser } from './env.js';
 import * as store from './store.js';
 
@@ -144,7 +144,7 @@ export async function linkProject(env: Env, projectId: number, opts: LinkProject
   });
   const pc = (await loadPCtx(env, projectId))!;
   const actor = await integrationUser(db);
-  const actorName = opts.actor ? actingName(opts.actor) : actorLabel({ user: actor, source: 'integration' });
+  const actorName = actorLabel({ user: actor, source: 'integration' });
   try {
     if (epicMode === 'create') {
       const r = await createWorkItemFor(pc, 'PROJECT', projectId, { source: 'project_link', actorName });
