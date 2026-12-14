@@ -39,6 +39,29 @@
   --rail-w: 46px;
   --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
+
+  /* extended tokens (stage 3a) */
+  --focus-ring: 0 0 0 2px rgba(15, 98, 254, 0.35);
+  --selected-text: #0b3fa8;
+  --sidebar-selected: #d3e2fb;
+  --accordion-bg: #f3f3f3;
+  --banner-bg: #fff8d6;
+  --chip-blue-bg: #e3edff;
+  --chip-blue-text: #0f3fa8;
+  --chip-grey-bg: #ededed;
+  --chip-dark-bg: #dcdcdc;
+  --user-chip-bg: #dff4e4;
+  --bar-done: #1fa24a;
+  --bar-progress: #6dd88d;
+  --bar-track: #ececec;
+  --tooltip-bg: #1c1c1e;
+  --pane-bg: #f4f4f5;
+  --input-border: #d9dbe0;
+  --z-menu: 60;
+  --z-drawer: 40;
+  --z-pane: 30;
+  --z-modal: 70;
+  --z-toast: 90;
 }
 
 * { box-sizing: border-box; }
@@ -46,3 +69,6 @@ html, body, #root { height: 100%; margin: 0; }
 body { font-family: var(--font); font-size: var(--fs-base); color: var(--text); background: var(--stage); -webkit-font-smoothing: antialiased; }
 a { color: var(--link); text-decoration: none; }
 button { font: inherit; }
+
+:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+input:focus-visible, textarea:focus-visible { outline: none; }
