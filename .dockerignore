@@ -1,0 +1,16 @@
+node_modules
+**/node_modules
+.git
+**/dist
+apps/server/data
+**/*.db
+**/*.db-*
+test-results
+playwright-report
+screenshots
+apps/web/screenshots-out
+.env
+.env.*
+# Only the OpenAPI spec is needed from reference/ (it must be present in the context).
+reference/*
+!reference/rocketlane-openapi.json

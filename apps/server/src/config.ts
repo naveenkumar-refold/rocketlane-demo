@@ -36,7 +36,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     externalProviderUrl: process.env.EXTERNAL_PROVIDER_URL,
     externalProviderSecret: process.env.EXTERNAL_PROVIDER_SECRET,
     externalProviderTimeoutMs: Number(process.env.EXTERNAL_PROVIDER_TIMEOUT_MS ?? 15000),
-    webDistPath: path.join(REPO_ROOT, 'apps', 'web', 'dist'),
+    webDistPath: process.env.WEB_DIST_PATH ?? path.join(REPO_ROOT, 'apps', 'web', 'dist'),
     seedOnEmpty: process.env.SEED_ON_EMPTY !== 'false',
     ...overrides,
   };

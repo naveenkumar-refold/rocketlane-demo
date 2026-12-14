@@ -15,8 +15,9 @@ for integrations. See `PLAN.md` for the architecture and delivery plan.
 
 ```bash
 npm install
-npm run dev          # API + UI: server on :4000, UI on http://localhost:5173
-npm test             # server tests (Vitest)
+npm run dev          # API + UI: server on :4000, UI on http://localhost:5173 (Vite proxies /api, /app, /__admin)
+npm run build        # type-check shared + server, build the SPA into apps/web/dist
+npm start            # production-style: one process on :4000 serves API + built SPA (run `npm run build` first)
 npm run db:reset     # wipe and reseed the local SQLite DB (apps/server/data/rocketlane.db)
 ```
 
@@ -28,17 +29,84 @@ curl -H 'api-key: rl-mock-dev-key' http://localhost:4000/api/1.0/projects
 
 Admin endpoints (`/__admin/*`) need the header `x-admin-token: dev-admin-token`.
 
+## Tests
+
+```bash
+npm test             # server tests (Vitest, in-memory DB): API contract, webhooks, Jira sync, external provider
+npm run typecheck    # all workspaces
+npm run test:e2e     # Playwright end-to-end (see below)
+```
+
+### End-to-end (Playwright)
+
+`npm run test:e2e` starts its own API on `:4090` (fresh scratch DB under `test-results/`, background Jira sync on)
+and Vite on `:5195`, then drives the UI in Chrome (`channel: 'chrome'`, 1394x868). Chrome must be installed; no
+browser download is needed. Specs live in `e2e/`:
+
+| Spec | Covers |
+|---|---|
+| `uc01-connect` | UC1 connect Jira and pick a setup |
+| `uc02-setup1-epic` | UC2 Epic per project, two-way sync, rename |
+| `uc03-uc04-existing-epic` | UC3 link an existing Epic, UC4 one Epic for all projects |
+| `uc05-setup2-phases` | UC5 own space, phases as Epics |
+| `uc06-jira-to-rl` | UC6 Jira work items come back as tasks |
+| `uc07-create-by-hand`, `uc08-link-existing` | UC7, UC8 |
+| `uc09-existing-tasks`, `uc10-relink`, `uc11-unlink` | UC9, UC10, UC11 |
+| `uc12-connection` | UC12 disconnect, token error, switching sites |
+| `uc13-failures` | UC13 skipped events, failures, Retry |
+| `webhook` | Webhook + automation created in the UI, delivery received and logged |
+| `dev-presets` | Dev panel Fake Jira presets |
+
+Each test resets the database (`POST /__admin/reset`) and mostly starts from a dev-panel preset. Simulated Jira-side
+changes and `sync-now` go through `/__admin/jira/*`.
+
+## Dev panel
+
+`/__dev` in the UI: reset and reseed, API keys, webhook deliveries, fire events, fault injection, settings, and a
+**Fake Jira** section: edit or create Jira-side work items, break a space (remove a work type, add a required field),
+force a token error, run the sync now, and two presets, **Preset: connected, setup 1 mapped** and
+**Preset: connected, setup 2** (`POST /__admin/jira/preset/:name`, names `setup1-mapped` and `setup2`).
+
+## Integration providers
+
+The Advanced Jira screens talk to an `IntegrationProvider` (`packages/shared/src/provider.ts`) through
+`POST /app/jira/rpc/:method`.
+
+- `INTEGRATION_PROVIDER=fake` (default): an in-process fake Jira with the sync engine, plus the `/__admin/jira/*` simulation routes.
+- `INTEGRATION_PROVIDER=external`: every method is forwarded over HTTP to another service
+  (`POST {EXTERNAL_PROVIDER_URL}/rpc/{method}`, Rocketlane events to `{url}/events`), and that service can write back through
+  `POST /integrations/external/callback`. The full contract is in `docs/external-provider-contract.md`;
+  `scripts/external-provider-reference.ts` is a working reference implementation:
+
+```bash
+EXTERNAL_PROVIDER_SECRET=s3cret PORT=4100 npx tsx scripts/external-provider-reference.ts
+INTEGRATION_PROVIDER=external EXTERNAL_PROVIDER_URL=http://localhost:4100 EXTERNAL_PROVIDER_SECRET=s3cret npm run dev
+```
+
 ## Configuration
 
 | Env var | Default | |
 |---|---|---|
 | `PORT` | `4000` | |
 | `DATABASE_URL` | `file:apps/server/data/rocketlane.db` | Any libSQL URL; `:memory:` for tests; a hosted libSQL (Turso) URL for Vercel later |
-| `OPENAPI_PATH` | `reference/rocketlane-openapi.json` | |
+| `DATABASE_AUTH_TOKEN` | | For hosted libSQL |
+| `OPENAPI_PATH` | `reference/rocketlane-openapi.json` | The spec is required at boot and is not in git |
 | `PUBLIC_BASE_URL` | `http://localhost:4000/api` | Used to build `pagination.nextPage` |
 | `ADMIN_TOKEN` | `dev-admin-token` | |
 | `INTEGRATION_PROVIDER` | `fake` | `fake` or `external` |
-| `EXTERNAL_PROVIDER_URL` | — | Base URL for `ExternalProvider` |
+| `EXTERNAL_PROVIDER_URL` | | Base URL for `ExternalProvider` (required when `external`) |
+| `EXTERNAL_PROVIDER_SECRET` | | Bearer secret in both directions (required when `external`) |
+| `EXTERNAL_PROVIDER_TIMEOUT_MS` | `15000` | Per-call timeout; slower answers become `502 UPSTREAM_TIMEOUT` |
+| `JIRA_SYNC_AUTORUN` | | `true` forces the background Jira sync runner on under `NODE_ENV=test` (it is on otherwise) |
+| `WEB_DIST_PATH` | `apps/web/dist` | Where the server finds the built SPA |
+| `SEED_ON_EMPTY` | `true` | Seed an empty database at boot |
+| `LOG_LEVEL` | `info` | |
+
+## Docker and hosting
+
+`docker build -t rocketlane-mock .` (needs `reference/rocketlane-openapi.json` in the build context; the image reads it from
+`/app/reference/` unless `OPENAPI_PATH` says otherwise), then `docker run -p 4000:4000 -v rl-data:/data rocketlane-mock`.
+Notes for Vercel/Turso are in `docs/deploy-vercel.md`.
 
 ## Layout
 
@@ -46,4 +114,7 @@ Admin endpoints (`/__admin/*`) need the header `x-admin-token: dev-admin-token`.
 apps/server     Fastify + libSQL/Drizzle: public API, /app (UI API), /__admin, webhooks, integrations
 apps/web        React + Vite SPA
 packages/shared Types shared by server and web: domain events, condition trees, IntegrationProvider
+e2e             Playwright specs (UC1-UC13, webhooks)
+docs            External provider contract, Vercel notes
+scripts         external-provider-reference.ts, screenshot.mjs
 ```
