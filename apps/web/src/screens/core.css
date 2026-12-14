@@ -1,51 +1,9 @@
 /* Stage 3b: styles for the core screens. */
 .muted { color: var(--text-muted); font-size: 13px; }
 .cell-flex { display: inline-flex; align-items: center; gap: 8px; }
-.chip-row { display: inline-flex; align-items: center; gap: 4px; }
-.chip-more { font-size: 12px; color: #555; }
-.avatar-stack { display: inline-flex; align-items: center; }
-.avatar-stack .avatar + .avatar { margin-left: -6px; box-shadow: 0 0 0 2px #fff; }
-.link-btn { border: 0; background: none; color: var(--link); cursor: pointer; font-size: 13px; padding: 0 4px; }
 .form-stack { display: flex; flex-direction: column; gap: 16px; }
 .form-row { display: flex; gap: 20px; }
-.form-row .grow { flex: 1; } .form-row .grow2 { flex: 2.2; }
-
-
-/* kept: still used by templates / shared pickers */
-.toolbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.form-row .grow { flex: 1; }
 .picker { position: relative; display: inline-block; } .picker-trigger { cursor: pointer; }
 .picker-pop { position: absolute; top: calc(100% + 4px); left: 0; width: 280px; z-index: var(--z-menu); }
 .status-select .select-trigger { height: 30px; }
-.seg-icons { display: inline-flex; background: #f3f3f4; border-radius: 8px; padding: 2px; gap: 2px; margin-left: 0; } .seg-icons .icon-btn.is-active { background: #fff; }
-.list-tools { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px 0 15px; flex: none; }
-.tool-box { border: 0; background: #f3f3f4; border-radius: 6px; }
-.list-main .tbl { padding: 0; } .list-main .tbl-scroll { border-top: 1px solid #f0f0f0; }
-
-/* settings: jira, api, fields */
-.jira-connect { padding: 8px 0 0 223px; max-width: 1116px; } .jira-connect h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; } .jira-connect hr { border: 0; border-top: 1px solid #e3e3e3; margin: 24px 0; }
-.api-pad { padding: 8px 24px 0; } .api-top { display: flex; justify-content: flex-end; padding-bottom: 14px; }
-.api-table, .fsec table { width: 100%; border-collapse: collapse; font-size: 14px; } .api-table th { text-align: left; font-weight: 500; color: #666; padding: 12px 16px 12px 16px; border-bottom: 1px solid #e6e6e6; } .api-table td { padding: 0 16px; height: 49px; border-bottom: 1px solid #eee; }
-.key-box { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: #f6f6f7; border-radius: 6px; } .key-box code { font-size: 13px; word-break: break-all; }
-.fields-pad { padding: 8px 24px 40px; } .fields-top { display: flex; justify-content: flex-end; gap: 8px; padding-bottom: 14px; }
-.fsec { margin-bottom: 38px; } .fsec.is-over { outline: 2px dashed var(--link); outline-offset: 2px; }
-.fsec-head { display: flex; justify-content: space-between; padding: 0 35px 0 31px; height: 46px; align-items: center; background: #f6f6f7; font-size: 14px; } .fsec-head.tint { background: #f6f6f7; } .fsec-count { color: #888; font-size: 12px; }
-.fsec th { text-align: left; font-weight: 600; background: #eceef1; padding: 0 16px 0 31px; height: 36px; } .fsec td { padding: 0 16px 0 31px; height: 39px; border-bottom: 1px solid #ececec; } .fsec td:first-child { position: relative; }
-.grip { position: absolute; left: 9px; top: 12px; color: #666; cursor: grab; } .ftype { display: inline-flex; align-items: center; gap: 8px; } .fstatus { display: inline-flex; align-items: center; gap: 8px; }
-.fempty td { color: #8a8a8a; font-size: 12.5px; border: 0; padding-left: 8px; height: 30px; }
-.toggle-line { display: flex; align-items: center; gap: 14px; font-size: 13px; } .opt-editor { display: flex; flex-direction: column; gap: 8px; } .opt-row { display: grid; grid-template-columns: 140px 1fr; gap: 8px; }
-
-/* templates */
-.cat-wrap { width: 906px; margin: 29px auto 0; } .cat-wrap h4 { font-size: 13px; font-weight: 500; margin: 0 0 10px 8px; color: #444; }
-.cat-grid { display: grid; grid-template-columns: repeat(3, 291px); gap: 16px; } .cat-card { display: block; border: 1px solid #eee; border-radius: 14px; padding: 15px 15px 12px; height: 124px; color: inherit; text-decoration: none; background: #fff; } a.cat-card:hover { box-shadow: 0 2px 10px rgba(0,0,0,.07); }
-.cat-ico { width: 31px; height: 31px; border-radius: 8px; color: #fff; display: flex; align-items: center; justify-content: center; margin-bottom: 14px; } .cat-card b { display: block; font-weight: 500; font-size: 14px; } .cat-card p { margin: 3px 0 0; font-size: 12px; line-height: 15px; color: #555; }
-.tpl-table { width: 100%; border-collapse: collapse; font-size: 14px; } .tpl-table th { text-align: left; font-weight: 500; color: #666; padding: 0 12px; height: 34px; border-bottom: 1px solid #e6e6e6; } .tpl-table td { padding: 0 12px; height: 40px; border-bottom: 1px solid #f0f0f0; }
-.tpl-group td { font-weight: 600; } .tpl-group button { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; font: inherit; cursor: pointer; } .tpl-folder { width: 14px; height: 11px; border: 1.5px solid #999; border-radius: 2px; } .tpl-row { cursor: pointer; } .tpl-row:hover { background: #f7f7f8; } .tpl-name { display: inline-flex; align-items: center; gap: 10px; padding-left: 40px; } .tpl-name a { color: inherit; text-decoration: none; }
-.te { display: flex; flex-direction: column; height: 100%; min-height: 0; } .te-head { display: flex; justify-content: space-between; align-items: flex-start; padding: 20px 24px 0 23px; } .te-head h1 { margin: 6px 0 0; font-size: 20px; font-weight: 500; cursor: text; } .te-saved { display: flex; align-items: center; gap: 12px; font-size: 12.5px; color: #444; }
-.te > .tabs { padding-left: 23px; } .te-body { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--border); } .te-left { flex: 1; min-width: 0; overflow: auto; } .te-right { width: 654px; border-left: 1px solid var(--border); overflow: auto; flex: none; } .te-tools { display: flex; justify-content: space-between; align-items: center; padding: 10px 23px 6px; } .te-empty { padding: 24px; }
-.te-table { width: 100%; border-collapse: collapse; font-size: 14px; } .te-table th { text-align: left; font-weight: 500; color: #555; padding: 0 12px; height: 34px; border-bottom: 1px solid #e6e6e6; background: #fafafa; } .te-table td { height: 39px; padding: 0 12px; border-bottom: 1px solid #f0f0f0; } .te-table tr { cursor: pointer; } .te-table tr.is-sel { background: #eef4ff; } .te-table tr.is-private { background: #fffbe8; }
-.te-name { display: flex; align-items: center; gap: 8px; } .te-name button { border: 0; background: none; padding: 0; cursor: pointer; display: inline-flex; } .te-indent { padding-left: 28px; } .te-act { margin-left: auto; visibility: hidden; } tr:hover .te-act { visibility: visible; } .te-phase td { font-size: 14px; }
-.te-addrow td { padding-left: 40px; cursor: default; } .btn-link-inline { border: 0; background: none; color: var(--link); cursor: pointer; font: inherit; display: inline-flex; align-items: center; gap: 6px; } .tpl-add-input { border: 1px solid var(--link); border-radius: 4px; padding: 4px 8px; font: inherit; width: 260px; outline: 0; }
-.ph-stack { display: inline-flex; gap: 2px; align-items: center; } .ph-chip { width: 22px; height: 22px; border-radius: 50%; border: 1px dashed #5b8def; background: #dbe8ff; color: #3b63c8; font-size: 9px; display: inline-flex; align-items: center; justify-content: center; } .ph-more { background: #000; color: #fff; border-radius: 50%; width: 20px; height: 20px; font-size: 10px; display: inline-flex; align-items: center; justify-content: center; }
-.te-crumb { padding: 12px 24px 0; } .te-card { margin: 12px 12px; background: #fff; border-radius: 6px; } .te-titlebar { display: flex; align-items: center; gap: 10px; padding: 14px 16px; background: #f6f6f7; border-top: 3px solid #f5d76e; } .te-titlebar input { flex: 1; border: 0; background: transparent; font-size: 20px; outline: 0; }
-.te-sec { padding: 16px 20px 24px; } .te-sec h4 { margin: 0 0 14px; font-size: 14px; font-weight: 500; } .te-sec .form-row { gap: 16px; margin-bottom: 14px; } .te-text { width: 100%; border: 1px solid var(--input-border); border-radius: 6px; padding: 8px 10px; font: inherit; resize: vertical; } .num-wrap { display: flex; align-items: center; gap: 8px; }
-.te-assigned { padding: 14px 20px; } .te-assigned small { display: block; color: #555; margin-bottom: 8px; }
