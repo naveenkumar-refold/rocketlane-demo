@@ -11,6 +11,6 @@ screenshots
 apps/web/screenshots-out
 .env
 .env.*
-# Only the OpenAPI spec is needed from reference/ (it must be present in the context).
+# Only the OpenAPI spec is needed from reference/.
 reference/*
 !reference/rocketlane-openapi.json

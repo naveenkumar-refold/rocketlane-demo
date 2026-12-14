@@ -8,8 +8,9 @@ for integrations. See `PLAN.md` for the architecture and delivery plan.
 ## Prerequisites
 
 - Node 22+ (developed on 26)
-- The reference inputs in `reference/` (gitignored; not in this public repo). The server needs
-  `reference/rocketlane-openapi.json` at boot, or set `OPENAPI_PATH`.
+- `reference/rocketlane-openapi.json` (committed) is read at boot; set `OPENAPI_PATH` to use another copy.
+  The other reference inputs (docs, mocks, screenshots) stay local and are gitignored.
+- `DECISIONS.md` records every choice made where the docs were silent.
 
 ## Run
 
@@ -90,7 +91,7 @@ INTEGRATION_PROVIDER=external EXTERNAL_PROVIDER_URL=http://localhost:4100 EXTERN
 | `PORT` | `4000` | |
 | `DATABASE_URL` | `file:apps/server/data/rocketlane.db` | Any libSQL URL; `:memory:` for tests; a hosted libSQL (Turso) URL for Vercel later |
 | `DATABASE_AUTH_TOKEN` | | For hosted libSQL |
-| `OPENAPI_PATH` | `reference/rocketlane-openapi.json` | The spec is required at boot and is not in git |
+| `OPENAPI_PATH` | `reference/rocketlane-openapi.json` | The spec is required at boot (committed at this path) |
 | `PUBLIC_BASE_URL` | `http://localhost:4000/api` | Used to build `pagination.nextPage` |
 | `ADMIN_TOKEN` | `dev-admin-token` | |
 | `INTEGRATION_PROVIDER` | `fake` | `fake` or `external` |
@@ -104,7 +105,7 @@ INTEGRATION_PROVIDER=external EXTERNAL_PROVIDER_URL=http://localhost:4100 EXTERN
 
 ## Docker and hosting
 
-`docker build -t rocketlane-mock .` (needs `reference/rocketlane-openapi.json` in the build context; the image reads it from
+`docker build -t rocketlane-mock .` (the image copies the committed `reference/rocketlane-openapi.json` and reads it from
 `/app/reference/` unless `OPENAPI_PATH` says otherwise), then `docker run -p 4000:4000 -v rl-data:/data rocketlane-mock`.
 Notes for Vercel/Turso are in `docs/deploy-vercel.md`.
 

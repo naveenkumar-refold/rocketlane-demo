@@ -2,8 +2,7 @@
 #
 # Rocketlane mock: one container serves the API, /app UI API, /__admin and the built SPA.
 #
-# BUILD CONTEXT REQUIREMENT: reference/rocketlane-openapi.json must exist in the build context.
-# It is gitignored (not in the public repo), so copy it into ./reference/ before `docker build`.
+# reference/rocketlane-openapi.json is committed and copied into the image.
 # The server reads it at boot; override the location with OPENAPI_PATH.
 #
 #   docker build -t rocketlane-mock .
