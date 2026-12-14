@@ -84,7 +84,11 @@ export async function projectRoutes(app: FastifyInstance) {
       startDate: b.startDate || null, dueDate: b.dueDate || null, visibility: b.visibility ?? 'EVERYONE',
     };
     if (b.ownerId) input.owner = { userId: b.ownerId };
-    if (b.memberIds?.length) input.teamMembers = { members: b.memberIds.map((userId: number) => ({ userId })) };
+    if (b.memberIds?.length || b.customerIds?.length) {
+      input.teamMembers = { members: (b.memberIds ?? []).map((userId: number) => ({ userId })), customers: (b.customerIds ?? []).map((userId: number) => ({ userId })) };
+    }
+    if (b.annualizedRecurringRevenue != null) input.annualizedRecurringRevenue = b.annualizedRecurringRevenue;
+    if (b.projectFee != null) input.projectFee = b.projectFee;
     if (b.templateId) input.sources = [{ templateId: b.templateId, startDate: b.startDate || todayStr() }];
     if (!input.startDate && input.sources) input.startDate = input.sources[0].startDate;
     const created = await createProject(ctx, input);

@@ -30,7 +30,7 @@ export function projectSettingsSections(projectId: string): SimpleSection[] {
 export function ProjectSettingsLayout() {
   const { projectId = '' } = useParams();
   const { pathname } = useLocation();
-  const q = useQuery({ queryKey: ['project-header', projectId], queryFn: () => api<{ name?: string; projectName?: string }>(`/app/projects/${projectId}`), enabled: Boolean(projectId) });
+  const q = useQuery({ queryKey: ['project', projectId], queryFn: () => api<{ name?: string; projectName?: string }>(`/app/projects/${projectId}`), enabled: Boolean(projectId) });
   const name = q.data?.name ?? q.data?.projectName ?? `Project ${projectId}`;
   const active = pathname.split('/')[4] ?? 'general';
   return (
