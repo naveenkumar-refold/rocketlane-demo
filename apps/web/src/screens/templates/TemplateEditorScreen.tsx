@@ -1,26 +1,36 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ChevronDown, ChevronRight, CircleDashed, Diamond, MoreVertical, PanelRight, Plus, Settings, Trash2, Workflow } from 'lucide-react';
+import { ChevronDown, ChevronRight, CircleDashed, Diamond, MoreVertical, PanelRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Breadcrumb } from '../../ui/Breadcrumb';
 import { Button } from '../../ui/Button';
+import { EmptyState } from '../../ui/EmptyState';
+import { Field } from '../../ui/Field';
 import { IconButton } from '../../ui/IconButton';
 import { Menu } from '../../ui/Menu';
 import { Modal } from '../../ui/Modal';
-import { Tabs } from '../../ui/Tabs';
+import { Skeleton } from '../../ui/Skeleton';
 import { TextInput } from '../../ui/TextInput';
-import { Field } from '../../ui/Field';
 import { Toggle } from '../../ui/Toggle';
+import { initialsOf } from '../../ui/Avatar';
+import { avatarColor, phaseColor } from '../../ui/colors';
 import { del, patch, post, useGet, useRun } from '../../data/hooks';
+import { relTime } from '../settings/webhooks/api';
+import '../settings/webhooks/webhooks.css';
+import './templates.css';
 
 interface TTask { taskId: number; name: string; description: string; type: string; startOffsetDays: number; durationDays: number; effortMinutes: number | null; private: boolean; parentId: number | null; phaseId: number; placeholders: Array<{ placeholderId: number; name: string }> }
 interface TPhase { phaseId: number; name: string; description: string; startOffsetDays: number; durationDays: number; private: boolean; tasks: TTask[] }
 interface TDetail { templateId: number; name: string; updatedByName: string; updatedAt: number; phases: TPhase[] }
 type Sel = { kind: 'phase' | 'task'; id: number } | null;
 
-const ago = (t: number) => { const d = Math.max(0, Math.round((Date.now() - t) / 86400000)); return d < 1 ? 'today' : d < 30 ? `${d}d ago` : `${Math.round(d / 30)}mo ago`; };
-const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+const Chips = ({ list }: { list: TTask['placeholders'] }) => (
+  <span className="ted-stack">
+    {list.slice(0, 3).map((a) => <span key={a.placeholderId} className="ted-chip" title={a.name} style={{ background: avatarColor(a.name) }}>{initialsOf(a.name)}</span>)}
+    {list.length > 3 && <span className="ted-chip ted-more">+{list.length - 3}</span>}
+  </span>
+);
 
-/** Screens 16 and 17: template editor with plan rows and a phase/task details panel (local state, not PaneHost). */
+/** Template editor: phase-coloured sections with task rows, and a details pane for the selection. */
 export function TemplateEditorScreen() {
   const { templateId = '' } = useParams();
   const nav = useNavigate();
@@ -30,85 +40,92 @@ export function TemplateEditorScreen() {
   const [closed, setClosed] = useState<Set<number>>(new Set());
   const [adding, setAdding] = useState<number | 'phase' | null>(null);
   const [newName, setNewName] = useState('');
-  const [mode, setMode] = useState('list');
   const [panel, setPanel] = useState(true);
   const [rename, setRename] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Sel>(null);
+  const [delTemplate, setDelTemplate] = useState(false);
   const t = q.data;
   useEffect(() => { if (t && !sel && t.phases[0]) setSel({ kind: 'phase', id: t.phases[0].phaseId }); }, [t, sel]);
-  if (!t) return <div className="page-pad muted">Loading…</div>;
+  if (!t) return <div className="scroll page-pad"><Skeleton h={28} w={260} /><div style={{ height: 16 }} /><Skeleton h={200} r={12} /></div>;
   const base = `/app/templates/${t.templateId}`;
-  const addTask = async (phaseId: number) => { const n = newName.trim(); setAdding(null); setNewName(''); if (n) await run(() => post(`${base}/tasks`, { phaseId, name: n })); };
-  const addPhase = async () => { const n = newName.trim(); setAdding(null); setNewName(''); if (n) await run(() => post(`${base}/phases`, { name: n })); };
+  const addTask = async (phaseId: number) => { const n = newName.trim(); setAdding(null); setNewName(''); if (n) await run(() => post(`${base}/tasks`, { phaseId, name: n }), { success: 'Task added' }); };
+  const addPhase = async () => { const n = newName.trim(); setAdding(null); setNewName(''); if (n) await run(() => post(`${base}/phases`, { name: n }), { success: 'Phase added' }); };
   const selPhase = sel?.kind === 'phase' ? t.phases.find((p) => p.phaseId === sel.id) : undefined;
   const selTask = sel?.kind === 'task' ? t.phases.flatMap((p) => p.tasks).find((x) => x.taskId === sel.id) : undefined;
   const selTaskPhase = selTask ? t.phases.find((p) => p.phaseId === selTask.phaseId) : undefined;
   const doDelete = async () => {
     const c = confirm!; setConfirm(null);
-    if (await run(() => del(c.kind === 'phase' ? `/app/template-phases/${c.id}` : `/app/template-tasks/${c.id}`), { success: 'Deleted' })) setSel(null);
+    if (await run(() => del(c.kind === 'phase' ? `/app/template-phases/${c.id}` : `/app/template-tasks/${c.id}`), { success: c.kind === 'phase' ? 'Phase deleted' : 'Task deleted' })) setSel(null);
   };
-  const rowMenu = (s: NonNullable<Sel>, label: string, onRename: () => void) => (
-    <Menu items={[{ label: 'Rename', onSelect: onRename }, { label: 'Delete', danger: true, icon: <Trash2 size={14} />, onSelect: () => setConfirm(s) }]} trigger={(p) => <IconButton icon={<MoreVertical size={15} />} label={`Actions for ${label}`} {...p} />} />
+  const rowMenu = (s: NonNullable<Sel>, label: string) => (
+    <Menu items={[{ label: 'Delete', danger: true, icon: <Trash2 size={14} />, onSelect: () => setConfirm(s) }]} trigger={(p) => <IconButton icon={<MoreVertical size={15} />} label={`Actions for ${label}`} {...p} />} />
   );
   const addInput = (onDone: () => void, placeholder: string) => (
-    <input className="tpl-add-input" autoFocus value={newName} placeholder={placeholder} onChange={(e) => setNewName(e.target.value)} onBlur={onDone} onKeyDown={(e) => { if (e.key === 'Enter') onDone(); if (e.key === 'Escape') { setNewName(''); setAdding(null); } }} />
+    <input className="ted-add-input" autoFocus value={newName} placeholder={placeholder} onChange={(e) => setNewName(e.target.value)} onBlur={onDone} onKeyDown={(e) => { if (e.key === 'Enter') onDone(); if (e.key === 'Escape') { setNewName(''); setAdding(null); } }} />
   );
   return (
-    <div className="te">
-      <header className="te-head">
+    <div className="ted">
+      <header className="ted-head">
         <div>
-          <Breadcrumb items={[{ label: 'Templates', to: '/templates' }, { label: 'Project templates', to: '/templates/project' }]} />
-          <h1 onClick={() => setRename(t.name)}>{t.name}</h1>
+          <Breadcrumb items={[{ label: 'Templates', to: '/templates' }]} />
+          <h1>{t.name}</h1>
+          <div className="ted-saved">Last saved by {t.updatedByName}, {relTime(t.updatedAt)}</div>
         </div>
-        <div className="te-saved">Last saved by {t.updatedByName}, {ago(t.updatedAt)} <IconButton icon={<Settings size={16} />} label="Template settings" onClick={() => setRename(t.name)} /> <Button variant="secondary" disabled onClick={() => undefined}>Save</Button></div>
+        <div className="wh-row">
+          <Menu items={[{ label: 'Rename template', icon: <Pencil size={14} />, onSelect: () => setRename(t.name) }, { label: 'Delete template', icon: <Trash2 size={14} />, danger: true, onSelect: () => setDelTemplate(true) }]}
+            trigger={(p) => <IconButton icon={<MoreVertical size={16} />} label="Template actions" {...p} />} />
+          <IconButton icon={<PanelRight size={16} />} label="Toggle details panel" active={panel} onClick={() => setPanel((p) => !p)} />
+        </div>
       </header>
-      <Tabs variant="page" activeKey="project" items={[{ key: 'project', label: 'Project', icon: <Workflow size={15} /> }, { key: 'spaces', label: 'Spaces', disabled: true }, { key: 'alloc', label: 'Allocations', disabled: true }]} />
-      <div className="te-body">
-        <div className="te-left">
-          <div className="te-tools">
-            <Tabs variant="plain" activeKey={mode} onChange={setMode} items={[{ key: 'list', label: 'List' }, { key: 'timeline', label: 'Timeline' }, { key: 'dynamic', label: 'Dynamic' }]} />
-            <IconButton icon={<PanelRight size={16} />} label="Toggle details panel" onClick={() => setPanel((p) => !p)} className="te-toggle" />
-          </div>
-          {mode !== 'list' ? <div className="muted te-empty">The {mode} view is not available in this mock. Use List.</div> : (
-            <table className="te-table">
-              <thead><tr><th>Name</th><th>Start day</th><th>Duration</th><th>Assignee</th><th>Effort</th></tr></thead>
-              <tbody>
-                {t.phases.map((p) => {
-                  const open = !closed.has(p.phaseId);
-                  return [
-                    <tr key={`p${p.phaseId}`} className={sel?.kind === 'phase' && sel.id === p.phaseId ? 'te-phase is-sel' : 'te-phase'} onClick={() => setSel({ kind: 'phase', id: p.phaseId })}>
-                      <td><span className="te-name"><button type="button" aria-label={open ? 'Collapse' : 'Expand'} onClick={(e) => { e.stopPropagation(); setClosed((s) => { const n = new Set(s); if (n.has(p.phaseId)) n.delete(p.phaseId); else n.add(p.phaseId); return n; }); }}>{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button><CircleDashed size={16} color="#4c7ff0" /><b>{p.name}</b><span className="te-act">{rowMenu({ kind: 'phase', id: p.phaseId }, p.name, () => { setSel({ kind: 'phase', id: p.phaseId }); })}</span></span></td>
-                      <td className="muted">{p.startOffsetDays + 1}d</td><td className="muted">{p.durationDays}d</td><td /><td />
-                    </tr>,
-                    ...(open ? [
-                      ...p.tasks.map((x) => (
-                        <tr key={`t${x.taskId}`} className={`${x.private ? 'is-private ' : ''}${sel?.kind === 'task' && sel.id === x.taskId ? 'is-sel' : ''}`} onClick={() => setSel({ kind: 'task', id: x.taskId })}>
-                          <td><span className="te-name te-indent">{x.type === 'MILESTONE' ? <Diamond size={15} color="#4c7ff0" /> : <CircleDashed size={16} color="#4c7ff0" />}<span>{x.name}</span><span className="te-act">{rowMenu({ kind: 'task', id: x.taskId }, x.name, () => setSel({ kind: 'task', id: x.taskId }))}</span></span></td>
-                          <td>{x.startOffsetDays + 1}d</td><td>{x.durationDays}d</td>
-                          <td><span className="ph-stack">{x.placeholders.slice(0, 2).map((a) => <span key={a.placeholderId} className="ph-chip">{initials(a.name)}</span>)}{x.placeholders.length > 2 && <span className="ph-more">+{x.placeholders.length - 2}</span>}</span></td>
-                          <td>{x.effortMinutes ? `${Math.round(x.effortMinutes / 60)}h` : '—'}</td>
-                        </tr>
-                      )),
-                      <tr key={`a${p.phaseId}`} className="te-addrow"><td colSpan={5}>{adding === p.phaseId ? addInput(() => addTask(p.phaseId), 'Task name') : <button type="button" className="btn-link-inline" onClick={() => { setAdding(p.phaseId); setNewName(''); }}><Plus size={13} /> Add new task</button>}</td></tr>,
-                    ] : []),
-                  ];
-                })}
-                <tr className="te-addrow"><td colSpan={5}>{adding === 'phase' ? addInput(addPhase, 'Phase name') : <button type="button" className="btn-link-inline" onClick={() => { setAdding('phase'); setNewName(''); }}><Plus size={13} /> Add phase</button>}</td></tr>
-              </tbody>
-            </table>
-          )}
+      <div className="ted-body">
+        <div className="ted-left">
+          {t.phases.length === 0 && <EmptyState icon={<CircleDashed />} title="No phases yet" text="Add the first phase of this plan." action={<Button leading={<Plus size={15} />} onClick={() => { setAdding('phase'); setNewName(''); }}>Add phase</Button>} />}
+          {t.phases.map((p, i) => {
+            const open = !closed.has(p.phaseId);
+            const color = phaseColor(i);
+            return (
+              <section key={p.phaseId} className="card ted-phase" style={{ ['--pc' as string]: color }}>
+                <div className={sel?.kind === 'phase' && sel.id === p.phaseId ? 'ted-phase-head is-sel' : 'ted-phase-head'} onClick={() => setSel({ kind: 'phase', id: p.phaseId })}>
+                  <button type="button" aria-label={open ? 'Collapse' : 'Expand'} className="ted-caret" onClick={(e) => { e.stopPropagation(); setClosed((s) => { const n = new Set(s); if (n.has(p.phaseId)) n.delete(p.phaseId); else n.add(p.phaseId); return n; }); }}>{open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button>
+                  <span className="ted-pill"><span className="ted-dot" />{p.name}</span>
+                  <span className="ted-meta">Day {p.startOffsetDays + 1} · {p.durationDays}d · {p.tasks.length} {p.tasks.length === 1 ? 'task' : 'tasks'}</span>
+                  <span className="ted-act" onClick={(e) => e.stopPropagation()}>{rowMenu({ kind: 'phase', id: p.phaseId }, p.name)}</span>
+                </div>
+                {open && (
+                  <div className="ted-rows">
+                    {p.tasks.map((x) => (
+                      <div key={x.taskId} className={`ted-row${sel?.kind === 'task' && sel.id === x.taskId ? ' is-sel' : ''}${x.private ? ' is-private' : ''}`} onClick={() => setSel({ kind: 'task', id: x.taskId })}>
+                        {x.type === 'MILESTONE' ? <Diamond size={15} color="var(--pc)" /> : <CircleDashed size={16} color="var(--pc)" />}
+                        <span className="ted-task-name">{x.name}</span>
+                        <span className="ted-cell">Day {x.startOffsetDays + 1}</span>
+                        <span className="ted-cell">{x.durationDays}d</span>
+                        <span className="ted-cell ted-assign"><Chips list={x.placeholders} /></span>
+                        <span className="ted-cell">{x.effortMinutes ? `${Math.round(x.effortMinutes / 60)}h` : ''}</span>
+                        <span className="ted-act" onClick={(e) => e.stopPropagation()}>{rowMenu({ kind: 'task', id: x.taskId }, x.name)}</span>
+                      </div>
+                    ))}
+                    <div className="ted-addrow">{adding === p.phaseId ? addInput(() => addTask(p.phaseId), 'Task name') : <button type="button" className="ted-add" onClick={() => { setAdding(p.phaseId); setNewName(''); }}><Plus size={14} />Add task</button>}</div>
+                  </div>
+                )}
+              </section>
+            );
+          })}
+          {t.phases.length > 0 && <div className="ted-addphase">{adding === 'phase' ? addInput(addPhase, 'Phase name') : <Button variant="secondary" leading={<Plus size={14} />} onClick={() => { setAdding('phase'); setNewName(''); }}>Add phase</Button>}</div>}
+          {t.phases.length === 0 && adding === 'phase' && <div className="ted-addphase">{addInput(addPhase, 'Phase name')}</div>}
         </div>
         {panel && (
-          <aside className="te-right">
-            {selPhase && <PhaseDetails key={selPhase.phaseId} phase={selPhase} onDelete={() => setConfirm({ kind: 'phase', id: selPhase.phaseId })} />}
-            {selTask && selTaskPhase && <TaskDetails key={selTask.taskId} task={selTask} phase={selTaskPhase} onOpenPhase={() => setSel({ kind: 'phase', id: selTaskPhase.phaseId })} onDelete={() => setConfirm({ kind: 'task', id: selTask.taskId })} />}
-            {!selPhase && !selTask && <div className="muted te-empty">Select a phase or task to see its details.</div>}
+          <aside className="ted-right">
+            {selPhase && <PhaseDetails key={selPhase.phaseId} phase={selPhase} color={phaseColor(t.phases.indexOf(selPhase))} onDelete={() => setConfirm({ kind: 'phase', id: selPhase.phaseId })} />}
+            {selTask && selTaskPhase && <TaskDetails key={selTask.taskId} task={selTask} phase={selTaskPhase} color={phaseColor(t.phases.indexOf(selTaskPhase))} onOpenPhase={() => setSel({ kind: 'phase', id: selTaskPhase.phaseId })} onDelete={() => setConfirm({ kind: 'task', id: selTask.taskId })} />}
+            {!selPhase && !selTask && <div className="wh-muted" style={{ padding: 20 }}>Select a phase or task to see its details.</div>}
           </aside>
         )}
       </div>
-      <Modal open={rename !== null} onClose={() => setRename(null)} title="Rename template" actions={<><Button variant="secondary" onClick={() => setRename(null)}>Cancel</Button><Button disabled={!rename?.trim()} onClick={async () => { const n = rename!; setRename(null); await run(() => patch(base, { name: n })); }}>Save</Button></>}>
+      <Modal open={rename !== null} onClose={() => setRename(null)} title="Rename template" actions={<><Button variant="secondary" onClick={() => setRename(null)}>Cancel</Button><Button disabled={!rename?.trim()} onClick={async () => { const n = rename!; setRename(null); await run(() => patch(base, { name: n }), { success: 'Template renamed' }); }}>Save</Button></>}>
         <Field label="Template name" required>{(f) => <TextInput id={f.id} value={rename ?? ''} onChange={(e) => setRename(e.target.value)} autoFocus />}</Field>
-        <div style={{ marginTop: 16 }}><Button variant="secondary" onClick={async () => { if (await run(() => del(base), { success: 'Template deleted' })) nav('/templates/project'); }}>Delete template</Button></div>
+      </Modal>
+      <Modal open={delTemplate} onClose={() => setDelTemplate(false)} title="Delete template?" actions={<><Button variant="secondary" onClick={() => setDelTemplate(false)}>Cancel</Button><Button variant="danger" onClick={async () => { setDelTemplate(false); if (await run(() => del(base), { success: 'Template deleted' })) nav('/templates'); }}>Delete</Button></>}>
+        “{t.name}” and all its phases and tasks will be removed.
       </Modal>
       <Modal open={confirm !== null} onClose={() => setConfirm(null)} title={`Delete ${confirm?.kind ?? ''}?`} actions={<><Button variant="secondary" onClick={() => setConfirm(null)}>Cancel</Button><Button variant="danger" onClick={doDelete}>Delete</Button></>}>
         {confirm?.kind === 'phase' ? 'The phase and all its tasks will be removed from the template.' : 'The task and its subtasks will be removed from the template.'}
@@ -117,55 +134,52 @@ export function TemplateEditorScreen() {
   );
 }
 
-function Detail({ crumbs, tabs, title, onTitle, onDelete, children, private: priv, onPrivate }: { crumbs: Array<{ label: string; onClick?: () => void }>; tabs: string; title: string; onTitle: (v: string) => void; onDelete: () => void; children: React.ReactNode; private?: boolean; onPrivate?: (v: boolean) => void }) {
+function Detail({ crumbs, color, kind, title, onTitle, onDelete, children, private: priv, onPrivate }: { crumbs: Array<{ label: string; onClick?: () => void }>; color: string; kind: string; title: string; onTitle: (v: string) => void; onDelete: () => void; children: React.ReactNode; private?: boolean; onPrivate?: (v: boolean) => void }) {
   const [name, setName] = useState(title);
   return (
     <>
-      <div className="te-crumb"><Breadcrumb items={crumbs} /></div>
-      <Tabs variant="compact" activeKey="d" items={[{ key: 'd', label: tabs }, { key: 'a', label: 'Automations', disabled: true }, { key: 'k', label: 'Key events', disabled: true }]} />
-      <div className="te-card">
-        <div className="te-titlebar">
-          <CircleDashed size={18} color="#4c7ff0" />
-          <input value={name} aria-label="Name" onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== title ? onTitle(name.trim()) : setName(title)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
-          <Menu items={[...(onPrivate ? [{ label: priv ? 'Make public' : 'Make private', onSelect: () => onPrivate(!priv) }] : []), { label: 'Delete', danger: true, onSelect: onDelete }]} trigger={(p) => <IconButton icon={<MoreVertical size={16} />} label="More actions" {...p} />} />
-        </div>
-        {children}
+      <div className="ted-crumb"><Breadcrumb items={crumbs} /></div>
+      <div className="ted-titlebar" style={{ ['--pc' as string]: color }}>
+        <span className="ted-kind">{kind}</span>
+        <input value={name} aria-label="Name" onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== title ? onTitle(name.trim()) : setName(title)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+        <Menu items={[...(onPrivate ? [{ label: priv ? 'Make public' : 'Make private', onSelect: () => onPrivate(!priv) }] : []), { label: 'Delete', danger: true, onSelect: onDelete }]} trigger={(p) => <IconButton icon={<MoreVertical size={16} />} label="More actions" {...p} />} />
       </div>
+      {children}
     </>
   );
 }
 
 function NumberField({ label, value, onSave, suffix }: { label: string; value: number; onSave: (n: number) => void; suffix?: string }) {
   const [v, setV] = useState(String(value));
-  return <Field label={label}>{(f) => <div className="num-wrap"><TextInput id={f.id} type="number" min={0} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { const n = Number(v); if (Number.isFinite(n) && n >= 0 && n !== value) onSave(n); else setV(String(value)); }} />{suffix && <span className="muted">{suffix}</span>}</div>}</Field>;
+  return <Field label={label}>{(f) => <div className="ted-num"><TextInput id={f.id} type="number" min={0} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { const n = Number(v); if (Number.isFinite(n) && n >= 0 && n !== value) onSave(n); else setV(String(value)); }} />{suffix && <span className="wh-muted">{suffix}</span>}</div>}</Field>;
 }
 
-function PhaseDetails({ phase, onDelete }: { phase: TPhase; onDelete: () => void }) {
+function PhaseDetails({ phase, color, onDelete }: { phase: TPhase; color: string; onDelete: () => void }) {
   const run = useRun();
   const [desc, setDesc] = useState(phase.description);
-  const save = (b: Record<string, unknown>) => run(() => patch(`/app/template-phases/${phase.phaseId}`, b));
+  const save = (b: Record<string, unknown>) => run(() => patch(`/app/template-phases/${phase.phaseId}`, b), { success: 'Phase updated' });
   return (
-    <Detail crumbs={[{ label: phase.name }]} tabs="Phase details" title={phase.name} onTitle={(name) => save({ name })} onDelete={onDelete} private={phase.private} onPrivate={(v) => save({ private: v })}>
-      <div className="te-sec"><h4>Phase Info</h4>
-        <div className="form-row"><NumberField label="Start day" value={phase.startOffsetDays + 1} suffix="day" onSave={(n) => save({ startOffsetDays: Math.max(0, n - 1) })} /><NumberField label="Duration" value={phase.durationDays} suffix="days" onSave={(n) => save({ durationDays: n })} /></div>
-        <Field label="Description">{(f) => <textarea id={f.id} className="te-text" rows={4} value={desc} placeholder="Type phase description" onChange={(e) => setDesc(e.target.value)} onBlur={() => desc !== phase.description && save({ description: desc })} />}</Field>
-        <label className="toggle-line"><Toggle checked={phase.private} onChange={(v) => save({ private: v })} label="Private phase" /><b>Private phase</b></label>
+    <Detail crumbs={[{ label: phase.name }]} color={color} kind="Phase" title={phase.name} onTitle={(name) => save({ name })} onDelete={onDelete} private={phase.private} onPrivate={(v) => save({ private: v })}>
+      <div className="ted-sec">
+        <div className="ted-two"><NumberField label="Start day" value={phase.startOffsetDays + 1} suffix="day" onSave={(n) => save({ startOffsetDays: Math.max(0, n - 1) })} /><NumberField label="Duration (days)" value={phase.durationDays} onSave={(n) => save({ durationDays: n })} /></div>
+        <Field label="Description">{(f) => <textarea id={f.id} className="ted-text" rows={4} value={desc} placeholder="Describe this phase" onChange={(e) => setDesc(e.target.value)} onBlur={() => desc !== phase.description && save({ description: desc })} />}</Field>
+        <label className="wh-row" style={{ gap: 10 }}><Toggle checked={phase.private} onChange={(v) => save({ private: v })} label="Private phase" /><b>Private phase</b></label>
       </div>
     </Detail>
   );
 }
 
-function TaskDetails({ task, phase, onOpenPhase, onDelete }: { task: TTask; phase: TPhase; onOpenPhase: () => void; onDelete: () => void }) {
+function TaskDetails({ task, phase, color, onOpenPhase, onDelete }: { task: TTask; phase: TPhase; color: string; onOpenPhase: () => void; onDelete: () => void }) {
   const run = useRun();
   const [desc, setDesc] = useState(task.description);
-  const save = (b: Record<string, unknown>) => run(() => patch(`/app/template-tasks/${task.taskId}`, b));
+  const save = (b: Record<string, unknown>) => run(() => patch(`/app/template-tasks/${task.taskId}`, b), { success: 'Task updated' });
   return (
-    <Detail crumbs={[{ label: phase.name, onClick: onOpenPhase }, { label: task.name }]} tabs="Task details" title={task.name} onTitle={(name) => save({ name })} onDelete={onDelete} private={task.private} onPrivate={(v) => save({ private: v })}>
-      <div className="te-assigned"><div><small>Assigned to</small><span className="ph-stack">{task.placeholders.length ? task.placeholders.map((a) => <span key={a.placeholderId} className="ph-chip" title={a.name}>{initials(a.name)}</span>) : <span className="muted">Unassigned</span>}</span></div></div>
-      <div className="te-sec"><h4>Task Info</h4>
-        <div className="form-row"><NumberField label="Start day" value={task.startOffsetDays + 1} suffix="day" onSave={(n) => save({ startOffsetDays: Math.max(0, n - 1) })} /><NumberField label="Duration" value={task.durationDays} suffix="days" onSave={(n) => save({ durationDays: n })} /></div>
-        <label className="toggle-line"><Toggle checked={task.type === 'MILESTONE'} onChange={(v) => save({ type: v ? 'MILESTONE' : 'TASK' })} label="Milestone" /><b>Milestone</b></label>
-        <Field label="Description">{(f) => <textarea id={f.id} className="te-text" rows={5} value={desc} placeholder="Type task's description" onChange={(e) => setDesc(e.target.value)} onBlur={() => desc !== task.description && save({ description: desc })} />}</Field>
+    <Detail crumbs={[{ label: phase.name, onClick: onOpenPhase }, { label: task.name }]} color={color} kind={task.type === 'MILESTONE' ? 'Milestone' : 'Task'} title={task.name} onTitle={(name) => save({ name })} onDelete={onDelete} private={task.private} onPrivate={(v) => save({ private: v })}>
+      <div className="ted-sec">
+        <div className="wh-sec"><h4>Assigned to</h4>{task.placeholders.length ? <div className="ted-people">{task.placeholders.map((a) => <span key={a.placeholderId} className="ted-person"><span className="ted-chip" style={{ background: avatarColor(a.name) }}>{initialsOf(a.name)}</span>{a.name}</span>)}</div> : <span className="wh-muted">Unassigned</span>}</div>
+        <div className="ted-two"><NumberField label="Start day" value={task.startOffsetDays + 1} suffix="day" onSave={(n) => save({ startOffsetDays: Math.max(0, n - 1) })} /><NumberField label="Duration (days)" value={task.durationDays} onSave={(n) => save({ durationDays: n })} /></div>
+        <label className="wh-row" style={{ gap: 10 }}><Toggle checked={task.type === 'MILESTONE'} onChange={(v) => save({ type: v ? 'MILESTONE' : 'TASK' })} label="Milestone" /><b>Milestone</b></label>
+        <Field label="Description">{(f) => <textarea id={f.id} className="ted-text" rows={5} value={desc} placeholder="Describe this task" onChange={(e) => setDesc(e.target.value)} onBlur={() => desc !== task.description && save({ description: desc })} />}</Field>
       </div>
     </Detail>
   );

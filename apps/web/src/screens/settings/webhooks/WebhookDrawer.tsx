@@ -49,16 +49,15 @@ export function WebhookDrawer({ open, webhook, onClose }: { open: boolean; webho
 
   const fe = (f: string) => (err?.field === f ? err.message : undefined);
   return (
-    <Drawer open={open} onClose={onClose} title={webhook ? 'Edit webhook' : 'New webhook'} subtitle="Create a secure URL to notify your app or web application of your choice." onSave={save} saving={saving}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 36 }}>
+    <Drawer open={open} onClose={onClose} title={webhook ? 'Edit webhook' : 'New webhook'} subtitle="Rocketlane will POST event payloads to this URL when an automation fires." width={560} onSave={save} saving={saving}>
+      <div className="wh-stack">
         <Field label="Name" required error={fe('name')}>{(f) => <TextInput id={f.id} value={name} onChange={(e) => setName(e.target.value)} invalid={f.invalid} />}</Field>
         <Field label="URL" required error={fe('url')}>{(f) => <TextInput id={f.id} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://api.example.com" invalid={f.invalid} />}</Field>
-        <Field label="Description">{(f) => <TextArea id={f.id} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Type something..." />}</Field>
-        <div className="drawer-sep" />
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <Field label="Description">{(f) => <TextArea id={f.id} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What this endpoint is for" />}</Field>
+        <div className="card" style={{ padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, boxShadow: 'none' }}>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 14 }}>Protect webhook URL with basic authentication</div>
-            <div style={{ color: 'var(--text-muted)', marginTop: 6 }}>Add a username and password to secure your webhook URL.</div>
+            <div style={{ fontWeight: 600 }}>Protect webhook URL with basic authentication</div>
+            <div className="wh-muted" style={{ marginTop: 4 }}>Add a username and password to secure your webhook URL.</div>
           </div>
           <Toggle checked={auth} onChange={setAuth} label="Protect webhook URL with basic authentication" />
         </div>

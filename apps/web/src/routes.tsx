@@ -9,8 +9,7 @@ import { BoardScreen } from './screens/projects/BoardScreen';
 import { GeneralScreen } from './screens/projectSettings/GeneralScreen';
 import { TeamScreen } from './screens/projectSettings/TeamScreen';
 import { JiraScreen } from './screens/projectSettings/JiraScreen';
-import { TemplateCategoriesScreen } from './screens/templates/TemplateCategoriesScreen';
-import { ProjectTemplatesScreen } from './screens/templates/ProjectTemplatesScreen';
+import { TemplatesScreen } from './screens/templates/TemplatesScreen';
 import { TemplateEditorScreen } from './screens/templates/TemplateEditorScreen';
 import { AllTasksScreen } from './screens/tasks/AllTasksScreen';
 import { IntegrationsScreen } from './screens/settings/IntegrationsScreen';
@@ -52,9 +51,9 @@ export function AppRoutes() {
           <Route path="jira" element={<JiraScreen />} />
         </Route>
 
-        <Route path="templates" element={<TemplateCategoriesScreen />} />
-        <Route path="templates/project" element={<ProjectTemplatesScreen />} />
-        <Route path="templates/project/:templateId" element={<TemplateEditorScreen />} />
+        <Route path="templates" element={<TemplatesScreen />} />
+        <Route path="templates/project" element={<Navigate to="/templates" replace />} />
+        <Route path="templates/:templateId" element={<TemplateEditorScreen />} />
 
         <Route path="tasks" element={<AllTasksScreen />} />
 
