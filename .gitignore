@@ -2,3 +2,14 @@
 /screenshots
 DECISIONS.md
 PROMPT.md
+node_modules/
+dist/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+.env
+.env.*
+test-results/
+playwright-report/
+.DS_Store

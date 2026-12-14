@@ -1,6 +1,6 @@
 # Rocketlane mock platform: plan
 
-Status: **draft for review**. No code has been written yet.
+Status: **approved 2026-12-14**, with the user's answers: Node installed by the user; `ExternalProvider` uses our own HTTP contract (Refold's API later); local-only for now, hosted on Vercel later; seed names OK.
 
 ## 0. What I read
 
@@ -49,7 +49,7 @@ As the brief suggests: an npm-workspaces TypeScript monorepo.
 | Concern | Choice | Why |
 |---|---|---|
 | Server | Fastify 5 | Uses Ajv natively, so OpenAPI schemas plug straight in as route schemas. |
-| DB | SQLite with `better-sqlite3` and Drizzle ORM | Synchronous, fast, one file; Drizzle gives typed schemas and migrations. |
+| DB | SQLite through **libSQL** (`@libsql/client`) and Drizzle ORM | One local file now (`file:`), and the same code can point at a hosted libSQL (Turso) database when the mock moves to Vercel, whose functions have no persistent disk. Prebuilt binaries work on Node 26. |
 | Request validation | Ajv, compiled from `rocketlane-openapi.json` request schemas at boot | Routes and validators come from the spec, not hand-copied. |
 | Types | `openapi-typescript` generates `packages/api-types` | The UI and the server share response types. |
 | Web | React 18, Vite, React Router, TanStack Query; plain CSS with design tokens | No UI kit: the design is matched to the screenshots by hand. |
@@ -253,8 +253,32 @@ Each milestone ends runnable, with its tests passing, and gets a DECISIONS.md up
 | **d. Advanced Jira on the fake provider** | Fake Jira, sync engine, all Advanced Jira screens, task/phase/subtask controls, Logs | Playwright UC1, UC2, UC5, UC7, UC8, UC11, UC13 green |
 | **e. External provider and remaining E2E** | `ExternalProvider` and its contract doc, a stub server for tests, the remaining UCs (3, 4, 6, 9, 10, 12), Dockerfile | Full suite green against both providers (external pointed at a stub that wraps the fake) |
 
-## 9. Open questions (also asked in chat)
+## 9. Delivery: branches, PRs and subagents
 
-1. **Node.js isn't installed** on this Mac, and neither are Homebrew or Docker. The stack needs Node 22.
-2. **ExternalProvider's contract**: our own generic HTTP contract mirroring `IntegrationProvider`, or shaped around the Refold Public API (`refold-public-api.yaml`)?
-3. **Reachability**: will the real integration (for example running in Refold's cloud) call this mock's API and receive its webhooks? If so, the mock needs a public URL.
+The foundation (`stage/0-foundation`) is written by the lead (Opus). It fixes the contracts every later branch builds on: the DB schema, event bus, service context, `IntegrationProvider` and its DTOs, the spec-driven route table, error envelope, design tokens, and a stub module per area so parallel branches don't collide. Implementation stages are built by Sonnet subagents, each in its own git worktree and branch. The lead reviews each one (diff, tests, screenshots) before pushing it and opening a PR against `main`.
+
+| Wave | Branch | Builds | Depends on |
+|---|---|---|---|
+| 0 | `stage/0-foundation` | Contracts and scaffold (lead) | — |
+| 1 | `stage/1a-api-core` | List engine, validation, projects, phases, tasks, users, fields, companies, full seed, contract harness | 0 |
+| 1 | `stage/4a-fake-jira` | Fake Jira store and seed; provider connection, metadata, mapping (with validation) and logs | 0 |
+| 1 | `stage/3a-ui-shell` | Rail, shared components, layouts, component gallery | 0 |
+| 2 | `stage/1b-api-financials` | Time, allocations, spaces, budgets, invoices | 1a |
+| 2 | `stage/2-webhooks` | Automations, dispatcher, delivery log, admin endpoints, fault injection, dev panel, webhook settings screens | 1a, 3a |
+| 2 | `stage/3b-ui-core` | App API, core screens and task pane | 1a, 3a |
+| 2 | `stage/4b-jira-sync` | Sync engine, project link, object create/link/unlink | 1a, 4a |
+| 3 | `stage/4c-jira-ui` | Advanced Jira settings, project Jira page, pane controls | 3b, 4b |
+| 4 | `stage/5-external-e2e` | `ExternalProvider` and its contract, Playwright UCs, Dockerfile, Vercel notes | all |
+
+Branches in a later wave start from a local merge of the waves they depend on, so their PRs show the earlier waves' changes until those merge. **Merge PRs in wave order.**
+
+## 10. Hosting on Vercel later (not built yet)
+
+Vercel runs serverless functions with no persistent disk and no long-running processes. To host there: point `DATABASE_URL` at a hosted libSQL database (Turso); run the Fastify app as a single serverless function; run webhook dispatch and the sync-job queue inline per request or on a Vercel Cron, instead of in the background. Page tokens already live in the DB, not in memory, for this reason.
+
+## 11. Questions resolved
+
+1. Node: installed by the user (v26).
+2. ExternalProvider: our own contract for now; Refold's API later.
+3. Local only for now; Vercel later (section 10).
+4. Seed names from the sandbox screenshots: OK.
