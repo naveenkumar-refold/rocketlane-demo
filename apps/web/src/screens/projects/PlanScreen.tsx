@@ -9,6 +9,7 @@ import { formatShortDate } from '../../ui/DateInput';
 import { isOverdue, post, statusKind, useGet, useRun } from '../../data/hooks';
 import type { TaskRow } from '../../data/types';
 import { usePaneParam } from '../../layouts/usePaneParam';
+import { JiraKeyChip } from '../../integrations/jira/JiraKeyChip';
 import { TaskCard, KindIcon } from '../shared/TaskCard';
 
 interface PhaseRow { phaseId: number; name: string; startDate: string; dueDate: string; private: boolean; status: { value: number; label: string; category: 'TODO' | 'IN_PROGRESS' | 'DONE' } }
@@ -132,7 +133,7 @@ function Timeline({ projectId, phases, tasks }: { projectId: string; phases: Pha
                 </div>
                 {mine.map((t) => (
                   <div key={t.taskId} className={t.private ? 'tl-row is-private' : 'tl-row'} onClick={() => pane.open('task', t.taskId)}>
-                    <div className="tl-left"><span className="c-name sub"><StatusIcon kind={statusKind(t.status)} milestone={t.type === 'MILESTONE'} size={20} /><KindIcon kind={t.kind} />{t.name}</span>
+                    <div className="tl-left"><span className="c-name sub"><StatusIcon kind={statusKind(t.status)} milestone={t.type === 'MILESTONE'} size={20} /><KindIcon kind={t.kind} />{t.name}<JiraKeyChip taskId={t.taskId} projectId={t.project.projectId} /></span>
                       <span className="c-status"><StatusIcon kind={statusKind(t.status)} milestone={t.type === 'MILESTONE'} size={18} />{t.status.label}</span>
                       <span className="c-date">{formatShortDate(t.startDate) || '—'}</span><span className={isOverdue(t.dueDate, t.status) ? 'c-date is-overdue' : 'c-date'}>{formatShortDate(t.dueDate) || '—'}</span><span className="c-dur">{durationDays(t.startDate, t.dueDate) ? `${durationDays(t.startDate, t.dueDate)}d` : '—'}</span></div>
                     <div className="tl-gantt" style={{ width: days * dw }}>

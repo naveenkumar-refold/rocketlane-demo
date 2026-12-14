@@ -119,10 +119,14 @@ export interface ProjectLinkPreview {
   existingTaskCount: number;
   epicChoice: { allowed: Array<'create' | 'link'>; default: 'create' | 'link' } | null;
 }
+/** The Rocketlane user acting through the UI; written into created work items as "Created from Rocketlane by <name>". */
+export interface ActingUser { userId: number; email: string; name: string; }
 export interface LinkProjectOptions {
   epicMode?: 'create' | 'link';
   existingEpicKey?: string;
   existingTasks: 'create' | 'skip';
+  /** Filled in by the RPC route from the session. */
+  actor?: ActingUser;
 }
 export interface ProjectLink {
   projectId: number;
@@ -159,6 +163,8 @@ export interface CreateWorkItemForm {
   workType: string; summary: string; description?: string;
   assigneeEmail?: string | null; dueDate?: string | null;
   extraFields?: Record<string, unknown>;
+  /** Filled in by the RPC route from the session. */
+  actor?: ActingUser;
 }
 
 // ---------- logs ----------

@@ -41,7 +41,7 @@ export interface TimeOffInput {
   notifyUsers?: { projectOwners?: boolean; others?: UserInput[] }; durationInMinutes?: number;
 }
 
-/** Per-day duration: FULL_DAY = capacity / working days, HALF_DAY = half of it, CUSTOM = the given value capped at the capacity. */
+/** Per-day duration: FULL_DAY = capacity / working days, HALF_DAY = half of it, CUSTOM = the given value capped at one working day (D49). */
 export function timeOffDuration(capacity: number | null | undefined, type: string, custom?: number): number {
   const cap = capacity ?? DEFAULT_CAPACITY;
   const day = Math.round(cap / WORKING_DAYS_PER_WEEK);

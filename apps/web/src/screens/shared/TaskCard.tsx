@@ -3,6 +3,7 @@ import { StatusIcon } from '../../ui/StatusIcon';
 import { formatShortDate } from '../../ui/DateInput';
 import { isOverdue, statusKind } from '../../data/hooks';
 import type { TaskRow } from '../../data/types';
+import { JiraKeyChip } from '../../integrations/jira/JiraKeyChip';
 import { AvatarStack } from './people';
 
 export function KindIcon({ kind }: { kind: string | null }) {
@@ -30,7 +31,7 @@ export function TaskCard({ task, onOpen, variant = 'plan', draggable, onDragStar
     return (
       <div className={task.private ? 'tcard is-private board' : 'tcard board'} role="button" tabIndex={0} draggable={draggable} onDragStart={onDragStart} onClick={onOpen} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(); }}>
         <StatusIcon kind={statusKind(task.status)} milestone={task.type === 'MILESTONE'} />
-        <div className="tcard-text"><div className="tcard-name"><KindIcon kind={task.kind} />{task.name}</div><div className="tcard-proj">{task.project.name}</div>
+        <div className="tcard-text"><div className="tcard-name"><KindIcon kind={task.kind} />{task.name}<JiraKeyChip taskId={task.taskId} projectId={task.project.projectId} /></div><div className="tcard-proj">{task.project.name}</div>
           <div className="tcard-foot"><AvatarStack people={task.assignees} size={20} />{due}<span className="tcard-cust"><span className="avatar" style={{ width: 20, height: 20, fontSize: 9, background: '#1d5de8' }}>{task.project.customerName.slice(0, 1)}</span></span></div></div>
       </div>
     );
@@ -40,7 +41,7 @@ export function TaskCard({ task, onOpen, variant = 'plan', draggable, onDragStar
       <Cover task={task} />
       <div className={compact ? 'tcard-row compact' : 'tcard-row'}>
         <StatusIcon kind={statusKind(task.status)} milestone={task.type === 'MILESTONE'} />
-        <span className="tcard-name"><KindIcon kind={task.kind} />{task.name}</span>
+        <span className="tcard-name"><KindIcon kind={task.kind} />{task.name}<JiraKeyChip taskId={task.taskId} projectId={task.project.projectId} /></span>
       </div>
       {!compact && (
         <>

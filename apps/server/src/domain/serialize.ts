@@ -168,13 +168,22 @@ export async function materializePhases(db: DB, ids?: number[], lkIn?: Lookups):
   const lk = lkIn ?? await loadLookups(db);
   const rows = ids ? await rowsIn(db, schema.phases, schema.phases.id, ids) : await db.select().from(schema.phases);
   const projects = new Map((await db.select({ id: schema.projects.id, name: schema.projects.name }).from(schema.projects)).map((p) => [p.id, p.name]));
+  const phaseBudgets = await defaultBudgetsByProject(db);
   return rows.sort(ORDER).map((p) => compact({
     phaseId: p.id, phaseName: p.name, project: { projectId: p.projectId, projectName: projects.get(p.projectId) ?? '' },
     phaseDescription: p.description ?? undefined, startDate: p.startDate, dueDate: p.dueDate,
     startDateActual: p.startDateActual ?? undefined, dueDateActual: p.dueDateActual ?? undefined,
     createdAt: p.createdAt, updatedAt: p.updatedAt, createdBy: userRef(lk, p.createdBy), updatedBy: userRef(lk, p.updatedBy),
-    status: statusObj(lk, 'PHASE', p.statusValue), budgets: [], private: p.private,
+    status: statusObj(lk, 'PHASE', p.statusValue), budgets: phaseBudgets.get(p.projectId) ?? [], private: p.private,
   }));
+}
+
+/** Each task and phase reports its project's default budget (D64). */
+async function defaultBudgetsByProject(db: DB): Promise<Map<number, { budgetId: number; budgetName: string }[]>> {
+  const rows = await db.select({ id: schema.budgets.id, name: schema.budgets.name, projectId: schema.budgets.projectId, isDefault: schema.budgets.isDefault }).from(schema.budgets);
+  const m = new Map<number, { budgetId: number; budgetName: string }[]>();
+  for (const b of rows) if (b.isDefault) m.set(b.projectId, [{ budgetId: b.id, budgetName: b.name }]);
+  return m;
 }
 
 // ---------------------------------------------------------------- tasks
@@ -193,6 +202,7 @@ export async function materializeTasks(db: DB, ids?: number[], lkIn?: Lookups): 
   ]);
   const pName = new Map(projects.map((p) => [p.id, p.name])), phName = new Map(phases.map((p) => [p.id, p.name])), tName = new Map(allTasks.map((p) => [p.id, p.name]));
   const peopleBy = group(people, (p) => p.taskId), depsBy = group(deps, (d) => d.taskId);
+  const budgetsBy = await defaultBudgetsByProject(db);
   const roleOf = (placeholderId: number) => {
     const ph = lk.placeholders.get(placeholderId);
     const role = ph?.roleId != null ? lk.roles.get(ph.roleId) : undefined;
@@ -223,7 +233,7 @@ export async function materializeTasks(db: DB, ids?: number[], lkIn?: Lookups): 
       parent: t.parentTaskId != null ? { taskId: t.parentTaskId, taskName: tName.get(t.parentTaskId) ?? '' } : undefined,
       externalReferenceId: t.externalReferenceId, billable: t.billable,
       timeEntryCategory: cat ? { categoryId: cat.id, categoryName: cat.name } : undefined,
-      budgets: [], csatEnabled: t.csatEnabled,
+      budgets: budgetsBy.get(t.projectId) ?? [], csatEnabled: t.csatEnabled,
       priority: prio ? { value: prio.value, label: prio.label } : undefined,
       taskPrivateNote: t.privateNoteHtml ?? undefined, private: t.private,
     });
