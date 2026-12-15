@@ -43,7 +43,7 @@ export const test = base.extend<{ admin: Admin }>({
 export { expect };
 
 export const jiraSettings = (page: Page, tab = '') => page.goto(`/settings/integrations/jira/${tab}`);
-/** Connects the fake Jira directly through the provider (the Refold-connect path is covered by a fixme'd spec until feature/jira-refold-backend). */
+/** Connects the fake Jira directly through the provider (fast path for UCs that aren't about connecting; the Refold connect path is covered by uc01). */
 export async function connectFakeJira(admin: Admin, siteMatch = /safwaan-rl-jira/) {
   const sites = await admin.rpc<Array<{ id: string; url: string }>>('listSites');
   await admin.rpc('completeConnect', [sites.find((s) => siteMatch.test(s.url))!.id]);

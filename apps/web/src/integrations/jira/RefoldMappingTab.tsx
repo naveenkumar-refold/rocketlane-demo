@@ -6,13 +6,16 @@ import { Skeleton } from '../../ui/Skeleton';
 import { Tooltip } from '../../ui/Tooltip';
 import { useToast } from '../../ui/Toast';
 import { relTime } from '../../screens/settings/webhooks/api';
-import { overviewUnavailable, pushJiraConfigs, useJiraOverview, useSetOverview, type JiraOverviewConfig } from './refold';
+import { overviewUnavailable, pushJiraConfigs, useJiraOverview, type JiraOverviewConfig } from './refold';
 
 const PILL = { synced: 'Synced', 'local-only': 'Local only', error: 'Error' } as const;
 
 function ConfigRow({ c }: { c: JiraOverviewConfig }) {
   const name = c.scope === 'workspace' ? 'Workspace default' : c.projectName ?? `Project ${c.projectId}`;
-  const pill = <span className={`jr-rf-pill is-${c.pushStatus}`} data-testid={`rf-cfg-status-${c.pushStatus}`}>{PILL[c.pushStatus]}</span>;
+  const neverPushed = c.pushStatus === 'local-only' && !c.lastPushedAt;
+  const pill = neverPushed
+    ? <span className="jr-rf-pill is-local-only" data-testid="rf-cfg-status-not-pushed">Not pushed yet</span>
+    : <span className={`jr-rf-pill is-${c.pushStatus}`} data-testid={`rf-cfg-status-${c.pushStatus}`}>{PILL[c.pushStatus]}</span>;
   return (
     <li data-testid="rf-config-row" data-status={c.pushStatus}>
       <div className="jr-rf-info">
@@ -22,7 +25,8 @@ function ConfigRow({ c }: { c: JiraOverviewConfig }) {
       {c.pushStatus === 'local-only' && c.missingFields.length > 0
         ? <Tooltip side="top" label={`Missing in Refold: ${c.missingFields.join(', ')}`}>{pill}</Tooltip>
         : c.pushStatus === 'error' && c.error ? <Tooltip side="top" label={c.error}>{pill}</Tooltip> : pill}
-      {c.pushStatus === 'local-only' && (
+      {neverPushed && <p className="jr-rf-hint">Saved here only. Use Push to Refold to send it to Refold now.</p>}
+      {c.pushStatus === 'local-only' && c.missingFields.length > 0 && (
         <p className="jr-rf-hint">Declare these fields in the Jira app’s config template in Refold: {c.missingFields.map((f, i) => <span key={f}>{i > 0 && ', '}<code>{f}</code></span>)}</p>
       )}
       {c.pushStatus === 'error' && c.error && <p className="jr-rf-hint" style={{ color: 'var(--st-overdue-ink)' }}><AlertCircle size={12} style={{ verticalAlign: -2 }} /> {c.error}</p>}
@@ -33,7 +37,6 @@ function ConfigRow({ c }: { c: JiraOverviewConfig }) {
 /** Tab "Refold mapping": which Refold concept each part of the prototype maps to, and the state of the configs in Refold. */
 export function RefoldMappingTab() {
   const q = useJiraOverview();
-  const setOverview = useSetOverview();
   const toast = useToast();
   const [pushing, setPushing] = useState(false);
 
@@ -50,7 +53,7 @@ export function RefoldMappingTab() {
   const o = q.data;
   const push = async () => {
     setPushing(true);
-    try { setOverview(await pushJiraConfigs()); toast.show('Pushed Jira configs to Refold', 'success'); await q.refetch(); }
+    try { await pushJiraConfigs(); toast.show('Pushed Jira configs to Refold', 'success'); await q.refetch(); }
     catch (e) { toast.show((e as Error).message, 'error'); }
     setPushing(false);
   };

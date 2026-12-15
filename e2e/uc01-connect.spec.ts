@@ -10,7 +10,7 @@ test('UC1: admin connects Jira (Connect panel opens the Refold modal) and picks 
   await modal.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  // Until feature/jira-refold-backend derives the Jira connection from Refold, connect the fake Jira directly.
+  // The Refold popup path is covered by the next test; here connect the fake Jira directly to test setup choice.
   await connectFakeJira(admin);
   await jiraSettings(page);
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
@@ -26,8 +26,7 @@ test('UC1: admin connects Jira (Connect panel opens the Refold modal) and picks 
   expect((await admin.rpc('getConnection')).setup).toBe('single');
 });
 
-// enable after feature/jira-refold-backend: a Refold-mock Jira connect must make the Jira connection connected.
-test.fixme('UC1: connecting Jira through Refold (modal + mock popup) connects the Jira integration', async ({ page }) => {
+test('UC1: connecting Jira through Refold (modal + mock popup) connects the Jira integration', async ({ page, admin: _admin }) => {
   await page.goto('/settings/integrations/jira');
   await page.getByTestId('jira-connect-panel').getByRole('button', { name: 'Connect Jira' }).click();
   const modal = page.getByRole('dialog', { name: 'Connect Jira' });

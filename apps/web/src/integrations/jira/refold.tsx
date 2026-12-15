@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { CloudUpload } from 'lucide-react';
 import { api } from '../../api';
 import { post } from '../../data/hooks';
@@ -17,13 +17,9 @@ export interface JiraOverview {
 export const OVERVIEW_KEY = ['refold', 'jira-overview'];
 /** GET /app/refold/jira/overview. A 404 means the server doesn't have the Refold-backed Jira half yet. */
 export const useJiraOverview = () => useQuery({ queryKey: OVERVIEW_KEY, retry: false, queryFn: () => api<JiraOverview>('/app/refold/jira/overview') });
-export const pushJiraConfigs = () => post<JiraOverview>('/app/refold/jira/push');
+/** Returns `{configs}` only; callers refetch the overview afterwards. */
+export const pushJiraConfigs = () => post<{ configs: JiraOverviewConfig[] }>('/app/refold/jira/push');
 export const overviewUnavailable = (e: unknown) => /HTTP 404|not found/i.test((e as Error)?.message ?? '');
-
-export function useSetOverview() {
-  const qc = useQueryClient();
-  return (o: JiraOverview) => qc.setQueryData(OVERVIEW_KEY, o);
-}
 
 /** Small muted caption that says where a Jira concept lives in the app's Refold user-config. */
 export function RefoldCaption({ where, className }: { where: string; className?: string }) {
