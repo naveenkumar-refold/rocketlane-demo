@@ -1,4 +1,5 @@
 import { Settings2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Button } from '../../../ui/Button';
 import { Skeleton } from '../../../ui/Skeleton';
 import { StatusPill } from '../../../ui/StatusPill';
@@ -6,6 +7,7 @@ import { useToast } from '../../../ui/Toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { ConfigureDrawer } from './ConfigureDrawer';
 import { useRefoldSettings, type RefoldSettings } from './api';
+import { useRefoldProject } from '../../../integrations/jira/refoldProject';
 
 /** Connection summary for Refold, with a Configure drawer. The drawer is controlled so the catalog's error banner can open it too. */
 export function RefoldPanel({ open, onOpen, onClose }: { open: boolean; onOpen: () => void; onClose: () => void }) {
@@ -13,6 +15,8 @@ export function RefoldPanel({ open, onOpen, onClose }: { open: boolean; onOpen: 
   const qc = useQueryClient();
   const toast = useToast();
   const s = q.data;
+  const pv = useRefoldProject().data;
+  const nFields = pv?.fields.filter((f) => !f.hidden).length ?? 0;
   const saved = async (next: RefoldSettings) => {
     onClose();
     await qc.invalidateQueries({ queryKey: ['refold'] });
@@ -34,6 +38,11 @@ export function RefoldPanel({ open, onOpen, onClose }: { open: boolean; onOpen: 
           <div><dt>API key</dt><dd className="rf-mono">{s.apiKeySet ? `•••• ${s.apiKeyLast4}` : 'Not set'}</dd></div>
           <div><dt>Environment</dt><dd>{s.environment === 'production' ? 'Production' : 'Test'}</dd></div>
         </dl>
+      )}
+      {pv?.found && pv.project && (
+        <p className="rf-project-line" data-testid="rf-project-summary">
+          <Link to="/settings/integrations/jira/project">Project: {pv.project.name} · {pv.apps.length} {pv.apps.length === 1 ? 'app' : 'apps'} · {nFields} config {nFields === 1 ? 'field' : 'fields'} · {pv.workflows.length} {pv.workflows.length === 1 ? 'workflow' : 'workflows'}</Link>
+        </p>
       )}
       {s && <ConfigureDrawer open={open} settings={s} onClose={onClose} onSaved={saved} />}
     </section>

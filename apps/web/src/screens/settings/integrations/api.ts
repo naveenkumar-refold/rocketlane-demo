@@ -9,13 +9,19 @@ export interface RefoldApp {
 }
 export interface RefoldSettings {
   mode: 'mock' | 'live'; baseUrl: string; environment: 'test' | 'production';
-  linkedAccountId: string; linkedAccountName: string; apiKeySet: boolean; apiKeyLast4: string | null;
+  linkedAccountId: string; linkedAccountName: string; projectId?: string; projectName?: string; apiKeySet: boolean; apiKeyLast4: string | null;
   envOverrides: Array<'baseUrl' | 'apiKey' | 'linkedAccountId'>;
 }
-export interface RefoldDraft { mode: 'mock' | 'live'; baseUrl: string; apiKey: string; environment: 'test' | 'production'; linkedAccountId: string; linkedAccountName: string }
+export interface RefoldDraft { mode: 'mock' | 'live'; baseUrl: string; apiKey: string; environment: 'test' | 'production'; linkedAccountId: string; linkedAccountName: string; projectId: string; projectName: string }
 export interface TestResult { ok: boolean; mode: 'mock' | 'live'; applicationCount?: number; connectedCount?: number; error?: { errorCode: string; errorMessage: string } }
 
 export const useRefoldSettings = () => useQuery({ queryKey: ['refold', 'settings'], queryFn: () => api<RefoldSettings>('/app/refold/settings') });
+export interface RefoldProjectOption { id: string; name: string; slug: string; environment: string; accessType: string; apps: string[] }
+/** GET /app/refold/projects: the Refold projects the picker in Configure Refold offers (live mode with a key set). */
+export const useRefoldProjects = (enabled: boolean) => useQuery({
+  queryKey: ['refold', 'projects'], enabled, retry: false, staleTime: 30_000,
+  queryFn: () => api<{ data: RefoldProjectOption[] }>('/app/refold/projects').then((r) => r.data),
+});
 export const useRefoldApps = () => useQuery({
   queryKey: ['refold', 'apps'], retry: false,
   queryFn: () => api<{ mode: 'mock' | 'live'; data: RefoldApp[] }>('/app/refold/applications').then((r) => r.data),
