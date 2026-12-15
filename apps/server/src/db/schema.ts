@@ -608,3 +608,30 @@ export const fjChangelog = sqliteTable('fj_changelog', {
   source: text('source').notNull(),             // 'jira' (dev panel / human) | 'integration'
   processed: integer('processed', { mode: 'boolean' }).notNull().default(false),
 });
+
+// ---------------------------------------------------------------- Jira mirror (RefoldJiraBackend only)
+// Local copy of the Jira work items and users the integration has written or seen through Refold actions. It lets the existing inbound
+// diff engine run (changelog rows are shared with fj_changelog, source 'jira' | 'integration'). Separate from fj_* so the fake data is never touched.
+export const rjWorkItems = sqliteTable('rj_work_items', {
+  key: text('key').primaryKey(),
+  spaceKey: text('space_key').notNull(),
+  type: text('type').notNull(),
+  summary: text('summary').notNull(),
+  description: text('description'),
+  status: text('status').notNull(),
+  assigneeAccountId: text('assignee_account_id'),
+  priority: text('priority'),
+  labels: json('labels'),
+  dueDate: text('due_date'),
+  startDate: text('start_date'),
+  parentKey: text('parent_key'),
+  fields: json('fields'),
+  created: ts('created').notNull(),
+  updated: ts('updated').notNull(),
+  resolved: ts('resolved'),
+}, (t) => [index('rj_items_space').on(t.spaceKey)]);
+export const rjUsers = sqliteTable('rj_users', {
+  accountId: text('account_id').primaryKey(),
+  email: text('email').notNull(),
+  displayName: text('display_name').notNull(),
+});

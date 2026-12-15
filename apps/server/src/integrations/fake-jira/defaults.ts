@@ -1,6 +1,6 @@
 import type { FieldMapRow, Level, Mapping, SetupMode, Structure, ValueMap } from '@rl/shared';
 import type { DB } from '../../db/client.js';
-import { getSpace, listStatuses, listWorkTypes } from './store.js';
+import { jiraBackend } from './backend.js';
 
 /** Default mapping per the functional reference (§7 structure, §8 field mapping, §9 rules) and the prototype's VSETS. */
 
@@ -53,8 +53,9 @@ export function defaultStatusMap(jira: Array<{ name: string; category: string }>
 }
 
 export async function buildDefaultMapping(db: DB, setup: SetupMode, scope: 'workspace' | 'project', spaceKey: string | null): Promise<Mapping> {
-  const space = spaceKey ? await getSpace(db, spaceKey) : undefined;
-  const types = space ? await listWorkTypes(db, space.key) : [];
+  const jira = await jiraBackend(db);
+  const space = spaceKey ? await jira.getSpace(spaceKey) : undefined;
+  const types = space ? await jira.listWorkTypes(space.key) : [];
   const atLevel = (lv: number) => types.filter((t) => t.level === lv).map((t) => t.name);
   const pickFirst = (names: string[], prefer: string[], fallback: string) => prefer.find((p) => names.includes(p)) ?? names[0] ?? fallback;
   const epic = pickFirst(atLevel(1), ['Epic'], 'Epic');
@@ -68,7 +69,7 @@ export async function buildDefaultMapping(db: DB, setup: SetupMode, scope: 'work
       ? { project: epic, whichEpic: 'create', fixedEpicKey: null, phase: 'phase', task, subtask: sub }
       : { project: 'none', phase: 'phase', task, subtask: sub };
 
-  const statuses = space ? await listStatuses(db, space.key) : [
+  const statuses = space ? await jira.listStatuses(space.key) : [
     { name: 'To Do', category: 'To Do' }, { name: 'In Progress', category: 'In Progress' }, { name: 'In Review', category: 'In Progress' },
     { name: 'Blocked', category: 'In Progress' }, { name: 'Done', category: 'Done' },
   ];

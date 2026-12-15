@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import type { FastifyInstance } from 'fastify';
 import { schema } from '../db/client.js';
+import type { HasDb } from './settings.js';
 import { RefoldError } from './errors.js';
-import type { ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, ConnectedAccount, DeleteOptions, LinkedAccount, RefoldBackend } from './types.js';
+import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecutionItem, PutConfigRequest, RefoldConfig, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, ConnectedAccount, DeleteOptions, LinkedAccount, RefoldBackend } from './types.js';
 
 const MOCK_KEY = 'refold-mock';
 const CODE_TTL_MS = 5 * 60_000;
@@ -29,20 +29,35 @@ export const MOCK_CATALOG: CatalogApp[] = [
 const bySlug = (slug: string) => MOCK_CATALOG.find((a) => a.slug === slug);
 const notFoundApp = (slug: string) => new RefoldError(404, 'REFOLD_NOT_FOUND', `Refold could not find the application "${slug}"`);
 
+/** Config documents of the mock: keyed `account|slug|configId`. */
+interface MockConfigDoc { slug: string; config_id: string; connection_id?: string; fields: Record<string, unknown>; workflows: Record<string, { enabled: boolean; fields: Record<string, unknown> }> }
+/**
+ * What the mock Jira config template declares (what the real Jira template must declare for pushes to show "synced";
+ * see docs/refold-jira-mapping.md). Field ids and workflow ids are the contract of refold/jira-config.ts.
+ */
+export const MOCK_JIRA_TEMPLATE = {
+  fields: ['setup_mode', 'jira_space', 'structure_mapping', 'field_mappings', 'value_mappings', 'rocketlane_project_id'],
+  workflows: [{ id: 'rocketlane_to_jira', fields: ['rules'] }, { id: 'jira_to_rocketlane', fields: ['rules'] }],
+};
+export const MOCK_JIRA_ACTIONS: ActionDef[] = ['httprequest', 'list_projects', 'get_project', 'get_project_issue_type_hierarchy', 'list_all_issue_types', 'search_fields', 'get_create_field_metadata',
+  'list_statuses', 'get_project_statuses', 'get_issue', 'search_issues_jql', 'bulk_fetch_issues', 'create_issue', 'update_issue', 'delete_issue', 'get_available_transitions',
+  'transition_issue', 'assign_issue', 'find_users', 'get_user', 'get_current_user', 'get_instance_info', 'get_all_resolutions'].map((id) => ({ name: id.replace(/_/g, ' '), action_id: id, operationId: id }));
+
 interface OAuthCode { accountId: string; slug: string; site?: string; authProfileId?: string; connectionId?: string; expiresAt: number; used: boolean }
 interface MockState {
   accounts: Record<string, { name: string; createdAt: string; updatedAt: string; connections: Record<string, ConnectedAccount[]> }>;
   /** Single-use codes behind `/__refold/oauth/:code`; opening one turns it into a consent session. */
   oauthCodes: Record<string, OAuthCode>;
   oauthSessions: Record<string, OAuthCode>;
+  configs: Record<string, MockConfigDoc>;
   seq: number;
 }
-const emptyState = (): MockState => ({ accounts: {}, oauthCodes: {}, oauthSessions: {}, seq: 0 });
+const emptyState = (): MockState => ({ accounts: {}, oauthCodes: {}, oauthSessions: {}, configs: {}, seq: 0 });
 const rand = (n = 24) => randomBytes(n).toString('base64url');
 const iso = (ms = Date.now()) => new Date(ms).toISOString();
 
 export class MockStore {
-  constructor(private app: FastifyInstance) {}
+  constructor(private app: HasDb) {}
   async load(): Promise<MockState> {
     const row = await this.app.db.query.settings.findFirst({ where: eq(schema.settings.key, MOCK_KEY) });
     return { ...emptyState(), ...((row?.value as Partial<MockState> | undefined) ?? {}) };
@@ -85,7 +100,7 @@ const item = (c: CatalogApp, a: MockState['accounts'][string]): ApplicationItem 
 });
 
 /** Adds a connection, or refreshes the one named by `connectionId` (Reconnect). */
-function upsertConnection(state: MockState, accountId: string, cat: CatalogApp, o: { connectionId?: string; authProfileId?: string; identifier?: string }) {
+function upsertConnection(state: MockState, accountId: string, cat: CatalogApp, o: { connectionId?: string; authProfileId?: string; identifier?: string; site?: string }) {
   const a = account(state, accountId);
   const list = a.connections[cat.slug] ?? [];
   const profile = cat.profiles?.find((p) => p.id === o.authProfileId);
@@ -94,8 +109,10 @@ function upsertConnection(state: MockState, accountId: string, cat: CatalogApp, 
     if (!cur) throw new RefoldError(404, 'REFOLD_NOT_FOUND', `Refold could not find connection "${o.connectionId}"`);
     cur.connectedAt = iso(); cur.status = 'active';
     if (o.identifier) cur.identifier = o.identifier;
+    if (o.site) cur.site_name = o.site;
   } else {
-    a.connections[cat.slug] = cat.multi ? [...list, connected(cat, list.length + 1, iso(), state, o.identifier, profile)] : [connected(cat, 1, iso(), state, o.identifier, profile)];
+    const fresh = { ...connected(cat, list.length + 1, iso(), state, o.identifier, profile), ...(o.site ? { site_name: o.site } : {}) };
+    a.connections[cat.slug] = cat.multi ? [...list, fresh] : [fresh];
   }
   a.updatedAt = iso();
 }
@@ -103,7 +120,7 @@ function upsertConnection(state: MockState, accountId: string, cat: CatalogApp, 
 /** In-process Refold: same interface as the live client, no network. State lives in the settings table. */
 export class MockRefold implements RefoldBackend {
   private store: MockStore;
-  constructor(private app: FastifyInstance) { this.store = new MockStore(app); }
+  constructor(private app: HasDb) { this.store = new MockStore(app); }
 
   async upsertLinkedAccount(id: string, name: string) {
     const s = await this.store.load();
@@ -182,6 +199,65 @@ export class MockRefold implements RefoldBackend {
     await this.store.save(s);
     return view(id, a);
   }
+
+  // ---------------------------------------------------------------- actions (mock mode uses the fake Jira, so nothing is executed)
+  async listActions(_id: string, slug: string): Promise<ActionDef[]> {
+    if (!bySlug(slug)) throw notFoundApp(slug);
+    return slug === 'jira' ? MOCK_JIRA_ACTIONS : [];
+  }
+  async getActionSchema(_id: string, slug: string, actionId: string): Promise<ActionParamDef[]> {
+    if (slug !== 'jira' || !MOCK_JIRA_ACTIONS.some((a) => a.action_id === actionId)) throw notFoundApp(slug);
+    return [];
+  }
+  async executeAction(): Promise<ActionResult> {
+    throw new RefoldError(400, 'REFOLD_BAD_REQUEST', 'Actions are not executed in mock mode: Jira is served by the fake Jira');
+  }
+
+  // ---------------------------------------------------------------- user-config
+  private cfgKey = (id: string, slug: string, configId: string) => `${id}|${slug}|${configId}`;
+  private view(d: MockConfigDoc): RefoldConfig {
+    return {
+      slug: d.slug, config_id: d.config_id, ...(d.connection_id ? { connection_id: d.connection_id } : {}),
+      fields: MOCK_JIRA_TEMPLATE.fields.map((f) => ({ id: f, name: f, value: d.fields[f] ?? null })),
+      workflows: MOCK_JIRA_TEMPLATE.workflows.map((w) => ({
+        id: w.id, name: w.id, enabled: d.workflows[w.id]?.enabled ?? false,
+        fields: w.fields.map((f) => ({ id: f, name: f, value: d.workflows[w.id]?.fields[f] ?? null })),
+      })),
+    };
+  }
+  private requireJira(slug: string) { if (slug !== 'jira') throw new RefoldError(400, 'REFOLD_BAD_REQUEST', 'Refold rejected the request: only the jira config template exists in the mock'); }
+
+  async getOrCreateConfig(id: string, slug: string, configId: string, opts: ConfigOpts = {}): Promise<RefoldConfig> {
+    this.requireJira(slug);
+    const s = await this.store.load();
+    const k = this.cfgKey(id, slug, configId);
+    s.configs[k] ??= { slug, config_id: configId, ...(opts.connectionId ? { connection_id: opts.connectionId } : {}), fields: {}, workflows: {} };
+    await this.store.save(s);
+    return this.view(s.configs[k]!);
+  }
+  async putConfig(id: string, req: PutConfigRequest, _opts: ConfigOpts = {}): Promise<RefoldConfig> {
+    this.requireJira(req.slug);
+    const s = await this.store.load();
+    const d = s.configs[this.cfgKey(id, req.slug, req.configId)];
+    if (!d) throw new RefoldError(404, 'REFOLD_NOT_FOUND', `Refold could not find the config "${req.configId}"`);
+    // Like Refold: only fields the template declares are kept.
+    d.fields = Object.fromEntries(Object.entries(req.fields).filter(([f]) => MOCK_JIRA_TEMPLATE.fields.includes(f)));
+    d.workflows = {};
+    for (const w of req.workflows) {
+      const t = MOCK_JIRA_TEMPLATE.workflows.find((x) => x.id === w.id);
+      if (t) d.workflows[w.id] = { enabled: w.enabled, fields: Object.fromEntries(Object.entries(w.fields ?? {}).filter(([f]) => t.fields.includes(f))) };
+    }
+    await this.store.save(s);
+    return this.view(d);
+  }
+  async getConfig(id: string, slug: string, configId: string, _opts: ConfigOpts = {}): Promise<RefoldConfig> {
+    this.requireJira(slug);
+    const s = await this.store.load();
+    const d = s.configs[this.cfgKey(id, slug, configId)];
+    if (!d) throw new RefoldError(404, 'REFOLD_NOT_FOUND', `Refold could not find the config "${configId}"`);
+    return this.view(d);
+  }
+  async listExecutions(): Promise<ExecutionItem[]> { return []; }
 }
 
 // ---------------------------------------------------------------- consent page (stands in for the provider's authorization screen)
@@ -189,7 +265,7 @@ export class MockRefold implements RefoldBackend {
 export type OpenResult = { ok: true; sessionId: string; name: string; site?: string; reconnect: boolean } | { ok: false };
 
 /** Opening the page spends the code (single use) and starts a consent session. */
-export async function openOAuthCode(app: FastifyInstance, code: string): Promise<OpenResult> {
+export async function openOAuthCode(app: HasDb, code: string): Promise<OpenResult> {
   const store = new MockStore(app);
   const s = await store.load();
   const c = s.oauthCodes[code];
@@ -202,7 +278,7 @@ export async function openOAuthCode(app: FastifyInstance, code: string): Promise
 }
 
 /** Authorize: the connection becomes active. Deny: nothing changes. Returns false for an unknown or expired session. */
-export async function finishOAuthSession(app: FastifyInstance, sessionId: string, approve: boolean): Promise<boolean> {
+export async function finishOAuthSession(app: HasDb, sessionId: string, approve: boolean): Promise<boolean> {
   const store = new MockStore(app);
   const s = await store.load();
   const sess = s.oauthSessions[sessionId];
@@ -210,9 +286,10 @@ export async function finishOAuthSession(app: FastifyInstance, sessionId: string
   delete s.oauthSessions[sessionId];
   if (approve) {
     const cat = bySlug(sess.slug)!;
-    upsertConnection(s, sess.accountId, cat, { connectionId: sess.connectionId, authProfileId: sess.authProfileId, identifier: `mock-user@${sess.site || `${sess.slug}.example`}` });
+    upsertConnection(s, sess.accountId, cat, { connectionId: sess.connectionId, authProfileId: sess.authProfileId, identifier: `mock-user@${sess.site || `${sess.slug}.example`}`, site: sess.site });
   }
   await store.save(s);
+  if (approve && sess.slug === 'jira') await (await import('./jira-connection.js')).onJiraConnectionChanged(app.db);   // the fake Jira follows the Refold connection
   return true;
 }
 
