@@ -23,7 +23,7 @@ export function RefoldPanel({ open, onOpen, onClose }: { open: boolean; onOpen: 
       <div className="rf-panel-head">
         <div>
           <div className="rf-panel-title">Refold connection {s && <StatusPill kind={s.mode === 'live' ? 'done' : 'neutral'} dot label={s.mode === 'live' ? 'Live' : 'Mock'} />}</div>
-          <p>Integrations below are powered by Refold Hosted Connect for this workspace.</p>
+          <p>Integrations below are powered by Refold for this workspace.</p>
         </div>
         <Button variant="secondary" leading={<Settings2 size={15} />} onClick={onOpen} disabled={!s}>Configure</Button>
       </div>

@@ -30,6 +30,8 @@ export function mapRefoldStatus(status: number, body: unknown, retryAfterHeader?
     return new RefoldError(429, 'REFOLD_RATE_LIMITED', `Refold rate limit reached. Try again in ${retryAfter} s.`, retryAfter);
   }
   if (status === 400 || status === 409 || status === 422) return new RefoldError(400, 'REFOLD_BAD_REQUEST', `Refold rejected the request${detail ? `: ${detail}` : ''}`);
+  // Refold answers 500 for configuration problems (e.g. no OAuth client credentials): its message is what the user needs.
+  if (status === 500 && typeof b.message === 'string' && b.message) return new RefoldError(502, 'REFOLD_ERROR', `Refold could not complete the request: ${detail}`);
   if (status >= 500) return new RefoldError(503, 'REFOLD_UNAVAILABLE', `Refold is unavailable (HTTP ${status})`);
   return new RefoldError(502, 'REFOLD_ERROR', `Unexpected Refold response (HTTP ${status})${detail ? `: ${detail}` : ''}`);
 }
