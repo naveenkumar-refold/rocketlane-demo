@@ -146,6 +146,14 @@ describe('config mirror', () => {
   });
 });
 
+describe('GET /app/refold/jira/actions-check', () => {
+  it('every parameter name we send is declared by the action schemas (mock mode: not checked)', async () => {
+    expect((await j('GET', '/app/refold/jira/actions-check')).body).toMatchObject({ checked: false });
+    await goLive();
+    expect((await j('GET', '/app/refold/jira/actions-check')).body).toEqual({ checked: true, unknownParams: {} });
+  });
+});
+
 describe('GET /app/refold/jira/overview', () => {
   it('mock mode: fake backend, the concept table and the action list', async () => {
     const o = (await j('GET', '/app/refold/jira/overview')).body;

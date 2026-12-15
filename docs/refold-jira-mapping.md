@@ -49,23 +49,22 @@ normalised value would show as missing, not as an error.
 All calls: `POST {base}/api/v2/integration-schema/jira/actions/{action_id}/execute`, headers `x-api-key`, `linked_account_id`, `connection_id` (when known).
 The HTTP status is always 200: `node_status` / `http_status` carry Jira's result (`data` is Jira's raw REST body). Details and per-action notes: `refold/jira-actions.ts`.
 
-| Action | Body we send | Verified |
-|---|---|---|
-| `list_projects` | `{}` | yes (real response) |
-| `get_project_issue_type_hierarchy` | `{projectId}` | name unverified |
-| `get_create_field_metadata` | `{projectIdOrKey, issueTypeId}` | names unverified |
-| `get_project_statuses` | `{projectIdOrKey}` | name unverified |
-| `httprequest` | `{method:'GET', url:'/rest/api/3/priority'}` | names unverified; falls back to the five default priorities |
-| `search_issues_jql` | `{jql, fields:['*all'], maxResults, nextPageToken?}` | names unverified |
-| `get_issue` | `{issueIdOrKey}` | name unverified |
-| `create_issue` | `{fields:{project:{key}, issuetype:{name}, summary, description (ADF), assignee:{accountId}, priority:{name}, labels, duedate, parent:{key}, <start date field>, ...}}` | name unverified |
-| `update_issue` | `{issueIdOrKey, fields:{only what changed}}` | names unverified |
-| `get_available_transitions` / `transition_issue` | `{issueIdOrKey}` / `{issueIdOrKey, transition:{id}}` | names unverified |
-| `find_users` | `{query: email}` | name unverified |
-| `get_instance_info` | `{}` (site URL from `baseUrl`) | unverified |
+| Action | Body we send (verified against the live schemas 2026-12-15) |
+|---|---|
+| `list_projects` | `{}` |
+| `get_project_issue_type_hierarchy` | `{projectId}` (numeric id) |
+| `get_create_field_metadata` | `{projectIdOrKey, issueTypeId}` |
+| `get_project_statuses` | `{projectIdOrKey}` |
+| `httprequest` | `{method:'GET', url_path:'/rest/api/3/priority'}` (`base_url` unset) |
+| `search_issues_jql` | `{jql, fields:['*all'], maxResults, nextPageToken?}` |
+| `get_issue` | `{issueId}` |
+| `create_issue` | `{project_id, issuetype_id, summary, description? (ADF), labels?, assignee_id?, parent_key?, priority_id?, additionalFields?:{duedate, <start date field>, custom...}}` (ids resolved from metadata) |
+| `update_issue` | `{issueId, summary?, labels?, fields?:{description (ADF), duedate, priority:{id}, assignee:{accountId}, parent, custom...}}` |
+| `get_available_transitions` / `transition_issue` | `{issueId}` / `{issueId, transition_id}` |
+| `find_users` | `{query: email}` |
+| `get_instance_info` | `{}` |
 
-Parameter names follow Jira's OpenAPI names (Refold builds these actions from it). Run `GET /app/refold/jira/actions-check` in live mode: it
-fetches each action's schema and lists the names we send that Refold does not declare. Fix them in `jira-actions.ts` only.
+`GET /app/refold/jira/actions-check` (live mode) re-checks the names against Refold's action schemas. Fix names in `jira-actions.ts` only.
 
 ## Polling (inbound)
 
@@ -77,7 +76,6 @@ updates Rocketlane. The first pass of a space is a baseline: unseen items are st
 
 ## Limitations and open points
 
-- Action parameter names other than `list_projects` are unconfirmed (see above).
 - Atlassian often hides user emails; assignees without an email cannot be matched to Rocketlane users (outbound lookup uses `find_users`).
 - Jira's "Start date" is a custom field: the field named "Start date" is exposed as `startdate`.
 - Statuses are the union over the space's work types; transitions follow only what the workflow offers from the current status (no multi-hop).

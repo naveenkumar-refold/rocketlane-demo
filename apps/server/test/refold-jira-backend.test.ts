@@ -52,7 +52,7 @@ describe('Advanced Jira through Refold actions (live mode, fake Refold server)',
     expect(await p.listStatuses('KAN')).toEqual([{ name: 'To Do', category: 'To Do' }, { name: 'In Progress', category: 'In Progress' }, { name: 'Done', category: 'Done' }]);
     expect(executes('get_project_statuses')[0]!.body).toEqual({ projectIdOrKey: 'KAN' });
     expect(await p.listPriorities()).toEqual(['High', 'Medium', 'Low']);
-    expect(executes('httprequest')[0]!.body).toEqual({ method: 'GET', url: '/rest/api/3/priority' });
+    expect(executes('httprequest')[0]!.body).toEqual({ method: 'GET', url_path: '/rest/api/3/priority' });
 
     // ---- save the workspace mapping (also mirrored to Refold's config)
     await p.setSetup('single');
@@ -76,10 +76,10 @@ describe('Advanced Jira through Refold actions (live mode, fake Refold server)',
     await createTask(ctx, { taskName: 'Wire up SSO', project: { projectId: pid }, phase: { phaseId: phase.id }, dueDate: '2026-12-30' });
     await settle(app);
     const create = executes('create_issue')[0]!;
-    expect(create.body.fields).toMatchObject({ project: { key: 'KAN' }, issuetype: { name: 'Task' }, summary: 'Wire up SSO', duedate: '2026-12-30' });
+    expect(create.body).toMatchObject({ project_id: '10001', issuetype_id: '10002', summary: 'Wire up SSO', additionalFields: { duedate: '2026-12-30' } });
     expect(create.headers).toMatchObject({ 'x-api-key': KEY, linked_account_id: ACCOUNT, connection_id: CONNECTION });
     expect(fake.issues.get('KAN-1')!.summary).toBe('Wire up SSO');
-    expect(executes('get_issue')[0]!.body).toEqual({ issueIdOrKey: 'KAN-1' });
+    expect(executes('get_issue')[0]!.body).toEqual({ issueId: 'KAN-1' });
     const task = await taskByName(app, pid, 'Wire up SSO');
     expect(await p.listProjectObjectLinks(pid)).toMatchObject({ [`TASK:${task.id}`]: 'KAN-1' });
     const link = (await p.getObjectLink('TASK', task.id)).link!;
@@ -91,15 +91,15 @@ describe('Advanced Jira through Refold actions (live mode, fake Refold server)',
     await settle(app);
     const upd = executes('update_issue');
     expect(upd).toHaveLength(1);
-    expect(upd[0]!.body).toEqual({ issueIdOrKey: 'KAN-1', fields: { summary: 'Wire up SSO (v2)' } });
+    expect(upd[0]!.body).toEqual({ issueId: 'KAN-1', summary: 'Wire up SSO (v2)' });
     expect(fake.issues.get('KAN-1')!.summary).toBe('Wire up SSO (v2)');
 
     // ---- status change -> available transitions, then the transition
     fake.seen.length = 0;
     await updateTask(ctx, task.id, { status: { value: await statusValue(app, 'Completed') } });
     await settle(app);
-    expect(executes('get_available_transitions')[0]!.body).toEqual({ issueIdOrKey: 'KAN-1' });
-    expect(executes('transition_issue')[0]!.body).toEqual({ issueIdOrKey: 'KAN-1', transition: { id: '12' } });
+    expect(executes('get_available_transitions')[0]!.body).toEqual({ issueId: 'KAN-1' });
+    expect(executes('transition_issue')[0]!.body).toEqual({ issueId: 'KAN-1', transition_id: '12' });
     expect(fake.issues.get('KAN-1')!.status).toBe('Done');
 
     // ---- inbound: a change made in Jira is polled, diffed against the mirror and applied to the task
@@ -144,10 +144,26 @@ describe('Advanced Jira through Refold actions (live mode, fake Refold server)',
     await expect(backend.createWorkItem('KAN', 'Task', { summary: 'x' })).rejects.toMatchObject({ code: 'REQUIRED_FIELD', fieldName: 'customfield_1' });
     delete fake.opts.failAction.create_issue;
     const created = await backend.createWorkItem('KAN', 'Task', { summary: 'with a date', startDate: '2026-12-01', assigneeEmail: 'priya.raman@refold.example' });
-    expect(executes('create_issue').at(-1)!.body.fields).toMatchObject({ [START_FIELD]: '2026-12-01', assignee: { accountId: 'acc-priya' } });
+    expect(executes('create_issue').at(-1)!.body).toMatchObject({ assignee_id: 'acc-priya', additionalFields: { [START_FIELD]: '2026-12-01' } });
     expect(executes('find_users')[0]!.body).toEqual({ query: 'priya.raman@refold.example' });
     expect(created).toMatchObject({ key: 'KAN-1', status: 'To Do', assigneeAccountId: 'acc-priya' });
     await expect(backend.transitionWorkItem('KAN-1', 'Nowhere')).rejects.toMatchObject({ code: 'NO_TRANSITION_PATH' });
+  });
+
+  it('priority is sent as an id on create and update; unknown parameters would be rejected by the fake like Refold does', async () => {
+    await goLive();
+    const { RefoldJiraBackend } = await import('../src/refold/jira-backend.js');
+    const { loadSettingsDb } = await import('../src/refold/settings.js');
+    const backend = await RefoldJiraBackend.create(app.db, await loadSettingsDb(app.db));
+    await backend.createWorkItem('KAN', 'Task', { summary: 'p', priority: 'High', labels: ['a'] });
+    expect(executes('create_issue')[0]!.body).toMatchObject({ priority_id: '1', labels: ['a'] });
+    await backend.updateWorkItem('KAN-1', { priority: 'Low', dueDate: '2026-12-31' });
+    expect(executes('update_issue')[0]!.body).toEqual({ issueId: 'KAN-1', fields: { priority: { id: '3' }, duedate: '2026-12-31' } });
+    expect(fake.issues.get('KAN-1')!.priority).toBe('Low');
+    const { JiraActions } = await import('../src/refold/jira-actions.js');
+    const { LiveRefoldClient } = await import('../src/refold/client.js');
+    const raw = new JiraActions(new LiveRefoldClient({ baseUrl: fake.base, apiKey: KEY }), ACCOUNT);
+    await expect(raw.run('get_issue', { issueIdOrKey: 'KAN-1' })).rejects.toMatchObject({ refoldCode: 'REFOLD_BAD_REQUEST' });
   });
 
   it('the Refold backend is only used in live mode (mock mode keeps the fake Jira)', async () => {

@@ -17,6 +17,23 @@ export const START_FIELD = 'customfield_10015';
 const STATUSES = [['To Do', 'new'], ['In Progress', 'indeterminate'], ['Done', 'done']] as const;
 const USERS = [{ accountId: 'acc-priya', displayName: 'Priya Raman', emailAddress: 'priya.raman@refold.example' }];
 
+/** Real action parameter schemas (captured from a live org 2026-12-15): [all names, required names]. */
+export const ACTION_SCHEMAS: Record<string, [string[], string[]]> = {
+  create_issue: [['project_id', 'issuetype_id', 'summary', 'labels', 'assignee_id', 'parent_key', 'description', 'priority_id', 'reporter_id', 'security_id', 'fixVersions_id', 'components', 'additionalFields'], ['project_id', 'issuetype_id', 'summary']],
+  find_users: [['query', 'maxResults'], ['query']],
+  get_available_transitions: [['issueId', 'includeUnavailableTransitions'], ['issueId']],
+  get_create_field_metadata: [['projectIdOrKey', 'issueTypeId'], ['projectIdOrKey', 'issueTypeId']],
+  get_instance_info: [[], []],
+  get_issue: [['issueId', 'fields', 'expand'], ['issueId']],
+  get_project_issue_type_hierarchy: [['projectId'], ['projectId']],
+  get_project_statuses: [['projectIdOrKey'], ['projectIdOrKey']],
+  httprequest: [['method', 'base_url', 'url_path', 'body', 'query_string', 'headers', 'pagination', 'body_type', 'response_type', 'use_response_bucket', 'bucket_object_settings'], ['method']],
+  list_projects: [['*'], []],
+  search_issues_jql: [['jql', 'fields', 'nextPageToken', 'maxResults', 'expand'], ['jql']],
+  transition_issue: [['issueId', 'transition_id', 'fields'], ['issueId', 'transition_id']],
+  update_issue: [['issueId', 'labels', 'summary', 'fields', 'notifyUsers', 'returnIssue'], ['issueId']],
+};
+
 export interface FakeRefold {
   base: string; seen: Seen[]; issues: Map<string, JiraIssue>;
   /** Config store: key = configId. `declared` limits which field ids survive a PUT (mimics a template that doesn't declare them). */
@@ -64,9 +81,20 @@ export async function startFakeRefold(): Promise<FakeRefold> {
       if (p === '/api/v2/integration-schema/jira/actions' && s.method === 'GET') {
         return send(200, ['httprequest', 'list_projects', 'get_issue', 'create_issue', 'update_issue'].map((id) => ({ name: id, action_id: id, operationId: id, description: id })));
       }
+      const sm = p.match(/^\/api\/v2\/integration-schema\/jira\/actions\/([a-z_]+)$/);
+      if (sm && s.method === 'GET') {
+        const sch = ACTION_SCHEMAS[sm[1]!];
+        return sch ? send(200, sch[0].filter((n) => n !== '*').map((name) => ({ name, type: 'text', required: sch[1].includes(name) }))) : send(404, { message: 'no action' });
+      }
       const m = p.match(/^\/api\/v2\/integration-schema\/jira\/actions\/([a-z_]+)\/execute$/);
       if (m && s.method === 'POST') {
         const id = m[1]!, b = s.body ?? {};
+        const sch = ACTION_SCHEMAS[id];
+        if (sch && sch[0][0] !== '*') {   // Refold rejects unknown / missing required parameters
+          const unknown = Object.keys(b).filter((k) => !sch[0].includes(k)), missing = sch[1].filter((k) => b[k] === undefined);
+          if (unknown.length || missing.length) return send(400, { message: `Invalid parameters for ${id}: unknown [${unknown}] missing [${missing}]` });
+        }
+        if (id === 'httprequest' && b.base_url) return send(400, { message: 'base_url must be unset' });
         const fail = f.opts.failAction[id];
         if (fail) return action(fail.data, fail.http);
         switch (id) {
@@ -89,40 +117,42 @@ export async function startFakeRefold(): Promise<FakeRefold> {
             ] });
           case 'get_project_statuses':
             return action([{ id: '10002', name: 'Task', statuses: STATUSES.map(([name, key], i) => ({ id: String(10000 + i), name, statusCategory: { key } })) }]);
-          case 'httprequest': return action([{ name: 'High' }, { name: 'Medium' }, { name: 'Low' }]);
+          case 'httprequest': return action([{ id: '1', name: 'High' }, { id: '2', name: 'Medium' }, { id: '3', name: 'Low' }]);
           case 'find_users': return action(USERS.filter((x) => x.emailAddress === b.query));
           case 'create_issue': {
-            const fl = b.fields;
             const n = ++seq; const key = `KAN-${n}`;
             const now = f.stamp(n);
+            const add = b.additionalFields ?? {};
             f.issues.set(key, {
-              id: String(10100 + n), key, summary: fl.summary, description: fl.description ?? null, status: 'To Do', assignee: fl.assignee ? USERS.find((u) => u.accountId === fl.assignee.accountId) ?? null : null,
-              priority: fl.priority?.name ?? 'Medium', labels: fl.labels ?? [], duedate: fl.duedate ?? null, start: fl[START_FIELD] ?? null, parent: fl.parent?.key ?? null, type: fl.issuetype.name, created: now, updated: now,
+              id: String(10100 + n), key, summary: b.summary, description: b.description ?? null, status: 'To Do', assignee: b.assignee_id ? USERS.find((u) => u.accountId === b.assignee_id) ?? null : null,
+              priority: ({ '1': 'High', '2': 'Medium', '3': 'Low' } as Record<string, string>)[b.priority_id] ?? 'Medium', labels: b.labels ?? [], duedate: add.duedate ?? null, start: add[START_FIELD] ?? null, parent: b.parent_key ?? null,
+              type: b.issuetype_id === '10002' ? 'Task' : 'Epic', created: now, updated: now,
             });
             return action({ id: String(10100 + n), key, self: 'x' }, 201);
           }
           case 'get_issue': {
-            const i = f.issues.get(b.issueIdOrKey);
+            const i = f.issues.get(b.issueId);
             return i ? action(issueJson(i)) : action({ errorMessages: ['Issue does not exist or you do not have permission to see it.'], errors: {} }, 404);
           }
           case 'update_issue': {
-            const i = f.issues.get(b.issueIdOrKey);
+            const i = f.issues.get(b.issueId);
             if (!i) return action({ errorMessages: ['Issue does not exist'], errors: {} }, 404);
-            const fl = b.fields;
-            if ('summary' in fl) i.summary = fl.summary;
+            const fl = b.fields ?? {};
+            if ('summary' in b) i.summary = b.summary;
+            if ('labels' in b) i.labels = b.labels;
             if ('duedate' in fl) i.duedate = fl.duedate;
             if ('description' in fl) i.description = fl.description;
-            if ('priority' in fl) i.priority = fl.priority?.name;
+            if ('priority' in fl) i.priority = ({ '1': 'High', '2': 'Medium', '3': 'Low' } as Record<string, string>)[fl.priority?.id];
             i.updated = f.stamp(100 + f.seen.length);
             return action({}, 204);
           }
           case 'get_available_transitions': {
-            const i = f.issues.get(b.issueIdOrKey)!;
+            const i = f.issues.get(b.issueId)!;
             return action({ transitions: STATUSES.filter(([n]) => n !== i.status && !(i.status === 'Done' && n === 'To Do')).map(([name, key], k) => ({ id: String(11 + k), name, to: { name, statusCategory: { key } } })) });
           }
           case 'transition_issue': {
-            const i = f.issues.get(b.issueIdOrKey)!;
-            const t = ['11', '12', '13'].indexOf(b.transition.id);
+            const i = f.issues.get(b.issueId)!;
+            const t = ['11', '12', '13'].indexOf(b.transition_id);
             const target = STATUSES.filter(([n]) => n !== i.status && !(i.status === 'Done' && n === 'To Do'))[t];
             i.status = target![0]; i.updated = f.stamp(200 + f.seen.length);
             return action({}, 204);

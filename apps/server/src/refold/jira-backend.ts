@@ -179,17 +179,26 @@ export class RefoldJiraBackend implements JiraBackend {
     });
   }
 
-  async listPriorities(): Promise<string[]> {
+  private async priorityList(): Promise<Array<{ id: string; name: string }>> {
     return cached(`${this.scope}priorities`, 10 * 60_000, async () => {
       try {
         const r = await this.actions.priorities();
-        const names = (Array.isArray(r.data) ? r.data : []).map((p: Json) => String(p.name)).filter(Boolean);
-        return names.length ? names : DEFAULT_PRIORITIES;
+        return (Array.isArray(r.data) ? r.data : []).filter((p: Json) => p?.name).map((p: Json) => ({ id: String(p.id ?? ''), name: String(p.name) }));
       } catch (e) {
-        if (e instanceof JiraActionError) return DEFAULT_PRIORITIES;
+        if (e instanceof JiraActionError) return [];
         throw e;
       }
     });
+  }
+  async listPriorities(): Promise<string[]> {
+    const l = await this.priorityList();
+    return l.length ? l.map((p) => p.name) : DEFAULT_PRIORITIES;
+  }
+  /** Jira priority id for a name (create_issue takes priority_id; update_issue takes {id}). */
+  private async priorityId(name: string): Promise<string> {
+    const hit = (await this.priorityList()).find((p) => p.name === name);
+    if (!hit?.id) throw new JiraRejected('REQUIRED_FIELD', `Priority "${name}" doesn't exist in Jira`, 'priority');
+    return hit.id;
   }
 
   // ---------------------------------------------------------------- users
@@ -320,17 +329,20 @@ export class RefoldJiraBackend implements JiraBackend {
       const v = supplied[f.id];
       if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) throw new JiraRejected('REQUIRED_FIELD', `"${f.name}" is a required field`, f.name);
     }
-    const fields: Record<string, unknown> = { project: { key: spaceKey }, issuetype: { name: type }, summary: input.summary ?? '' };
-    if (input.description) fields.description = toAdf(input.description);
-    if (assignee) fields.assignee = { accountId: assignee };
-    if (input.priority) fields.priority = { name: input.priority };
-    if (input.labels?.length) fields.labels = input.labels;
-    if (input.dueDate) fields.duedate = input.dueDate;
-    if (input.startDate && meta.startFieldId) fields[meta.startFieldId] = input.startDate;
-    if (input.parentKey) fields.parent = { key: input.parentKey };
-    for (const [k, v] of Object.entries(input.fields ?? {})) fields[k] = v;
+    const typeId = (await this.hierarchy(spaceKey)).flatMap((e) => e.types).find((x) => x.name === type)!.id;
+    const body: Record<string, unknown> = { project_id: await this.projectId(spaceKey), issuetype_id: typeId, summary: input.summary ?? '' };
+    const extra: Record<string, unknown> = {};   // additionalFields: everything create_issue has no parameter for
+    if (input.description) body.description = toAdf(input.description);
+    if (assignee) body.assignee_id = assignee;
+    if (input.priority) body.priority_id = await this.priorityId(input.priority);
+    if (input.labels?.length) body.labels = input.labels;
+    if (input.parentKey) body.parent_key = input.parentKey;
+    if (input.dueDate) extra.duedate = input.dueDate;
+    if (input.startDate && meta.startFieldId) extra[meta.startFieldId] = input.startDate;
+    for (const [k, v] of Object.entries(input.fields ?? {})) extra[k] = v;
+    if (Object.keys(extra).length) body.additionalFields = extra;
     let key: string;
-    try { key = String((await this.actions.createIssue(fields)).data?.key); } catch (e) { throw this.rejected(e); }
+    try { key = String((await this.actions.createIssue(body)).data?.key); } catch (e) { throw this.rejected(e); }
     const row = await this.rowFromIssue((await this.actions.getIssue(key)).data);
     await this.upsertMirror(row, source);
     if (input.status && input.status !== row.status) {
@@ -344,19 +356,21 @@ export class RefoldJiraBackend implements JiraBackend {
     if (!cur) throw new JiraRejected('NOT_FOUND', `${key} doesn't exist`);
     const meta = await this.meta(cur.spaceKey, cur.type).catch(() => undefined);
     const fields: Record<string, unknown> = {};
+    const body: Record<string, unknown> = {};
     const differs = (a: unknown, b: unknown) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
-    if (patch.summary !== undefined && differs(cur.summary, patch.summary)) fields.summary = patch.summary;
+    if (patch.summary !== undefined && differs(cur.summary, patch.summary)) body.summary = patch.summary;
+    if (patch.labels !== undefined && differs(cur.labels, patch.labels)) body.labels = patch.labels;
     if (patch.description !== undefined && differs(cur.description, patch.description)) fields.description = toAdf(patch.description);
     const assignee = await this.resolveAssignee(patch);
     if (assignee !== undefined && differs(cur.assigneeAccountId, assignee)) fields.assignee = assignee ? { accountId: assignee } : null;
-    if (patch.priority !== undefined && differs(cur.priority, patch.priority)) fields.priority = patch.priority ? { name: patch.priority } : null;
-    if (patch.labels !== undefined && differs(cur.labels, patch.labels)) fields.labels = patch.labels;
+    if (patch.priority !== undefined && differs(cur.priority, patch.priority)) fields.priority = patch.priority ? { id: await this.priorityId(patch.priority) } : null;
     if (patch.dueDate !== undefined && differs(cur.dueDate, patch.dueDate)) fields.duedate = patch.dueDate;
     if (patch.startDate !== undefined && differs(cur.startDate, patch.startDate) && meta?.startFieldId) fields[meta.startFieldId] = patch.startDate;
     if (patch.parentKey !== undefined && differs(cur.parentKey, patch.parentKey)) fields.parent = patch.parentKey ? { key: patch.parentKey } : null;
     for (const [k, v] of Object.entries(patch.fields ?? {})) if (differs((cur.fields as any)?.[k], v)) fields[k] = v;
-    if (!Object.keys(fields).length) return cur;
-    try { await this.actions.updateIssue(key, fields); } catch (e) { throw this.rejected(e); }
+    if (Object.keys(fields).length) body.fields = fields;
+    if (!Object.keys(body).length) return cur;
+    try { await this.actions.updateIssue(key, body); } catch (e) { throw this.rejected(e); }
     await this.upsertMirror(await this.rowFromIssue((await this.actions.getIssue(key)).data), source);
     return (await this.getCachedWorkItem(key))!;
   }
