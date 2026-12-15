@@ -1,45 +1,32 @@
 import { useState } from 'react';
-import { ArrowRight, Check, RefreshCw, Unplug } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Check, RefreshCw, Unplug } from 'lucide-react';
 import type { Connection, SetupMode } from '@rl/shared';
 import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
-import { Modal } from '../../ui/Modal';
-import { JiraMark } from '../../ui/BrandIcons';
 import { useToast } from '../../ui/Toast';
 import { Ago, fmtTime, JrSection } from './common';
 import { SetupDiagram } from './parts';
 import { jira, useJiraRefresh } from './rpc';
+import { ConnectJiraPanel, RefoldConnections, type JiraRefold } from './RefoldConnection';
 
-export const CONSENT_PATH = '/oauth/atlassian/consent';
-
-export function ConnectionTab({ conn, goTab }: { conn: Connection | null; goTab: (tab: string) => void }) {
-  const nav = useNavigate();
+export function ConnectionTab({ conn, goTab, rf }: { conn: Connection | null; goTab: (tab: string) => void; rf: JiraRefold }) {
   const toast = useToast();
   const refresh = useJiraRefresh();
-  const [confirmOff, setConfirmOff] = useState(false);
   const [setup, setSetup] = useState<SetupMode | null>(conn?.setup ?? null);
   const [busy, setBusy] = useState(false);
 
   if (!conn) {
+    if (!rf.activeRefold) return <ConnectJiraPanel rf={rf} />;
     return (
-      <div className="card jr-hero">
-        <span className="jr-hero-logo"><JiraMark size={40} /></span>
-        <div>
-          <h2>Connect to Jira</h2>
-          <p>One Jira connection is used by every project in this workspace. You’ll choose the Jira site on the next screen.</p>
-          <ul className="jr-points">
-            <li><Check size={14} />Create and update Jira work items from Rocketlane tasks</li>
-            <li><Check size={14} />Bring Jira changes back into Rocketlane</li>
-            <li><Check size={14} />See every sync, and retry failures, in Logs</li>
-          </ul>
-          <Button size="lg" trailing={<ArrowRight size={15} />} onClick={() => nav(CONSENT_PATH)}>Log in to Jira</Button>
-        </div>
-      </div>
+      <>
+        <div className="jr-banner"><Banner tone="info" icon={<span />}>Jira is connected in Refold. Rocketlane is still picking the connection up; this page refreshes by itself.</Banner></div>
+        <section className="card" style={{ maxWidth: 940 }}><div className="jr-card-h"><h2>Refold connection</h2></div><RefoldConnections rf={rf} /></section>
+        {rf.modals}
+      </>
     );
   }
 
-    const reconnect = () => nav(`${CONSENT_PATH}?reconnect=1`);
+  const reconnect = () => rf.connect(rf.accounts[0], true);
   const commit = async () => {
     if (!setup) return;
     setBusy(true);
@@ -50,10 +37,6 @@ export function ConnectionTab({ conn, goTab }: { conn: Connection | null; goTab:
       else toast.show('Saved. Project owners can now set up Jira on their project’s Jira page.', 'success');
     } catch (e) { toast.show((e as Error).message, 'error'); }
     setBusy(false);
-  };
-  const disconnect = async () => {
-    try { await jira('disconnect'); await refresh(); toast.show('Jira disconnected. Mappings and project links are kept; syncing is paused.', 'info'); } catch (e) { toast.show((e as Error).message, 'error'); }
-    setConfirmOff(false);
   };
   const choice = (v: SetupMode, title: string, desc: string, badge?: string) => (
     <label key={v} className={`jr-choice${setup === v ? ' is-on' : ''}`}>
@@ -73,10 +56,13 @@ export function ConnectionTab({ conn, goTab }: { conn: Connection | null; goTab:
         <div className="jr-banner"><Banner tone="warning" icon={<span />}>Jira is disconnected, so syncing is paused for every project. <button type="button" className="jr-link" onClick={reconnect}>Reconnect</button> to resume.</Banner></div>
       )}
       <section className="card" style={{ maxWidth: 940 }} data-testid="jira-connection-card">
-        <div className="jr-card-h"><h2>Connection</h2><span className="jr-grow" />
-          <Button size="sm" variant="secondary" leading={<RefreshCw size={13} />} onClick={reconnect}>Reconnect</Button>
-          <Button size="sm" variant="secondary" className="jr-danger-btn" leading={<Unplug size={13} />} disabled={conn.status === 'disconnected'} onClick={() => setConfirmOff(true)}>Disconnect</Button>
+        <div className="jr-card-h"><h2>{rf.hasRefold ? 'Connection via Refold' : 'Connection'}</h2><span className="jr-grow" />
+          {!rf.hasRefold && <>
+            <Button size="sm" variant="warning" leading={<RefreshCw size={13} />} onClick={reconnect}>Reconnect</Button>
+            <Button size="sm" variant="danger-outline" leading={<Unplug size={13} />} disabled={conn.status === 'disconnected'} onClick={() => rf.disconnect(undefined, false)}>Disconnect</Button>
+          </>}
         </div>
+        {rf.hasRefold && <RefoldConnections rf={rf} />}
         <div className="jr-card-b">
           <dl className="jr-kv">
             <dt>Connected by</dt><dd>{conn.accountEmail}</dd>
@@ -94,12 +80,9 @@ export function ConnectionTab({ conn, goTab }: { conn: Connection | null; goTab:
       </JrSection>
       {setup === 'per_project' && <div className="jr-info">Project owners set up Jira on each project’s Jira page: the space, the mapping, field mapping and sync rules. Sync activity for every project shows in Logs.</div>}
       <div className="jr-actions">
-        <Button disabled={!setup} loading={busy} onClick={commit}>{setup === 'single' ? 'Continue to Mapping' : 'Save changes'}</Button>
+        <Button variant="primary" disabled={!setup} loading={busy} onClick={commit}>{setup === 'single' ? 'Continue to Mapping' : 'Save changes'}</Button>
       </div>
-      <Modal open={confirmOff} onClose={() => setConfirmOff(false)} title="Disconnect Jira?"
-        actions={<><Button variant="secondary" onClick={() => setConfirmOff(false)}>Cancel</Button><Button variant="danger" onClick={disconnect}>Disconnect</Button></>}>
-        <p style={{ margin: 0 }}>Syncing stops for every linked project. Mappings and links are kept, and nothing is deleted in Jira. Reconnect any time to resume.</p>
-      </Modal>
+      {rf.modals}
     </>
   );
 }

@@ -13,6 +13,7 @@ import { TemplatesScreen } from './screens/templates/TemplatesScreen';
 import { TemplateEditorScreen } from './screens/templates/TemplateEditorScreen';
 import { AllTasksScreen } from './screens/tasks/AllTasksScreen';
 import { IntegrationsScreen } from './screens/settings/IntegrationsScreen';
+import { LegacyJiraRedirect } from './screens/settings/LegacyJiraRedirect';
 import { AdvancedJiraScreen } from './screens/settings/AdvancedJiraScreen';
 import { ApiScreen } from './screens/settings/ApiScreen';
 import { ProjectFieldsScreen } from './screens/settings/ProjectFieldsScreen';
@@ -58,7 +59,8 @@ export function AppRoutes() {
         <Route path="tasks" element={<AllTasksScreen />} />
 
         <Route element={<DetailLayout />}>
-          <Route path="settings/integrations/advanced-jira/:tab?" element={<AdvancedJiraScreen />} />
+          <Route path="settings/integrations/jira/:tab?" element={<AdvancedJiraScreen />} />
+          <Route path="settings/integrations/advanced-jira/:tab?" element={<LegacyJiraRedirect />} />
         </Route>
         <Route path="settings" element={<SettingsLayout />}>
           <Route index element={<Navigate to="integrations" replace />} />

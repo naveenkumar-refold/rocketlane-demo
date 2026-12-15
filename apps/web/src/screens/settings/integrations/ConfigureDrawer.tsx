@@ -61,7 +61,7 @@ export function ConfigureDrawer({ open, settings, onClose, onSaved }: { open: bo
         </div>
 
         <div className="rf-test">
-          <Button variant="secondary" leading={<PlugZap size={15} />} loading={testing} onClick={runTest}>Test connection</Button>
+          <Button variant={test?.ok ? 'success' : 'secondary'} leading={<PlugZap size={15} />} loading={testing} onClick={runTest}>Test connection</Button>
           {test && (
             <div className={`rf-test-result ${test.ok ? 'is-ok' : 'is-bad'}`} role="status" data-testid="rf-test-result">
               {test.ok ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}

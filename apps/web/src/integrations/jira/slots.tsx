@@ -91,7 +91,7 @@ export function JiraPaneSection({ objectType, objectId, projectId }: JiraSlotPro
             </dl>
             <div className="jr-acc-act">
               <Button size="sm" variant="secondary" leading={<ExternalLink size={13} />} onClick={open}>Open in Jira</Button>
-              <Button size="sm" variant="secondary" className="jr-danger-btn" leading={<Unlink size={13} />} onClick={() => openJiraDialog({ kind: 'unlink', type: objectType, id: objectId, projectId, mappedType: type ?? '', key: l.key })}>Unlink</Button>
+              <Button size="sm" variant="danger-outline" leading={<Unlink size={13} />} onClick={() => openJiraDialog({ kind: 'unlink', type: objectType, id: objectId, projectId, mappedType: type ?? '', key: l.key })}>Unlink</Button>
             </div>
           </>
         ) : (

@@ -74,13 +74,13 @@ function Linked({ link, setup, site, projectId, projectName, onUnlink }: { link:
   const stat = (n: number, label: string) => <div className="jr-stat" key={label}><b>{n}</b><span>{label}</span></div>;
   return (
     <>
-      {paused && <div className="jr-banner"><Banner tone="warning" icon={<span />}>Syncing is paused because Jira isn’t connected. <Link to="/settings/integrations/advanced-jira">Open Jira settings</Link> to reconnect.</Banner></div>}
+      {paused && <div className="jr-banner"><Banner tone="warning" icon={<span />}>Syncing is paused because Jira isn’t connected. <Link to="/settings/integrations/jira">Open Jira settings</Link> to reconnect.</Banner></div>}
       <section className="card" style={{ maxWidth: 940 }} data-testid="jira-link-card">
         <div className="jr-pstatus">
           <span className="jr-pstatus-ic"><JiraMark size={26} /></span>
           <div className="jr-pstatus-t"><strong>{link.spaceLabel}</strong><span>Syncs with {site}</span></div>
           {paused ? <Tag tone="warn">Paused</Tag> : <Tag tone="ok">Linked</Tag>}
-          <Button variant="secondary" className="jr-danger-btn" leading={<Unlink size={14} />} onClick={onUnlink}>Unlink</Button>
+          <Button variant="danger-outline" leading={<Unlink size={14} />} onClick={onUnlink}>Unlink</Button>
         </div>
         <div className="jr-pmeta">
           <div className="jr-meta-i"><small>Jira space</small><div>{link.spaceKey}</div></div>
@@ -170,7 +170,7 @@ function Unlinked({ setup, preview, projectId, projectName, site }: { setup: str
     return (
       <>
         <UnlinkedCard title="Jira isn’t connected" text="Connect Jira in workspace settings to link this project." />
-        <div className="jr-banner"><Banner tone="warning" icon={<span />}>{preview?.reason ?? 'Jira isn’t connected'}. <Link to="/settings/integrations/advanced-jira">Open Jira settings</Link></Banner></div>
+        <div className="jr-banner"><Banner tone="warning" icon={<span />}>{preview?.reason ?? 'Jira isn’t connected'}. <Link to="/settings/integrations/jira">Open Jira settings</Link></Banner></div>
       </>
     );
   }

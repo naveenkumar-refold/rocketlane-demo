@@ -6,7 +6,7 @@ import { connTag } from './common';
 import { useJira, useLinkedProjects } from './rpc';
 
 const DAY = 24 * 60 * 60 * 1000;
-const SETTINGS = '/settings/integrations/advanced-jira';
+const SETTINGS = '/settings/integrations/jira';
 
 /** Home "Integration health" card: connection, linked projects, failed events in the last 24 h. Becomes a Connect CTA when Jira isn't connected. */
 export function IntegrationHealthCard(): JSX.Element | null {

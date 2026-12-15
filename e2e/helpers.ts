@@ -42,7 +42,12 @@ export const test = base.extend<{ admin: Admin }>({
 });
 export { expect };
 
-export const jiraSettings = (page: Page, tab = '') => page.goto(`/settings/integrations/advanced-jira/${tab}`);
+export const jiraSettings = (page: Page, tab = '') => page.goto(`/settings/integrations/jira/${tab}`);
+/** Connects the fake Jira directly through the provider (the Refold-connect path is covered by a fixme'd spec until feature/jira-refold-backend). */
+export async function connectFakeJira(admin: Admin, siteMatch = /safwaan-rl-jira/) {
+  const sites = await admin.rpc<Array<{ id: string; url: string }>>('listSites');
+  await admin.rpc('completeConnect', [sites.find((s) => siteMatch.test(s.url))!.id]);
+}
 export const projectJira = (page: Page, projectId: number) => page.goto(`/projects/${projectId}/settings/jira`);
 
 /** Sets the due date in the open task pane (the date popover's "Due" input). */

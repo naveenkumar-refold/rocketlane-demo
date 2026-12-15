@@ -20,7 +20,7 @@ The product exists to exercise three things. Everything on screen should serve o
 | Project tabs | Overview, Plan (board + timeline), List, Board | Financials, Spaces, Chat, Project updates, Form responses, All files, Sheets, the ⋮ overflow, the header eye and sliders icons if they do nothing |
 | Project settings | General, Team, Jira | Visibility, Slack |
 | Settings | Integrations, API keys, Webhooks, Automations, Project fields, Task fields | Every other entry in the settings nav, plus `GenericSettingsScreen` and the `*` catch-all inside settings |
-| Integrations page | Advanced Jira as the hero card; links to Webhooks and API | The grid of static third-party cards; the old static "Jira" page (`JiraExistingScreen`) and its route |
+| Integrations page | The Refold catalog (the Jira card, tagged "Advanced sync", opens `/settings/integrations/jira`); links to Webhooks and API | The grid of static third-party cards; the old static "Jira" page (`JiraExistingScreen`) and its route |
 | Task pane More actions | Items that change data: milestone, at risk, private, move to phase, duplicate, follow, delete, and the Jira items | Add task to sprint, Rearrange tasks, Request approval, Add spotlight, Manage followers (unless it works), anything disabled |
 | Task pane | Title, assignees, dates, status, description, private note, subtasks, dependencies, Additional info fields, Jira section, conversations | "Add attachment", "Add form", header icons that do nothing |
 | Overview | KPIs, phase progress, project info, project hours | Business goals and Customer portal cards (static) |
@@ -36,7 +36,7 @@ Check every screen yourself. The table names the known cases, but the rule in §
 The aim is calm, modern and colourful where colour carries meaning. Think Linear or Height rather than an enterprise grid.
 
 - **Canvas:** a soft neutral background (`--bg: #f6f7f9`). Content sits in white **cards** with a 12px radius, a 1px `#eceef2` border and a very soft shadow. Drop the grey stage with one giant white panel.
-- **Accent:** a single brand accent, indigo `--accent: #5b5bd6` (hover `#4a4ac4`, soft `#eef0ff`), for primary buttons, active nav, focus rings, links and selected states. Primary buttons are accent-filled, not black. Secondary buttons are white with a border. Ghost buttons are for toolbars.
+- **Accent:** a single brand accent, indigo `--accent: #5b5bd6` (hover `#4a4ac4`, soft `#eef0ff`), for primary buttons, active nav, focus rings, links and selected states. Primary buttons are accent-filled, not black. Secondary buttons are white with a border. Ghost buttons are for toolbars. Buttons are colour-coded by meaning, see §3a.
 - **Status colours carry meaning everywhere:** To do is slate `#64748b`, In progress is blue `#3b82f6`, Blocked or at risk is amber `#f59e0b`, Done is green `#16a34a`, Overdue is red `#e5484d`. Use them as soft pills (tinted background, darker text) and as small dots or rings.
 - **Phases** get a stable colour from a 6-colour palette (by phase position): `#6366f1 #0ea5e9 #10b981 #f59e0b #ec4899 #8b5cf6`. Use it on phase chips, board column tops and timeline bars.
 - **Typography:** system UI stack. 13–14px body, page titles 22px semibold, section titles 15px semibold, muted text `#6b7280`. Use tabular numbers for metrics.
@@ -46,6 +46,24 @@ The aim is calm, modern and colourful where colour carries meaning. Think Linear
 - **Empty states:** a tinted icon in a circle, one line of explanation and the primary action. No dead illustrations.
 - **Feedback:** every mutation shows a toast ("Task moved to Done"), and errors show the server's message.
 - **Icons:** lucide-react only, 16px in UI and 18px in nav.
+
+### 3a. Button colours
+
+Use the `variant` prop of `ui/Button`; never restyle a button per screen.
+
+| Variant | Look | Use for |
+|---|---|---|
+| `primary` | indigo fill | The main action of a view: Connect, Save, Create, Continue |
+| `success` | green fill | Positive confirmations: Add connection, Push to Refold, a passing Test connection |
+| `warning` | amber tint, dark amber text | Reconnect and other "needs attention" actions |
+| `danger-outline` | white, red text and border | Destructive actions in lists and toolbars: Disconnect, Unlink, Delete |
+| `danger` | red fill | The confirming button of a destructive dialog |
+| `secondary` | white with border | Cancel, Configure, Retry and other neutral actions |
+| `ghost` / `link` | no chrome | Toolbars and inline text actions |
+
+Rules: one filled button per view or dialog footer; icons (lucide, 13-16px) help scanning (Plug for Connect, RefreshCw for Reconnect, Unplug for Disconnect, Plus for Add, Settings2 for Configure, UploadCloud for Push). Text contrast meets WCAG AA (4.5:1) in every state, every variant has a visible focus ring plus hover, active and disabled states, and colour is never the only signal (the label always says what the button does).
+
+The Settings second-column nav collapses to a 56px icon rail with a toggle (`rl.settingsNavCollapsed` in localStorage); collapsed items keep their name as `title` and `aria-label`.
 
 ## 4. Layout
 

@@ -21,3 +21,13 @@
 .sb-mini { display: inline-flex; border: 0; background: none; padding: 2px; color: var(--text-muted); cursor: pointer; border-radius: 4px; }
 .sb-mini:hover { background: rgba(16, 24, 40, .06); }
 .sb-empty { margin: 16px 0 6px; text-align: center; font-size: var(--fs-sm); color: var(--text-muted); }
+
+.sb-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sb-toggle-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text-muted); cursor: pointer; flex: none; }
+.sb-toggle-btn:hover { background: rgba(16, 24, 40, .07); color: var(--text); }
+.sb-toggle-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.sb.is-collapsed .sb-top { padding: 14px 0 8px; }
+.sb.is-collapsed .sb-title-row { justify-content: center; }
+.sb.is-collapsed .sb-item { justify-content: center; padding: 4px 0; width: 36px; margin: 0 auto 2px; }
+.sb.is-collapsed .sb-label, .sb.is-collapsed .sb-arrow { display: none; }
+.sb.is-collapsed .sb-section + .sb-section:not(.has-divider) { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
