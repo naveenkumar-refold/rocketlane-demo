@@ -1,27 +1,41 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { sessionAuth } from '../app-api/session.js';
-import { badRequest } from '../lib/errors.js';
+import { badRequest, RlError } from '../lib/errors.js';
 import { LiveRefoldClient } from './client.js';
 import { RefoldError } from './errors.js';
-import { authorizeHostedSession, expiredPage, hostedPage, MockRefold, openHostedCode, sessionReturnPath } from './mock.js';
+import { connectedPage, consentPage, deniedPage, expiredPage, finishOAuthSession, MockRefold, openOAuthCode } from './mock.js';
 import { loadSettings, loadStoredSettings, saveSettings, toView, withEnv } from './settings.js';
-import type { RefoldBackend, RefoldSettings } from './types.js';
+import type { ConnectForm, RefoldBackend, RefoldSettings } from './types.js';
 
 const SLUG = /^[A-Za-z0-9._-]{1,80}$/;
 const ACCOUNT_ID = /^[A-Za-z0-9._:@-]{1,120}$/;
 
-const originOf = (req: FastifyRequest) => `${(req.headers['x-forwarded-proto'] as string) ?? req.protocol}://${(req.headers['x-forwarded-host'] as string) ?? req.headers.host}`;
-
-/** The mock hosted page is served by this server but must be reached through the origin the browser is on (the Vite proxy in dev). */
-function browserOrigin(req: FastifyRequest, returnUrl?: string): string {
-  try { const u = new URL(returnUrl ?? ''); if (/^https?:$/.test(u.protocol)) return u.origin; } catch { /* fall through */ }
-  return originOf(req);
-}
-
-function backendFor(s: RefoldSettings, req: FastifyRequest, origin = originOf(req)): RefoldBackend {
-  if (s.mode === 'mock') return new MockRefold(req.server, origin);
+function backendFor(s: RefoldSettings, req: FastifyRequest): RefoldBackend {
+  if (s.mode === 'mock') return new MockRefold(req.server);
   if (!s.apiKey) throw new RefoldError(401, 'REFOLD_NOT_CONFIGURED', 'Live mode needs a Refold Org API key. Open Configure and add one.');
   return new LiveRefoldClient({ baseUrl: s.baseUrl, apiKey: s.apiKey });
+}
+
+const fieldError = (message: string, field: string) => new RlError(400, 'BAD_REQUEST', message, field);
+
+/** Checks a connect request against the app's own form. Messages name fields, never their values (they can be secrets). */
+function checkConnect(form: ConnectForm, body: Record<string, unknown> | undefined) {
+  const raw = body?.fields ?? {};
+  if (typeof raw !== 'object' || Array.isArray(raw) || raw === null) throw badRequest('fields must be an object', 'fields');
+  const values: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!form.fields.some((f) => f.name === k)) throw fieldError(`Unknown field "${k}"`, `fields.${k}`);
+    if (typeof v !== 'string') throw fieldError(`${k} must be text`, `fields.${k}`);
+    if (v.trim()) values[k] = v.trim();
+  }
+  for (const f of form.fields) {
+    if (f.required && !values[f.name]) throw fieldError(`${f.label} is required`, `fields.${f.name}`);
+    if (f.type === 'select' && values[f.name] && !f.options?.some((o) => o.value === values[f.name])) throw fieldError(`${f.label} has an unknown option`, `fields.${f.name}`);
+  }
+  const optional = (k: string) => { const v = body?.[k]; if (v == null || v === '') return undefined; if (typeof v !== 'string') throw badRequest(`${k} must be text`, k); return v.trim() || undefined; };
+  const authProfileId = optional('authProfileId');
+  if (authProfileId && !form.profiles.some((p) => p.id === authProfileId)) throw badRequest('authProfileId is not available for this application', 'authProfileId');
+  return { fields: values, authProfileId, connectionId: optional('connectionId') };
 }
 
 function validate(s: RefoldSettings) {
@@ -53,9 +67,9 @@ function merge(base: RefoldSettings, body: Record<string, unknown> | undefined):
 
 const errorBody = (e: unknown) => (e instanceof RefoldError ? e.toBody().errors[0]! : { errorCode: 'SERVER_ERROR', errorMessage: (e as Error).message });
 
-/** Refold integrations: /app/refold/* (session auth) and the mock hosted Connect pages /__refold/* (public, like Refold's own). */
+/** Refold integrations: /app/refold/* (session auth) and the mock OAuth consent pages /__refold/oauth/* (public, like a provider's own). */
 export async function refoldPlugin(app: FastifyInstance) {
-  // The mock hosted page posts a plain HTML form (this plugin's scope only).
+  // The mock consent page posts a plain HTML form (this plugin's scope only).
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => done(null, body));
   await app.register(async (r) => {
     r.addHook('preHandler', sessionAuth(app));
@@ -90,14 +104,30 @@ export async function refoldPlugin(app: FastifyInstance) {
       return { mode: s.mode, linkedAccountId: s.linkedAccountId, data: apps };
     });
 
-    r.post<{ Params: { slug: string }; Body: { returnUrl?: string } | undefined }>('/app/refold/applications/:slug/connect', async (req) => {
-      const { slug } = req.params;
+    const slugOf = (req: FastifyRequest) => {
+      const { slug } = req.params as { slug: string };
       if (!SLUG.test(slug)) throw badRequest('invalid application slug', 'slug');
+      return slug;
+    };
+
+    r.get('/app/refold/applications/:slug', async (req) => {
       const s = await loadSettings(app);
-      // Properties are stored on the Connect session and returned to the hosted page by GET /hosted-properties.
-      const returnUrl = req.body?.returnUrl ?? `${originOf(req)}/settings/integrations`;
-      const r2 = await backendFor(s, req, browserOrigin(req, returnUrl)).createConnectUrl(s.linkedAccountId, { slug, return_url: returnUrl });
-      return { hostedUrl: r2.hosted_url };   // single-use, 5 minutes: returned to the caller, never stored
+      return backendFor(s, req).getApplication(s.linkedAccountId, slugOf(req));
+    });
+
+    r.get<{ Querystring: { authType?: string } }>('/app/refold/applications/:slug/connect-form', async (req) => {
+      const s = await loadSettings(app);
+      return backendFor(s, req).getConnectForm(s.linkedAccountId, slugOf(req), req.query.authType || undefined);
+    });
+
+    /** Starts a connection: `{authUrl}` to open in a popup, or `{connected}` when Refold saved it directly. */
+    r.post<{ Body: Record<string, unknown> | undefined }>('/app/refold/applications/:slug/connect', async (req) => {
+      const slug = slugOf(req);
+      const authType = typeof req.body?.authType === 'string' && req.body.authType ? req.body.authType : undefined;
+      const s = await loadSettings(app);
+      const backend = backendFor(s, req);
+      const form = await backend.getConnectForm(s.linkedAccountId, slug, authType);
+      return backend.connect(s.linkedAccountId, form, checkConnect(form, req.body));
     });
 
     r.delete<{ Params: { slug: string; connectionId?: string } }>('/app/refold/applications/:slug/connections/:connectionId?', async (req) => {
@@ -108,15 +138,14 @@ export async function refoldPlugin(app: FastifyInstance) {
     });
   });
 
-  // ---- mock hosted Connect page (served only meaningfully in mock mode, but harmless otherwise: codes only exist in mock state)
-  app.get<{ Params: { code: string } }>('/__refold/connect/:code', async (req, reply) => {
-    const o = await openHostedCode(app, req.params.code);
-    return reply.code(o.ok ? 200 : 410).type('text/html; charset=utf-8').header('cache-control', 'no-store').send(o.ok ? hostedPage(o) : expiredPage());
+  // ---- mock OAuth consent page (codes only exist in mock state, so these are inert in live mode)
+  const html = (reply: import('fastify').FastifyReply, code: number, page: string) => reply.code(code).type('text/html; charset=utf-8').header('cache-control', 'no-store').send(page);
+  app.get<{ Params: { code: string } }>('/__refold/oauth/:code', async (req, reply) => {
+    const o = await openOAuthCode(app, req.params.code);
+    return o.ok ? html(reply, 200, consentPage(o)) : html(reply, 410, expiredPage());
   });
-  app.post<{ Params: { sid: string } }>('/__refold/authorize/:sid', async (req, reply) => {
-    const r = await authorizeHostedSession(app, req.params.sid);
-    if (!r) return reply.code(410).type('text/html; charset=utf-8').send(expiredPage());
-    return reply.redirect(`${r.returnPath}${r.returnPath.includes('?') ? '&' : '?'}connected=${encodeURIComponent(r.slug)}`);
-  });
-  app.get<{ Params: { sid: string } }>('/__refold/cancel/:sid', async (req, reply) => reply.redirect((await sessionReturnPath(app, req.params.sid)) ?? '/settings/integrations'));
+  app.post<{ Params: { sid: string } }>('/__refold/oauth/:sid/authorize', async (req, reply) =>
+    (await finishOAuthSession(app, req.params.sid, true)) ? html(reply, 200, connectedPage()) : html(reply, 410, expiredPage()));
+  app.post<{ Params: { sid: string } }>('/__refold/oauth/:sid/deny', async (req, reply) =>
+    (await finishOAuthSession(app, req.params.sid, false)) ? html(reply, 200, deniedPage()) : html(reply, 410, expiredPage()));
 }

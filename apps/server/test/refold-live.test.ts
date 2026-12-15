@@ -14,6 +14,26 @@ let tokenSeq = 0;
 const KEY = 'tk_fake_live_key_9999';
 const APPS = [{ slug: 'jira', name: 'Jira', icon: 'https://x/jira.png', auth_type: 'oauth2', connected: true, connected_accounts: [{ identifier: 'acme' }] }, { slug: 'slack', name: 'Slack', auth_type: 'oauth2', connected: false, connected_accounts: [] }];
 
+const JIRA_SCHEMA = {
+  slug: 'jira', name: 'Jira', supported_auth_types: ['oauth2'],
+  auth_types: { oauth2: [{
+    grant_type: 'authorization_code',
+    profile_fields: [{ name: 'client_id', label: 'Client ID', type: 'text', required: true }, { name: 'client_secret', label: 'Client Secret', type: 'password', required: true },
+      { name: 'callback_url', label: 'Callback URL', type: 'text', required: false, disabled: true, value: 'https://refold.example.test/api/v1/jira/callback' }],
+    connection_fields: [{ name: 'site_name', label: 'Site Name', type: 'text', required: true }, { name: 'fixed', label: 'Fixed', type: 'text', required: false, disabled: true, value: 'x' }],
+  }] },
+};
+const HIBOB_SCHEMA = {
+  slug: 'hibob', name: 'HiBob', supported_auth_types: ['keybased'],
+  auth_types: { keybased: { connection_fields: [{ name: 'service_user_id', label: 'Service User ID', type: 'text', required: true }, { name: 'token', label: 'Token', type: 'password', required: true }] } },
+};
+const PROFILES = [
+  { _id: 'prof_shared', name: 'Shared', linked_account_id: null, is_default: false, auth_type: 'oauth2', oauth2: { grant_type: 'authorization_code', client_id: 'fake-client-id', client_secret: 'fake-client-secret' } },
+  { _id: 'prof_own', name: 'Own', linked_account_id: 'rocketlane-acme', is_default: true, auth_type: 'oauth2', oauth2: { client_secret: 'fake-client-secret' } },
+  { _id: 'prof_other', name: 'Someone else', linked_account_id: '0001', is_default: false, auth_type: 'oauth2' },
+  { _id: 'prof_key', name: 'Wrong type', linked_account_id: null, is_default: false, auth_type: 'keybased' },
+];
+
 beforeAll(async () => {
   fake = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -27,9 +47,14 @@ beforeAll(async () => {
       const send = (code: number, body: unknown) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
       if (s.path === '/api/v2/public/linked-account' && s.method === 'PUT') return send(200, { account_id: s.body.account_id, name: s.body.name, new_account: true });
       if (s.path.startsWith('/api/v2/public/linked-account/integration/') && s.method === 'DELETE') return send(200, { account_id: s.query.linked_account_id });
-      if (s.path === '/api/v2/public/application') return send(200, APPS);
+      if (s.path === '/api/v2/public/application') return send(200, s.query.slug ? APPS.find((a) => a.slug === s.query.slug) : APPS);
+      if (s.path === '/api/v2/public/auth-schema/jira') return send(200, JIRA_SCHEMA);
+      if (s.path === '/api/v2/public/auth-schema/hibob') return send(200, HIBOB_SCHEMA);
+      if (s.path === '/api/v2/public/auth-profile') return send(200, { docs: PROFILES });
+      if (s.path === '/api/v2/f-sdk/application/jira') return send(200, { auth_type_options: { oauth2: [{ name: 'site_name', label: 'Site Name', placeholder: 'Please enter the site name', required: true, type: 'text' }] } });
+      if (s.path === '/api/v1/jira/integrate') return send(200, { auth_url: 'https://auth.example.test/authorize?state=fake-state' });
+      if (s.path === '/api/v2/app/hibob/save') return send(200, { success: true });
       if (s.path === '/api/v2/public/session-token') return send(200, { token: `session-${++tokenSeq}`, expires_in: 604800 });
-      if (s.path === '/api/v2/public/connect-url') return send(200, { hosted_url: `${base}/connect/code123` });
       send(404, { error: 'nope' });
     });
   });
@@ -73,37 +98,112 @@ describe('Refold live mode (fake HTTP server)', () => {
     expect(t.body).toMatchObject({ ok: true, mode: 'live', applicationCount: 2, connectedCount: 1 });
   });
 
-  it('connect: session token (x-api-key, body linked_account_id) then connect-url (Bearer, query linked_account_id, properties body); token is cached', async () => {
+  it('status endpoint sends ?slug= and returns the single application', async () => {
     await goLive(); seen = [];
-    const r = await j('POST', '/app/refold/applications/slack/connect', { returnUrl: 'http://localhost:5173/settings/integrations' });
-    expect(r.body.hostedUrl).toBe(`${base}/connect/code123`);
-    expect(seen.map((s) => `${s.method} ${s.path}`)).toEqual(['POST /api/v2/public/session-token', 'POST /api/v2/public/connect-url']);
-    expect(seen[0]!.headers['x-api-key']).toBe(KEY);
-    expect(seen[0]!.body).toEqual({ linked_account_id: 'rocketlane-acme' });
-    expect(seen[0]!.query.force_refresh).toBeUndefined();
-    expect(seen[1]!.headers.authorization).toBe('Bearer session-1');
-    expect(seen[1]!.headers['x-api-key']).toBeUndefined();
-    expect(seen[1]!.query).toEqual({ linked_account_id: 'rocketlane-acme' });
-    expect(seen[1]!.body).toEqual({ slug: 'slack', return_url: 'http://localhost:5173/settings/integrations' });
-    seen = [];
-    await j('POST', '/app/refold/applications/jira/connect', {});
-    expect(seen.map((s) => s.path)).toEqual(['/api/v2/public/connect-url']);   // cached token reused
-    expect(seen[0]!.headers.authorization).toBe('Bearer session-1');
+    const r = await j('GET', '/app/refold/applications/jira');
+    expect(r.body).toMatchObject({ slug: 'jira', connected: true });
+    expect(seen[0]).toMatchObject({ method: 'GET', path: '/api/v2/public/application', query: { slug: 'jira' } });
+    expect(seen[0]!.headers['linked_account_id']).toBe('rocketlane-acme');
   });
 
-  it('a rejected cached token is refreshed once with force_refresh=true', async () => {
-    await goLive();
-    await j('POST', '/app/refold/applications/slack/connect', {});
-    seen = [];
-    let first = true;
-    override = (s, res) => {
-      if (s.path === '/api/v2/public/connect-url' && first) { first = false; res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"expired"}'); return true; }
-      return false;
-    };
-    const r = await j('POST', '/app/refold/applications/slack/connect', {});
-    expect(r.status).toBe(200);
-    expect(seen.map((s) => `${s.path}${s.query.force_refresh ? '?force' : ''}`)).toEqual(['/api/v2/public/connect-url', '/api/v2/public/session-token?force', '/api/v2/public/connect-url']);
-    expect(seen[2]!.headers.authorization).toBe('Bearer session-2');
+  describe('in-app connect', () => {
+    it('connect-form maps the auth schema: connection fields only, disabled dropped, placeholder merged, profiles filtered without secrets', async () => {
+      await goLive(); seen = [];
+      const r = await j('GET', '/app/refold/applications/jira/connect-form');
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({
+        slug: 'jira', name: 'Jira', authType: 'oauth2', grantType: 'authorization_code', flow: 'oauth',
+        fields: [{ name: 'site_name', label: 'Site Name', type: 'text', required: true, placeholder: 'Please enter the site name' }],
+        profiles: [{ id: 'prof_shared', name: 'Shared', isDefault: false }, { id: 'prof_own', name: 'Own', isDefault: true }],
+      });
+      expect(JSON.stringify(r.body)).not.toMatch(/fake-client|callback|client_secret/);
+      const schema = seen.find((s) => s.path === '/api/v2/public/auth-schema/jira')!;
+      expect(schema.headers['x-api-key']).toBe(KEY);
+      const prof = seen.find((s) => s.path === '/api/v2/public/auth-profile')!;
+      expect(prof.query).toEqual({ application_slug: 'jira', product: 'embedded', limit: '100' });
+      expect(prof.headers['x-api-key']).toBe(KEY);
+      expect(seen.find((s) => s.path === '/api/v2/f-sdk/application/jira')!.headers.authorization).toBe('Bearer session-1');
+    });
+
+    it('placeholder and profile 404 failures degrade quietly', async () => {
+      await goLive();
+      override = (s, res) => {
+        if (s.path === '/api/v2/f-sdk/application/jira' || s.path === '/api/v2/public/auth-profile') { res.writeHead(404, { 'content-type': 'application/json' }); res.end('{"message":"nope"}'); return true; }
+        return false;
+      };
+      const r = await j('GET', '/app/refold/applications/jira/connect-form');
+      expect(r.status).toBe(200);
+      expect(r.body.fields).toEqual([{ name: 'site_name', label: 'Site Name', type: 'text', required: true }]);
+      expect(r.body.profiles).toEqual([]);
+    });
+
+    it('OAuth connect: session token, then POST /api/v1/jira/integrate with Bearer and the exact body; connection_id only on reconnect', async () => {
+      await goLive(); seen = [];
+      const r = await j('POST', '/app/refold/applications/jira/connect', { fields: { site_name: '  acme  ' }, authProfileId: 'prof_own' });
+      expect(r.body).toEqual({ authUrl: 'https://auth.example.test/authorize?state=fake-state' });
+      const integrate = seen.filter((s) => s.path === '/api/v1/jira/integrate');
+      expect(integrate).toHaveLength(1);
+      expect(integrate[0]).toMatchObject({ method: 'POST', body: { pre_requisite_fields: { site_name: 'acme' }, auth_profile_id: 'prof_own' } });
+      expect(integrate[0]!.body.connection_id).toBeUndefined();
+      expect(integrate[0]!.headers.authorization).toBe('Bearer session-1');
+      expect(integrate[0]!.headers['x-api-key']).toBeUndefined();
+      expect(seen.find((s) => s.path === '/api/v2/public/session-token')!.body).toEqual({ linked_account_id: 'rocketlane-acme' });
+      seen = [];
+      await j('POST', '/app/refold/applications/jira/connect', { fields: { site_name: 'acme' }, authProfileId: 'prof_shared', connectionId: 'conn_fake_1' });
+      expect(seen.find((s) => s.path === '/api/v1/jira/integrate')!.body).toEqual({ pre_requisite_fields: { site_name: 'acme' }, auth_profile_id: 'prof_shared', connection_id: 'conn_fake_1' });
+      expect(seen.some((s) => s.path === '/api/v2/public/session-token')).toBe(false);   // cached
+    });
+
+    it('key-based apps are saved with POST /api/v2/app/{slug}/save (no auth_type for keybased)', async () => {
+      await goLive(); seen = [];
+      const r = await j('POST', '/app/refold/applications/hibob/connect', { fields: { service_user_id: 'svc', token: 'fake-token-value' } });
+      expect(r.body).toEqual({ connected: true });
+      const save = seen.find((s) => s.path === '/api/v2/app/hibob/save')!;
+      expect(save.body).toEqual({ service_user_id: 'svc', token: 'fake-token-value' });
+      expect(save.headers.authorization).toMatch(/^Bearer session-/);
+    });
+
+    it('passes {connected} through when Refold returns no URL', async () => {
+      await goLive();
+      override = (s, res) => { if (s.path === '/api/v1/jira/integrate') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"connected":true}'); return true; } return false; };
+      expect((await j('POST', '/app/refold/applications/jira/connect', { fields: { site_name: 'acme' } })).body).toEqual({ connected: true });
+    });
+
+    it('validates against the form: required, unknown field and foreign profile are 400s that never echo values', async () => {
+      await goLive(); seen = [];
+      const missing = await j('POST', '/app/refold/applications/jira/connect', { fields: { site_name: '   ' } });
+      expect(missing.status).toBe(400);
+      expect(missing.body.errors[0]).toMatchObject({ errorCode: 'BAD_REQUEST', errorMessage: 'Site Name is required', field: 'fields.site_name' });
+      const unknown = await j('POST', '/app/refold/applications/jira/connect', { fields: { site_name: 'a', evil: 'secret-value' } });
+      expect(unknown.status).toBe(400);
+      expect(JSON.stringify(unknown.body)).not.toContain('secret-value');
+      expect((await j('POST', '/app/refold/applications/jira/connect', { fields: { site_name: 'a' }, authProfileId: 'prof_other' })).status).toBe(400);
+      expect(seen.some((s) => s.path === '/api/v1/jira/integrate')).toBe(false);
+    });
+
+    it('a rejected cached session token is refreshed once with force_refresh=true on integrate', async () => {
+      await goLive();
+      await j('POST', '/app/refold/applications/jira/connect', { fields: { site_name: 'acme' } });
+      seen = [];
+      let first = true;
+      override = (s, res) => {
+        if (s.path === '/api/v1/jira/integrate' && first) { first = false; res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"expired"}'); return true; }
+        return false;
+      };
+      const r = await j('POST', '/app/refold/applications/jira/connect', { fields: { site_name: 'acme' } });
+      expect(r.status).toBe(200);
+      const trail = seen.filter((s) => /integrate|session-token/.test(s.path)).map((s) => `${s.path}${s.query.force_refresh ? '?force' : ''}`);
+      expect(trail).toEqual(['/api/v1/jira/integrate', '/api/v2/public/session-token?force', '/api/v1/jira/integrate']);
+      expect(seen.filter((s) => s.path === '/api/v1/jira/integrate')[1]!.headers.authorization).toBe('Bearer session-2');
+    });
+
+    it('surfaces the message of a Refold 500 (e.g. no OAuth client credentials)', async () => {
+      await goLive();
+      override = (s, res) => { if (s.path === '/api/v1/jira/integrate') { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":"SERVER_ERROR","message":"No OAuth client credentials for this org"}'); return true; } return false; };
+      const r = await j('POST', '/app/refold/applications/jira/connect', { fields: { site_name: 'acme' } });
+      expect(r.status).toBe(502);
+      expect(r.body.errors[0].errorMessage).toContain('No OAuth client credentials for this org');
+    });
   });
 
   it('disconnect: DELETE integration/{slug} with linked_account_id (+ connection_id) in the query', async () => {
@@ -164,7 +264,7 @@ describe('Refold live mode (fake HTTP server)', () => {
 
     it('429 with Retry-After -> REFOLD_RATE_LIMITED carrying the seconds', async () => {
       await goLive(); fail(429, { error: 'slow down' }, { 'retry-after': '42' });
-      const l = await j('POST', '/app/refold/applications/slack/connect', {});
+      const l = await j('GET', '/app/refold/applications/jira/connect-form');
       expect(l.status).toBe(429);
       expect(l.body.errors[0]).toMatchObject({ errorCode: 'REFOLD_RATE_LIMITED', retryAfter: 42 });
       expect(l.body.errors[0].errorMessage).toContain('Try again in 42 s');
