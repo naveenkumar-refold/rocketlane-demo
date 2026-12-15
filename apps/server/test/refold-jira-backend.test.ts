@@ -8,7 +8,7 @@ import { settleConfigPushes } from '../src/refold/jira-config.js';
 import { pollRefoldJira } from '../src/refold/jira-poller.js';
 import { updateTask, createTask } from '../src/domain/tasks.js';
 import { ctxOf, logs, projectId, prov, settle, statusValue, taskByName } from './jira-sync-helpers.js';
-import { ACCOUNT, CONNECTION, KEY, START_FIELD, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
+import { ACCOUNT, CONNECTION, FIELD_IDS, KEY, START_FIELD, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
 
 let fake: FakeRefold;
 let app: FastifyInstance;
@@ -65,7 +65,7 @@ describe('Advanced Jira through Refold actions (live mode, fake Refold server)',
     const saved = await p.saveWorkspaceMapping(m);
     expect(saved.validation).toEqual({ ok: true, errors: [] });
     await settleConfigPushes();
-    expect(fake.configs.get(ACCOUNT)!.fields).toMatchObject({ setup_mode: 'single', jira_space: 'KAN' });
+    expect(fake.configs.get(ACCOUNT)!.fields).toMatchObject({ [FIELD_IDS.setup_mode]: 'one_space', [FIELD_IDS.jira_space]: 'KAN' });
 
     // ---- link the project, then a new task creates a work item
     const pid = await projectId(app, 'Acme Onboarding');

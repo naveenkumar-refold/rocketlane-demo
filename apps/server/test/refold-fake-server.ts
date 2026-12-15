@@ -14,6 +14,22 @@ export const CONNECTION = 'conn_jira_test_1';
 export const SITE_URL = 'https://acme-test.atlassian.net';
 export const START_FIELD = 'customfield_10015';
 
+/** The fake Refold project (fake ids): its config fields and workflows, as the real project shape declares them. */
+export const PROJECT_ID = '64aaaaaaaaaaaaaaaaaaaaa1';
+export const PROJECT_NAME = 'Rocketlane - Jira Integration';
+export const FIELD_IDS = { setup_mode: '64cccccccccccccccccccc01', jira_space: '64cccccccccccccccccccc02', structure_mapping: '64cccccccccccccccccccc03', field_mappings: '64cccccccccccccccccccc04', value_mappings: '64cccccccccccccccccccc05', rocketlane_project_id: '64cccccccccccccccccccc06', sync_comments: '64cccccccccccccccccccc07' };
+export const WORKFLOW_IDS_FAKE = { rocketlane_to_jira: '64dddddddddddddddddddd01', jira_to_rocketlane: '64dddddddddddddddddddd02' };
+export const RULES_FIELD_IDS = { rocketlane_to_jira: '64eeeeeeeeeeeeeeeeeeee01', jira_to_rocketlane: '64eeeeeeeeeeeeeeeeeeee02' };
+const FIELD_DEFS: Array<{ _id: string; name: string; type: string }> = [
+  { _id: FIELD_IDS.setup_mode, name: 'Setup Mode', type: 'select' }, { _id: FIELD_IDS.jira_space, name: 'Jira Space', type: 'text' },
+  { _id: FIELD_IDS.structure_mapping, name: 'Structure Mapping', type: 'text' }, { _id: FIELD_IDS.field_mappings, name: 'Field Mappings', type: 'text' },
+  { _id: FIELD_IDS.value_mappings, name: 'Value Mappings', type: 'text' }, { _id: FIELD_IDS.rocketlane_project_id, name: 'Rocketlane Project ID', type: 'text' },
+  { _id: FIELD_IDS.sync_comments, name: 'Sync comments', type: 'boolean' },
+];
+const WORKFLOW_DEFS = [
+  { id: WORKFLOW_IDS_FAKE.rocketlane_to_jira, name: 'Rocketlane to Jira', rules: RULES_FIELD_IDS.rocketlane_to_jira }, { id: WORKFLOW_IDS_FAKE.jira_to_rocketlane, name: 'Jira to Rocketlane', rules: RULES_FIELD_IDS.jira_to_rocketlane },
+];
+
 const STATUSES = [['To Do', 'new'], ['In Progress', 'indeterminate'], ['Done', 'done']] as const;
 const USERS = [{ accountId: 'acc-priya', displayName: 'Priya Raman', emailAddress: 'priya.raman@refold.example' }];
 
@@ -36,9 +52,10 @@ export const ACTION_SCHEMAS: Record<string, [string[], string[]]> = {
 
 export interface FakeRefold {
   base: string; seen: Seen[]; issues: Map<string, JiraIssue>;
-  /** Config store: key = configId. `declared` limits which field ids survive a PUT (mimics a template that doesn't declare them). */
-  configs: Map<string, { fields: Record<string, unknown>; workflows: Record<string, { enabled: boolean; fields: Record<string, unknown> }> }>;
-  opts: { declared: string[] | null; putStatus: number | null; connected: boolean; failAction: Record<string, { http: number; data: any }> };
+  /** Project config store: key = configId. Values by field id. */
+  configs: Map<string, { fields: Record<string, unknown>; workflows: Record<string, { enabled: boolean; fields: Record<string, unknown> }>; connections: Record<string, string | null> }>;
+  /** `omitFields`: names the project does not declare; `omitWorkflows`: workflow names not declared; `noProject`: the project list is empty; `projectAccess`: 403 on config POST. */
+  opts: { omitFields: string[]; omitWorkflows: string[]; noProject: boolean; putStatus: number | null; connected: boolean; failAction: Record<string, { http: number; data: any }> };
   stamp: (n: number) => string;
   close: () => Promise<void>;
   reset: () => void;
@@ -48,9 +65,9 @@ export async function startFakeRefold(): Promise<FakeRefold> {
   let seq = 0;
   const f = {} as FakeRefold;
   f.seen = []; f.issues = new Map(); f.configs = new Map();
-  f.opts = { declared: null, putStatus: null, connected: true, failAction: {} };
+  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {} };
   f.stamp = (n) => new Date(Date.UTC(2026, 11, 10, 10, 0, 0) + n * 60_000).toISOString().replace('Z', '+0000');
-  f.reset = () => { f.seen.length = 0; f.issues.clear(); f.configs.clear(); seq = 0; f.opts = { declared: null, putStatus: null, connected: true, failAction: {} }; };
+  f.reset = () => { f.seen.length = 0; f.issues.clear(); f.configs.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {} }; };
 
   const issueJson = (i: JiraIssue) => ({
     id: i.id, key: i.key, self: `https://api.atlassian.com/ex/jira/cloud-test/rest/api/3/issue/${i.id}`,
@@ -76,6 +93,8 @@ export async function startFakeRefold(): Promise<FakeRefold> {
       if (p === '/api/v2/public/linked-account' && s.method === 'PUT') return send(200, { account_id: s.body.account_id, name: s.body.name, new_account: true });
       if (p === '/api/v2/public/application') {
         const jira = { slug: 'jira', name: 'Jira', auth_type: 'oauth2', connected: f.opts.connected, connected_accounts: f.opts.connected ? [{ connection_id: CONNECTION, identifier: 'fake-admin@acme-test.example', auth_profile_name: 'Shared', status: 'active', connectedAt: '2026-12-01T10:00:00.000Z' }] : [] };
+        if (s.query.slug === 'rock-3233') return send(200, { slug: 'rock-3233', name: 'Rocketlane', auth_type: 'keybased', connected: false, connected_accounts: [] });
+        if (s.query.slug && s.query.slug !== 'jira') return send(404, { message: 'application not found' });
         return send(200, s.query.slug ? jira : [jira]);
       }
       if (p === '/api/v2/integration-schema/jira/actions' && s.method === 'GET') {
@@ -163,31 +182,63 @@ export async function startFakeRefold(): Promise<FakeRefold> {
         return send(404, { error: 'unknown action ' + id });
       }
 
-      // config
+      // projects
+      const fieldDefs = () => FIELD_DEFS.filter((d) => !f.opts.omitFields.includes(d.name));
+      const workflowDefs = () => WORKFLOW_DEFS.filter((d) => !f.opts.omitWorkflows.includes(d.name));
+      const project = () => ({
+        _id: PROJECT_ID, project_name: PROJECT_NAME, org_id: '64bbbbbbbbbbbbbbbbbbbbb2', project_slug: 'rocketlane---jira-integration', environment: 'test',
+        allowed_applications: ['jira', 'rock-3233'],
+        project_config_settings: { config_fields: fieldDefs().map((d) => ({ ...d, labels: [], possible_options: d.type === 'select' ? ['one_space', 'space_per_project'] : [], data_source: '', allow_multiple_select: false, help_text: '', parent: '', hidden: false, associated_page: '', required: false })) },
+        access_type: 'multi_tenant', is_published: false, pages: [], createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-02T10:00:00.000Z',
+      });
+      const fieldJson = (d: { _id: string; name: string; type: string }, value: unknown) => ({ id: d._id, name: d.name, field_type: d.type, required: false, help_text: '', options: [], parent: '', multiple: false, hidden: false, data_source: '', associated_page: '', ...(value !== undefined ? { value } : {}) });
+      const configJson = (id: string) => {
+        const c = f.configs.get(id)!;
+        return {
+          project_id: PROJECT_ID, connections: c.connections, config_id: id, pages: [], field_errors: [],
+          fields: fieldDefs().map((d) => fieldJson(d, c.fields[d._id])),
+          workflows: workflowDefs().map((w) => ({ id: w.id, name: w.name, enabled: c.workflows[w.id]?.enabled ?? false, description: '', associated_app_slugs: ['jira'], fields: [fieldJson({ _id: w.rules, name: 'Rules', type: 'text' }, c.workflows[w.id]?.fields[w.rules])] })),
+        };
+      };
+      if (p === '/api/v2/public/projects' && s.method === 'GET') {
+        const q = (s.query.search ?? '').toLowerCase();
+        const docs = f.opts.noProject ? [] : [project()].filter((x) => x.project_name.toLowerCase().includes(q));
+        return send(200, { docs, totalDocs: docs.length, limit: 50, totalPages: 1, page: 1, hasNextPage: false });
+      }
+      const pm = p.match(/^\/api\/v2\/public\/projects\/([^/]+)(\/workflows)?$/);
+      if (pm && s.method === 'GET') {
+        if (pm[1] !== PROJECT_ID) return send(404, { message: 'project not found' });
+        return send(200, pm[2] ? workflowDefs().map((w) => ({ _id: w.id, name: w.name, description: '', enabled: true, associated_app_slugs: ['jira'] })) : project());
+      }
+      const wm = p.match(/^\/api\/v2\/workflow-service\/public\/projects\/([^/]+)\/(configs|config(?:\/([^/]+)(?:\/workflows\/([^/]+))?)?)$/);
+      if (wm) {
+        if (wm[1] !== PROJECT_ID) return send(404, { message: 'project not found' });
+        if (wm[2] === 'configs') return send(200, [...f.configs.keys()].map((id) => ({ _id: `cfg-${id}`, config_id: id })));
+        const cid = wm[3] ? decodeURIComponent(wm[3]) : String(s.headers.linked_account_id);
+        if (wm[4] && s.method === 'PATCH') {
+          const c = f.configs.get(cid); if (!c) return send(404, { message: 'no config' });
+          c.workflows[wm[4]] = { enabled: Boolean(s.body.enabled), fields: c.workflows[wm[4]]?.fields ?? {} };
+          return send(200, {});
+        }
+        if (s.method === 'GET') return f.configs.has(cid) ? send(200, configJson(cid)) : send(404, { message: 'config not found' });
+      }
       if (p === '/api/v2/public/config' && s.method === 'POST') {
-        const id = s.body.config_id;
-        if (!f.configs.has(id)) f.configs.set(id, { fields: {}, workflows: {} });
-        return send(200, { slug: 'jira', config_id: id, fields: [], workflows: [] });
+        if (s.body.project_id !== PROJECT_ID) return send(404, { message: 'project not found' });
+        const id = s.body.config_id ?? String(s.headers.linked_account_id);
+        if (!f.configs.has(id)) f.configs.set(id, { fields: {}, workflows: {}, connections: s.body.connections ?? {} });
+        return send(200, configJson(id));
       }
       if (p === '/api/v2/public/config' && s.method === 'PUT') {
         if (f.opts.putStatus) return send(f.opts.putStatus, { message: 'boom' });
         const id = s.body.config_id;
-        const c = f.configs.get(id) ?? { fields: {}, workflows: {} };
-        const ok = (k: string) => !f.opts.declared || f.opts.declared.includes(k);
-        c.fields = Object.fromEntries(Object.entries(s.body.fields as Record<string, unknown>).filter(([k]) => ok(k)));
+        const c = f.configs.get(id);
+        if (!c) return send(404, { message: 'config not found' });
+        const declared = new Set(fieldDefs().map((d) => d._id));
+        c.fields = Object.fromEntries(Object.entries(s.body.fields as Record<string, unknown>).filter(([k]) => declared.has(k)));   // replaces
         c.workflows = {};
-        for (const w of s.body.workflows) if (ok(`workflow:${w.id}`)) c.workflows[w.id] = { enabled: w.enabled, fields: Object.fromEntries(Object.entries(w.fields as Record<string, unknown>).filter(([k]) => ok(`workflow:${w.id}.${k}`))) };
-        f.configs.set(id, c);
-        return send(200, { slug: 'jira', config_id: id, fields: [], workflows: [] });
-      }
-      const cm = p.match(/^\/api\/v2\/public\/slug\/jira\/config\/(.+)$/);
-      if (cm && s.method === 'GET') {
-        const c = f.configs.get(decodeURIComponent(cm[1]!));
-        if (!c) return send(404, { message: 'no config' });
-        return send(200, {
-          slug: 'jira', config_id: cm[1], fields: Object.entries(c.fields).map(([id, value]) => ({ id, value })),
-          workflows: Object.entries(c.workflows).map(([id, w]) => ({ id, enabled: w.enabled, fields: Object.entries(w.fields).map(([fid, value]) => ({ id: fid, value })) })),
-        });
+        for (const w of s.body.workflows) if (workflowDefs().some((d) => d.id === w.id)) c.workflows[w.id] = { enabled: w.enabled, fields: w.fields ?? {} };
+        if (s.body.connections) c.connections = s.body.connections;
+        return send(200, configJson(id));
       }
       if (p === '/api/v2/public/execution') return send(200, { docs: [] });
       send(404, { error: 'nope', path: p });

@@ -5,7 +5,7 @@ import { JiraMark } from '../../ui/BrandIcons';
 import { PageHeader } from '../../ui/PageHeader';
 import { Skeleton } from '../../ui/Skeleton';
 import { Tabs } from '../../ui/Tabs';
-import { RefoldMappingTab } from '../../integrations/jira/RefoldMappingTab';
+import { RefoldProjectTab } from '../../integrations/jira/RefoldProjectTab';
 import { useJiraRefold } from '../../integrations/jira/RefoldConnection';
 import { ConnectionTab } from '../../integrations/jira/ConnectionTab';
 import { LogsView } from '../../integrations/jira/LogsView';
@@ -24,8 +24,9 @@ export function AdvancedJiraScreen() {
   const wm = useJira('getWorkspaceMapping', [], { enabled: conn?.setup === 'single' });
   const { ready, linked } = useLinkedProjects(Boolean(conn));
   const [editing, setEditing] = useState(false);
-  const tabs = [{ key: 'connection', label: 'Connection' }, ...(conn?.setup === 'single' ? [{ key: 'mapping', label: 'Mapping' }] : []), { key: 'logs', label: 'Logs' }, { key: 'refold', label: 'Refold mapping' }];
+  const tabs = [{ key: 'connection', label: 'Connection' }, ...(conn?.setup === 'single' ? [{ key: 'mapping', label: 'Mapping' }] : []), { key: 'logs', label: 'Logs' }, { key: 'project', label: 'Refold project' }];
   const go = (k: string) => nav(`/settings/integrations/jira/${k === 'connection' ? '' : k}`);
+  if (tab === 'refold') return <Navigate to="/settings/integrations/jira/project" replace />;   // old tab key
   if (q.isSuccess && !tabs.some((t) => t.key === tab)) return <Navigate to="/settings/integrations/jira" replace />;
 
   const single = conn?.setup === 'single';
@@ -61,7 +62,7 @@ export function AdvancedJiraScreen() {
           {!q.isSuccess ? <><Skeleton h={120} r={12} /><Skeleton h={180} r={12} /></>
             : tab === 'connection' ? <ConnectionTab conn={conn} goTab={go} rf={rf} />
             : tab === 'mapping' ? <WorkspaceMapping site={siteHost(conn?.site ?? '')} />
-            : tab === 'refold' ? <RefoldMappingTab />
+            : tab === 'project' ? <RefoldProjectTab />
             : <LogsView />}
         </div>
       </div>

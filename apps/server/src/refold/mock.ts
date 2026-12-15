@@ -3,7 +3,8 @@ import { eq } from 'drizzle-orm';
 import { schema } from '../db/client.js';
 import type { HasDb } from './settings.js';
 import { RefoldError } from './errors.js';
-import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecutionItem, PutConfigRequest, RefoldConfig, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, ConnectedAccount, DeleteOptions, LinkedAccount, RefoldBackend } from './types.js';
+import { normaliseField, normaliseProjectConfig, normaliseWorkflowDef } from './project-model.js';
+import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecutionItem, ProjectConfig, ProjectWorkflowDef, PutProjectConfigRequest, RefoldProject, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, ConnectedAccount, DeleteOptions, LinkedAccount, RefoldBackend } from './types.js';
 
 const MOCK_KEY = 'refold-mock';
 const CODE_TTL_MS = 5 * 60_000;
@@ -29,16 +30,31 @@ export const MOCK_CATALOG: CatalogApp[] = [
 const bySlug = (slug: string) => MOCK_CATALOG.find((a) => a.slug === slug);
 const notFoundApp = (slug: string) => new RefoldError(404, 'REFOLD_NOT_FOUND', `Refold could not find the application "${slug}"`);
 
-/** Config documents of the mock: keyed `account|slug|configId`. */
-interface MockConfigDoc { slug: string; config_id: string; connection_id?: string; fields: Record<string, unknown>; workflows: Record<string, { enabled: boolean; fields: Record<string, unknown> }> }
+/** Config documents of the mock, keyed `account|projectId|configId`; values by field id. */
+interface MockConfigDoc { project_id: string; config_id: string; connections: Record<string, string | null>; fields: Record<string, unknown>; workflows: Record<string, { enabled: boolean; fields: Record<string, unknown> }> }
+
 /**
- * What the mock Jira config template declares (what the real Jira template must declare for pushes to show "synced";
- * see docs/refold-jira-mapping.md). Field ids and workflow ids are the contract of refold/jira-config.ts.
+ * The mock's one Refold project (fake ids). Its config fields and workflows carry the names refold/project.ts binds the prototype's
+ * concepts to (docs/refold-jira-mapping.md), so every concept is bound and pushes show "synced".
  */
-export const MOCK_JIRA_TEMPLATE = {
-  fields: ['setup_mode', 'jira_space', 'structure_mapping', 'field_mappings', 'value_mappings', 'rocketlane_project_id'],
-  workflows: [{ id: 'rocketlane_to_jira', fields: ['rules'] }, { id: 'jira_to_rocketlane', fields: ['rules'] }],
-};
+export const MOCK_PROJECT_ID = '64aaaaaaaaaaaaaaaaaaaaa1';
+export const MOCK_PROJECT_NAME = 'Rocketlane - Jira Integration';
+const fdef = (n: number, name: string, type = 'text', extra: Record<string, unknown> = {}) => ({
+  _id: `64cccccccccccccccccccc${String(n).padStart(2, '0')}`, name, type, labels: [], possible_options: [], data_source: '', allow_multiple_select: false, help_text: '', parent: '', hidden: false, associated_page: '', required: false, ...extra,
+});
+export const MOCK_PROJECT_FIELDS = [
+  fdef(1, 'Setup Mode', 'select', { possible_options: [{ value: 'one_space', label: 'One space' }, { value: 'space_per_project', label: 'Space per project' }] }),
+  fdef(2, 'Jira Space'), fdef(3, 'Structure Mapping'), fdef(4, 'Field Mappings'), fdef(5, 'Value Mappings'), fdef(6, 'Rocketlane Project ID'),
+  fdef(7, 'Sync comments', 'boolean'),
+];
+export const MOCK_PROJECT_WORKFLOWS = [
+  { id: '64dddddddddddddddddddd01', name: 'Rocketlane to Jira', description: 'Create and update Jira work items from Rocketlane', associated_app_slugs: ['rocketlane', 'jira'], fields: [fdef(21, 'Rules')] },
+  { id: '64dddddddddddddddddddd02', name: 'Jira to Rocketlane', description: 'Create and update Rocketlane tasks from Jira', associated_app_slugs: ['jira', 'rocketlane'], fields: [fdef(22, 'Rules')] },
+];
+const mockProject = (): RefoldProject => ({
+  _id: MOCK_PROJECT_ID, project_name: MOCK_PROJECT_NAME, project_slug: 'rocketlane---jira-integration', environment: 'test', access_type: 'multi_tenant', is_published: false,
+  allowed_applications: ['jira', 'rocketlane'], project_config_settings: { config_fields: MOCK_PROJECT_FIELDS }, pages: [], updatedAt: '2026-12-01T10:00:00.000Z',
+});
 export const MOCK_JIRA_ACTIONS: ActionDef[] = ['httprequest', 'list_projects', 'get_project', 'get_project_issue_type_hierarchy', 'list_all_issue_types', 'search_fields', 'get_create_field_metadata',
   'list_statuses', 'get_project_statuses', 'get_issue', 'search_issues_jql', 'bulk_fetch_issues', 'create_issue', 'update_issue', 'delete_issue', 'get_available_transitions',
   'transition_issue', 'assign_issue', 'find_users', 'get_user', 'get_current_user', 'get_instance_info', 'get_all_resolutions'].map((id) => ({ name: id.replace(/_/g, ' '), action_id: id, operationId: id }));
@@ -213,49 +229,72 @@ export class MockRefold implements RefoldBackend {
     throw new RefoldError(400, 'REFOLD_BAD_REQUEST', 'Actions are not executed in mock mode: Jira is served by the fake Jira');
   }
 
-  // ---------------------------------------------------------------- user-config
-  private cfgKey = (id: string, slug: string, configId: string) => `${id}|${slug}|${configId}`;
-  private view(d: MockConfigDoc): RefoldConfig {
-    return {
-      slug: d.slug, config_id: d.config_id, ...(d.connection_id ? { connection_id: d.connection_id } : {}),
-      fields: MOCK_JIRA_TEMPLATE.fields.map((f) => ({ id: f, name: f, value: d.fields[f] ?? null })),
-      workflows: MOCK_JIRA_TEMPLATE.workflows.map((w) => ({
-        id: w.id, name: w.id, enabled: d.workflows[w.id]?.enabled ?? false,
-        fields: w.fields.map((f) => ({ id: f, name: f, value: d.workflows[w.id]?.fields[f] ?? null })),
-      })),
-    };
+  // ---------------------------------------------------------------- projects
+  private cfgKey = (id: string, projectId: string, configId: string) => `${id}|${projectId}|${configId}`;
+  private known(projectId: string) {
+    if (projectId !== MOCK_PROJECT_ID) throw new RefoldError(404, 'REFOLD_NOT_FOUND', `Refold could not find the project "${projectId}"`);
   }
-  private requireJira(slug: string) { if (slug !== 'jira') throw new RefoldError(400, 'REFOLD_BAD_REQUEST', 'Refold rejected the request: only the jira config template exists in the mock'); }
+  private view(d: MockConfigDoc): ProjectConfig {
+    const field = (f: (typeof MOCK_PROJECT_FIELDS)[number], values: Record<string, unknown>) => normaliseField({ ...f, ...(f._id in values ? { value: values[f._id] } : {}) });
+    return normaliseProjectConfig({
+      project_id: d.project_id, config_id: d.config_id, connections: d.connections, pages: [], field_errors: [],
+      fields: MOCK_PROJECT_FIELDS.map((f) => field(f, d.fields)),
+      workflows: MOCK_PROJECT_WORKFLOWS.map((w) => ({ ...w, enabled: d.workflows[w.id]?.enabled ?? false, fields: w.fields.map((f) => field(f, d.workflows[w.id]?.fields ?? {})) })),
+    });
+  }
 
-  async getOrCreateConfig(id: string, slug: string, configId: string, opts: ConfigOpts = {}): Promise<RefoldConfig> {
-    this.requireJira(slug);
+  async listProjects(_id: string, q: { search?: string } = {}): Promise<RefoldProject[]> {
+    const s = (q.search ?? '').trim().toLowerCase();
+    return mockProject().project_name.toLowerCase().includes(s) ? [mockProject()] : [];
+  }
+  async getProject(_id: string, projectId: string): Promise<RefoldProject> { this.known(projectId); return mockProject(); }
+  async listProjectWorkflows(_id: string, projectId: string): Promise<ProjectWorkflowDef[]> { this.known(projectId); return MOCK_PROJECT_WORKFLOWS.map(normaliseWorkflowDef); }
+  async listProjectConfigIds(id: string, projectId: string): Promise<string[]> {
+    this.known(projectId);
     const s = await this.store.load();
-    const k = this.cfgKey(id, slug, configId);
-    s.configs[k] ??= { slug, config_id: configId, ...(opts.connectionId ? { connection_id: opts.connectionId } : {}), fields: {}, workflows: {} };
+    return Object.values(s.configs).filter((c) => c.project_id === projectId).map((c) => c.config_id);
+  }
+  async getProjectConfig(id: string, projectId: string, configId?: string): Promise<ProjectConfig> {
+    this.known(projectId);
+    const cid = configId || id;
+    const d = (await this.store.load()).configs[this.cfgKey(id, projectId, cid)];
+    if (!d) throw new RefoldError(404, 'REFOLD_NOT_FOUND', `Refold could not find the config "${cid}"`);
+    return this.view(d);
+  }
+  async getOrCreateProjectConfig(id: string, projectId: string, opts: { configId?: string; connections?: Record<string, string | null> } = {}): Promise<ProjectConfig> {
+    this.known(projectId);
+    const cid = opts.configId || id;
+    const s = await this.store.load();
+    const k = this.cfgKey(id, projectId, cid);
+    s.configs[k] ??= { project_id: projectId, config_id: cid, connections: { ...(opts.connections ?? {}) }, fields: {}, workflows: {} };
     await this.store.save(s);
     return this.view(s.configs[k]!);
   }
-  async putConfig(id: string, req: PutConfigRequest, _opts: ConfigOpts = {}): Promise<RefoldConfig> {
-    this.requireJira(req.slug);
+  async putProjectConfig(id: string, req: PutProjectConfigRequest): Promise<ProjectConfig> {
+    this.known(req.projectId);
     const s = await this.store.load();
-    const d = s.configs[this.cfgKey(id, req.slug, req.configId)];
+    const d = s.configs[this.cfgKey(id, req.projectId, req.configId)];
     if (!d) throw new RefoldError(404, 'REFOLD_NOT_FOUND', `Refold could not find the config "${req.configId}"`);
-    // Like Refold: only fields the template declares are kept.
-    d.fields = Object.fromEntries(Object.entries(req.fields).filter(([f]) => MOCK_JIRA_TEMPLATE.fields.includes(f)));
+    // Like Refold: only fields the project declares are kept, and the set is replaced.
+    const declared = new Set(MOCK_PROJECT_FIELDS.map((f) => f._id));
+    d.fields = Object.fromEntries(Object.entries(req.fields).filter(([f]) => declared.has(f)));
     d.workflows = {};
     for (const w of req.workflows) {
-      const t = MOCK_JIRA_TEMPLATE.workflows.find((x) => x.id === w.id);
-      if (t) d.workflows[w.id] = { enabled: w.enabled, fields: Object.fromEntries(Object.entries(w.fields ?? {}).filter(([f]) => t.fields.includes(f))) };
+      const def = MOCK_PROJECT_WORKFLOWS.find((x) => x.id === w.id);
+      if (def) d.workflows[w.id] = { enabled: w.enabled, fields: Object.fromEntries(Object.entries(w.fields ?? {}).filter(([f]) => def.fields.some((x) => x._id === f))) };
     }
+    if (req.connections) d.connections = { ...d.connections, ...req.connections };
     await this.store.save(s);
     return this.view(d);
   }
-  async getConfig(id: string, slug: string, configId: string, _opts: ConfigOpts = {}): Promise<RefoldConfig> {
-    this.requireJira(slug);
+  async setProjectWorkflowEnabled(id: string, projectId: string, configId: string, workflowId: string, enabled: boolean): Promise<void> {
+    this.known(projectId);
     const s = await this.store.load();
-    const d = s.configs[this.cfgKey(id, slug, configId)];
+    const d = s.configs[this.cfgKey(id, projectId, configId)];
     if (!d) throw new RefoldError(404, 'REFOLD_NOT_FOUND', `Refold could not find the config "${configId}"`);
-    return this.view(d);
+    if (!MOCK_PROJECT_WORKFLOWS.some((w) => w.id === workflowId)) throw new RefoldError(404, 'REFOLD_NOT_FOUND', `Refold could not find the workflow "${workflowId}"`);
+    d.workflows[workflowId] = { enabled, fields: d.workflows[workflowId]?.fields ?? {} };
+    await this.store.save(s);
   }
   async listExecutions(): Promise<ExecutionItem[]> { return []; }
 }

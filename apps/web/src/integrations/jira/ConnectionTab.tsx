@@ -7,6 +7,7 @@ import { useToast } from '../../ui/Toast';
 import { Ago, fmtTime, JrSection } from './common';
 import { SetupDiagram } from './parts';
 import { jira, useJiraRefresh } from './rpc';
+import { useJiraOverview } from './refold';
 import { ConnectJiraPanel, RefoldConnections, type JiraRefold } from './RefoldConnection';
 
 export function ConnectionTab({ conn, goTab, rf }: { conn: Connection | null; goTab: (tab: string) => void; rf: JiraRefold }) {
@@ -14,6 +15,8 @@ export function ConnectionTab({ conn, goTab, rf }: { conn: Connection | null; go
   const refresh = useJiraRefresh();
   const [setup, setSetup] = useState<SetupMode | null>(conn?.setup ?? null);
   const [busy, setBusy] = useState(false);
+  const ov = useJiraOverview();
+  const project = ov.data?.mode === 'live' ? ov.data.project : null;
 
   if (!conn) {
     if (!rf.activeRefold) return <ConnectJiraPanel rf={rf} />;
@@ -55,6 +58,7 @@ export function ConnectionTab({ conn, goTab, rf }: { conn: Connection | null; go
       {conn.status === 'disconnected' && (
         <div className="jr-banner"><Banner tone="warning" icon={<span />}>Jira is disconnected, so syncing is paused for every project. <button type="button" className="jr-link" onClick={reconnect}>Reconnect</button> to resume.</Banner></div>
       )}
+      {project && <p className="jr-pj-cap" data-testid="refold-project-caption">Refold project: <b>{project.name}</b></p>}
       <section className="card" style={{ maxWidth: 940 }} data-testid="jira-connection-card">
         <div className="jr-card-h"><h2>{rf.hasRefold ? 'Connection via Refold' : 'Connection'}</h2><span className="jr-grow" />
           {!rf.hasRefold && <>

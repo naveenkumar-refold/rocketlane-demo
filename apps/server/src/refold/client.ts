@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { RefoldError, mapRefoldStatus } from './errors.js';
-import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecutionItem, PutConfigRequest, RefoldConfig, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, DeleteOptions, LinkedAccount, RefoldBackend } from './types.js';
+import { normaliseProjectConfig, normaliseWorkflowDef } from './project-model.js';
+import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecutionItem, ProjectConfig, ProjectWorkflowDef, PutProjectConfigRequest, RefoldProject, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, DeleteOptions, LinkedAccount, RefoldBackend } from './types.js';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const TOKEN_SAFETY_MS = 60_000;
@@ -247,32 +248,61 @@ export class LiveRefoldClient implements RefoldBackend {
     return { nodeStatus: String(r.node_status ?? 'Success'), httpStatus: typeof r.http_status === 'number' ? r.http_status : undefined, data: r.data, pagination: r.pagination, raw: r };
   }
 
-  // ---------------------------------------------------------------- user-config
+  // ---------------------------------------------------------------- projects
 
-  private cfgHeaders(accountId: string, connectionId?: string): Record<string, string> {
-    return { ...this.acct(accountId, connectionId), disable_field_options: 'true' };
+  private acctHeaders(accountId: string): Record<string, string> { return { ...this.orgKey(), linked_account_id: accountId }; }
+  private pid = (id: string) => encodeURIComponent(id);
+
+  /** GET /api/v2/public/projects?search= (paged `docs`; up to 4 pages of 50). */
+  async listProjects(accountId: string, q: { search?: string } = {}): Promise<RefoldProject[]> {
+    const out: RefoldProject[] = [];
+    for (let page = 1; page <= 4; page++) {
+      const r = await this.request<{ docs?: RefoldProject[]; hasNextPage?: boolean }>('GET', '/api/v2/public/projects', { headers: this.acctHeaders(accountId), query: { page: String(page), limit: '50', search: q.search || undefined } });
+      out.push(...(r.docs ?? []));
+      if (!r.hasNextPage) break;
+    }
+    return out;
   }
-  private normaliseConfig(c: Partial<RefoldConfig>): RefoldConfig {
-    return { ...c, config_id: String(c.config_id ?? ''), fields: c.fields ?? [], workflows: (c.workflows ?? []).map((w) => ({ ...w, fields: w.fields ?? [] })) } as RefoldConfig;
+
+  /** GET /api/v2/public/projects/{id} */
+  getProject(accountId: string, projectId: string): Promise<RefoldProject> {
+    return this.request<RefoldProject>('GET', `/api/v2/public/projects/${this.pid(projectId)}`, { headers: this.acctHeaders(accountId) });
+  }
+
+  /** GET /api/v2/public/projects/{id}/workflows */
+  async listProjectWorkflows(accountId: string, projectId: string): Promise<ProjectWorkflowDef[]> {
+    const r = await this.request<unknown>('GET', `/api/v2/public/projects/${this.pid(projectId)}/workflows`, { headers: this.acctHeaders(accountId) });
+    return (Array.isArray(r) ? r : []).map(normaliseWorkflowDef);
+  }
+
+  /** GET /api/v2/workflow-service/public/projects/{id}/configs */
+  async listProjectConfigIds(accountId: string, projectId: string): Promise<string[]> {
+    const r = await this.request<unknown>('GET', `/api/v2/workflow-service/public/projects/${this.pid(projectId)}/configs`, { headers: this.acctHeaders(accountId) });
+    return (Array.isArray(r) ? r : []).map((c) => String((c as { config_id?: unknown }).config_id ?? '')).filter(Boolean);
+  }
+
+  /** GET .../projects/{id}/config (the default config, = the linked account id) or .../config/{configId}. 404 when it doesn't exist yet. */
+  async getProjectConfig(accountId: string, projectId: string, configId?: string): Promise<ProjectConfig> {
+    const suffix = configId && configId !== accountId ? `/${this.pid(configId)}` : '';
+    const r = await this.request<unknown>('GET', `/api/v2/workflow-service/public/projects/${this.pid(projectId)}/config${suffix}`, { headers: this.acctHeaders(accountId) });
+    return normaliseProjectConfig(r, projectId, configId ?? accountId);
   }
 
   /** POST /api/v2/public/config: get-or-create. */
-  async getOrCreateConfig(accountId: string, slug: string, configId: string, opts: ConfigOpts = {}): Promise<RefoldConfig> {
-    return this.normaliseConfig(await this.request<RefoldConfig>('POST', '/api/v2/public/config', { headers: this.cfgHeaders(accountId, opts.connectionId), body: { slug, config_id: configId } }));
+  async getOrCreateProjectConfig(accountId: string, projectId: string, opts: { configId?: string; connections?: Record<string, string | null> } = {}): Promise<ProjectConfig> {
+    const body = { project_id: projectId, ...(opts.configId ? { config_id: opts.configId } : {}), ...(opts.connections ? { connections: opts.connections } : {}) };
+    return normaliseProjectConfig(await this.request<unknown>('POST', '/api/v2/public/config', { headers: this.acctHeaders(accountId), body }), projectId, opts.configId ?? accountId);
   }
 
   /** PUT /api/v2/public/config: replaces the config's fields and workflows. */
-  async putConfig(accountId: string, req: PutConfigRequest, opts: ConfigOpts = {}): Promise<RefoldConfig> {
-    return this.normaliseConfig(await this.request<RefoldConfig>('PUT', '/api/v2/public/config', {
-      headers: this.cfgHeaders(accountId, opts.connectionId), body: { slug: req.slug, config_id: req.configId, fields: req.fields, workflows: req.workflows },
-    }));
+  async putProjectConfig(accountId: string, req: PutProjectConfigRequest): Promise<ProjectConfig> {
+    const body = { project_id: req.projectId, config_id: req.configId, fields: req.fields, workflows: req.workflows, ...(req.connections ? { connections: req.connections } : {}) };
+    return normaliseProjectConfig(await this.request<unknown>('PUT', '/api/v2/public/config', { headers: this.acctHeaders(accountId), body }), req.projectId, req.configId);
   }
 
-  /** GET /api/v2/public/slug/{slug}/config/{configId}. */
-  async getConfig(accountId: string, slug: string, configId: string, opts: ConfigOpts = {}): Promise<RefoldConfig> {
-    return this.normaliseConfig(await this.request<RefoldConfig>('GET', `/api/v2/public/slug/${encodeURIComponent(slug)}/config/${encodeURIComponent(configId)}`, {
-      headers: this.cfgHeaders(accountId), query: { connection_id: opts.connectionId },
-    }));
+  /** PATCH .../projects/{id}/config/{configId}/workflows/{workflowId} */
+  async setProjectWorkflowEnabled(accountId: string, projectId: string, configId: string, workflowId: string, enabled: boolean): Promise<void> {
+    await this.request<unknown>('PATCH', `/api/v2/workflow-service/public/projects/${this.pid(projectId)}/config/${this.pid(configId)}/workflows/${this.pid(workflowId)}`, { headers: this.acctHeaders(accountId), body: { enabled } });
   }
 
   /** GET /api/v2/public/execution (paged `docs`). */

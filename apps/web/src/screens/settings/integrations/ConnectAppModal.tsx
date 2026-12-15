@@ -36,7 +36,7 @@ type Phase = 'form' | 'waiting' | 'closed';
  * Connect (or Reconnect) one Refold app in place of Refold's hosted portal: asks for the app's connection fields,
  * has the server get the authorization URL, opens it in a popup and polls until the new connection shows up.
  */
-export function ConnectAppModal({ app, connection, onClose, onConnected, reconnect: forceReconnect }: { app: RefoldApp; connection?: ConnectedAccount; onClose: () => void; onConnected?: () => void; reconnect?: boolean }) {
+export function ConnectAppModal({ app, connection, onClose, onConnected, reconnect: forceReconnect, authProfileId }: { app: RefoldApp; connection?: ConnectedAccount; onClose: () => void; onConnected?: () => void; reconnect?: boolean; authProfileId?: string | null }) {
   const qc = useQueryClient();
   const toast = useToast();
   const formId = useId();
@@ -55,9 +55,10 @@ export function ConnectAppModal({ app, connection, onClose, onConnected, reconne
 
   useEffect(() => {
     if (!form) return;
-    const mine = connection?.auth_profile_id && form.profiles.some((p) => p.id === connection.auth_profile_id) ? connection.auth_profile_id : undefined;
+    const has = (id?: string | null) => (id && form.profiles.some((p) => p.id === id) ? id : undefined);
+    const mine = has(connection?.auth_profile_id) ?? has(authProfileId);
     setProfileId(mine ?? (form.profiles.find((p) => p.isDefault) ?? form.profiles[0])?.id ?? null);
-  }, [form, connection]);
+  }, [form, connection, authProfileId]);
 
   const stop = () => { if (timer.current) clearInterval(timer.current); timer.current = null; };
   const closePopup = () => { try { popup.current?.close(); } catch { /* already gone */ } popup.current = null; };

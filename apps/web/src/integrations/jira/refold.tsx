@@ -3,14 +3,16 @@ import { CloudUpload } from 'lucide-react';
 import { api } from '../../api';
 import { post } from '../../data/hooks';
 
-export interface JiraOverviewConcept { key: string; prototype: string; refold: string; location: string }
+export interface JiraOverviewConcept { key: string; prototype: string; refold: string; location: string; /** Keys of the bindings that carry this concept; empty = Refold actions or local. */ bindingKeys?: string[] }
 export interface JiraOverviewConfig {
   configId: string; scope: 'workspace' | 'project'; projectId?: number; projectName?: string;
   pushStatus: 'synced' | 'local-only' | 'error'; missingFields: string[]; lastPushedAt: string | null; error?: string;
 }
+export interface ProjectBinding { key: string; kind: 'field' | 'workflow'; label: string; expectedName: string; boundId: string | null; boundName: string | null }
 export interface JiraOverview {
   mode: 'mock' | 'live'; backend: 'fake' | 'refold';
   connection: { connectionId: string; site: string; identifier: string; profileName: string; status: string; connectedAt: string } | null;
+  project?: { id: string; name: string } | null; bindings?: ProjectBinding[];
   concepts: JiraOverviewConcept[]; configs: JiraOverviewConfig[]; actionsAvailable: string[];
 }
 

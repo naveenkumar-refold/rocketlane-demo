@@ -37,7 +37,14 @@ export async function refoldJiraConnection(db: DB, settings?: RefoldSettings): P
   const load = async () => {
     const app = await client.getApplication(s.linkedAccountId, JIRA_SLUG);
     const accounts = app.connected_accounts ?? [];
-    const a = accounts.find((c) => (c.status ?? 'active') === 'active') ?? accounts[0];
+    // The project config's chosen Jira connection wins when it is set (and still exists).
+    let chosen: string | null = null;
+    try {
+      const { lookupProject, getConfigOrNull } = await import('./project.js');
+      const project = await lookupProject(s, client);
+      chosen = (await getConfigOrNull(client, s.linkedAccountId, project._id, s.linkedAccountId))?.connections?.[JIRA_SLUG] ?? null;
+    } catch { /* no project / not reachable: fall back to the first active connection */ }
+    const a = (chosen ? accounts.find((c) => c.connection_id === chosen) : undefined) ?? accounts.find((c) => (c.status ?? 'active') === 'active') ?? accounts[0];
     if (!a) return null;
     let site: string;
     if (s.mode === 'mock') site = siteOf(a.site_name);

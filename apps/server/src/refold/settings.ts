@@ -7,6 +7,7 @@ export interface HasDb { db: DB }
 
 export const SETTINGS_KEY = 'refold';
 export const DEFAULT_BASE_URL = 'https://rocketlane.refold.ai';
+export const DEFAULT_PROJECT_NAME = 'Rocketlane - Jira Integration';
 
 export const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
@@ -34,6 +35,8 @@ export async function loadSettingsDb(db: DB): Promise<RefoldSettings> {
     environment: s.environment ?? 'test',
     linkedAccountId: s.linkedAccountId || `rocketlane-${slugify(company) || 'workspace'}`,
     linkedAccountName: s.linkedAccountName || company,
+    projectId: s.projectId ?? '',
+    projectName: s.projectName || DEFAULT_PROJECT_NAME,
   };
   return withEnv(merged);
 }

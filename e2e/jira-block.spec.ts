@@ -11,7 +11,7 @@ test('Integrations page: no Advanced Jira hero; the Jira card opens the Jira pag
   await expect(page).toHaveURL(/\/settings\/integrations\/jira$/);
   await expect(page.getByRole('heading', { name: 'Jira', exact: true })).toBeVisible();
   await expect(page.getByTestId('jira-stepper')).toBeVisible();
-  for (const t of ['Connection', 'Logs', 'Refold mapping']) await expect(page.getByRole('tab', { name: t })).toBeVisible();
+  for (const t of ['Connection', 'Logs', 'Refold project']) await expect(page.getByRole('tab', { name: t })).toBeVisible();
 });
 
 test('Jira card is keyboard accessible and other cards do not navigate', async ({ page }) => {
@@ -31,13 +31,13 @@ test('old advanced-jira URLs redirect, tabs included', async ({ page }) => {
   await expect(page).toHaveURL(/\/settings\/integrations\/jira\/logs$/);
 });
 
-test('Jira page: Connect panel opens the Refold modal; Refold mapping tab degrades or renders', async ({ page, admin: _admin }) => {
+test('Jira page: Connect panel opens the Refold modal; Refold project tab degrades or renders', async ({ page, admin: _admin }) => {
   await page.goto('/settings/integrations/jira');
   await expect(page.getByTestId('jira-connect-panel')).toBeVisible();
-  await page.getByRole('tab', { name: 'Refold mapping' }).click();
-  await expect(page).toHaveURL(/\/jira\/refold$/);
-  // Either the server serves the overview (table + push) or the tab shows its empty state.
-  await expect(page.getByTestId('refold-mapping').or(page.getByTestId('refold-mapping-empty'))).toBeVisible();
+  await page.getByRole('tab', { name: 'Refold project' }).click();
+  await expect(page).toHaveURL(/\/jira\/project$/);
+  // Either the server serves the project view or the tab shows its empty state.
+  await expect(page.getByTestId('refold-project').or(page.getByTestId('refold-project-empty'))).toBeVisible();
 });
 
 test('Refold connection on the Jira card: Disconnect is danger-coloured, Reconnect is warning-coloured', async ({ page }) => {

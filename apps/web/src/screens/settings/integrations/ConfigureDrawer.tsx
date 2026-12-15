@@ -7,9 +7,9 @@ import { Field } from '../../../ui/Field';
 import { Select } from '../../../ui/Select';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { TextInput } from '../../../ui/TextInput';
-import { saveRefoldSettings, testRefold, type RefoldDraft, type RefoldSettings, type TestResult } from './api';
+import { saveRefoldSettings, testRefold, useRefoldProjects, type RefoldDraft, type RefoldSettings, type TestResult } from './api';
 
-const toDraft = (s: RefoldSettings): RefoldDraft => ({ mode: s.mode, baseUrl: s.baseUrl, apiKey: '', environment: s.environment, linkedAccountId: s.linkedAccountId, linkedAccountName: s.linkedAccountName });
+const toDraft = (s: RefoldSettings): RefoldDraft => ({ mode: s.mode, baseUrl: s.baseUrl, apiKey: '', environment: s.environment, linkedAccountId: s.linkedAccountId, linkedAccountName: s.linkedAccountName, projectId: s.projectId ?? '', projectName: s.projectName ?? 'Rocketlane - Jira Integration' });
 
 /** Configure the Refold connection: mode, base URL, Org API key (write-only), environment and linked account. */
 export function ConfigureDrawer({ open, settings, onClose, onSaved }: { open: boolean; settings: RefoldSettings; onClose: () => void; onSaved: (s: RefoldSettings) => void }) {
@@ -20,6 +20,10 @@ export function ConfigureDrawer({ open, settings, onClose, onSaved }: { open: bo
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { if (open) { setD(toDraft(settings)); setTest(null); setError(null); } }, [open, settings]);
   const set = <K extends keyof RefoldDraft>(k: K, v: RefoldDraft[K]) => { setD((x) => ({ ...x, [k]: v })); setTest(null); };
+  const live = d.mode === 'live' && settings.apiKeySet;
+  const projects = useRefoldProjects(open && live);
+  const projectOpts = (projects.data ?? []).map((p) => ({ value: p.id, label: p.name, description: `${p.environment} · ${p.apps.length} apps` }));
+  const pickProject = (id: string) => { const p = projects.data?.find((x) => x.id === id); setD((x) => ({ ...x, projectId: id, projectName: p?.name ?? x.projectName })); setTest(null); };
   const env = (k: 'baseUrl' | 'apiKey' | 'linkedAccountId') => settings.envOverrides.includes(k);
   const envHelp = (k: 'baseUrl' | 'apiKey' | 'linkedAccountId', help: string) => (env(k) ? 'Set by an environment variable (REFOLD_*) and cannot be changed here.' : help);
 
@@ -59,6 +63,19 @@ export function ConfigureDrawer({ open, settings, onClose, onSaved }: { open: bo
             {(f) => <TextInput id={f.id} value={d.linkedAccountName} onChange={(e) => set('linkedAccountName', e.target.value)} />}
           </Field>
         </div>
+
+        <Field label="Refold project" help="The Refold project whose apps, config fields and workflows the Jira block uses. Looked up by name when no project is picked.">
+          {(f) => (
+            <div className="rf-form">
+              {live && projects.data && projects.data.length > 0 && (
+                <Select id={f.id} aria-label="Refold project" searchable value={d.projectId || null} onChange={pickProject} placeholder="Pick a project…" options={projectOpts} />
+              )}
+              <TextInput id={live && projects.data?.length ? undefined : f.id} aria-label="Refold project name" aria-describedby={f.describedBy} value={d.projectName} placeholder="Rocketlane - Jira Integration"
+                onChange={(e) => setD((x) => ({ ...x, projectName: e.target.value, projectId: '' }))} />
+              {live && projects.isError && <span className="field-help">Could not list projects: {(projects.error as Error).message}. Type the project name instead.</span>}
+            </div>
+          )}
+        </Field>
 
         <div className="rf-test">
           <Button variant={test?.ok ? 'success' : 'secondary'} leading={<PlugZap size={15} />} loading={testing} onClick={runTest}>Test connection</Button>
