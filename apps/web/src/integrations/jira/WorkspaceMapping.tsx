@@ -1,3 +1,4 @@
+import { RefoldCaption } from './refold';
 import { useEffect, useState } from 'react';
 import type { Mapping } from '@rl/shared';
 import { Banner } from '../../ui/Banner';
@@ -38,7 +39,7 @@ export function WorkspaceMapping({ site }: { site: string }) {
   };
   return (
     <div className="jr-mapwrap" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div><h2 style={{ fontSize: 'var(--fs-section)', fontWeight: 600, margin: '0 0 4px' }}>Mapping</h2><p className="jr-lead" style={{ margin: 0 }}>How every project maps to Jira: the space, structure, field mapping and sync rules.</p></div>
+      <div><h2 style={{ fontSize: 'var(--fs-section)', fontWeight: 600, margin: '0 0 4px' }}>Mapping</h2><p className="jr-lead" style={{ margin: 0 }}>How every project maps to Jira: the space, structure, field mapping and sync rules.</p><RefoldCaption where="workspace default config" /></div>
       <MappingEditor value={draft} onChange={setDraft} setup="single" site={site} />
       {errors.length > 0 && draft.spaceKey && <div className="jr-banner"><Banner tone="danger" icon={<span />}>{errors.length === 1 ? errors[0]!.message : `${errors.length} things need fixing before this can be saved. Start with: ${errors[0]!.message}`}</Banner></div>}
       <div className="jr-actions"><Button disabled={!dirty || !draft.spaceKey || errors.length > 0} loading={saving} onClick={save}>Save changes</Button></div>

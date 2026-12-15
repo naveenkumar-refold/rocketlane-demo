@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle, Loader2, Plug, RefreshCw } from 'lucide-react';
 import { Banner } from '../../../ui/Banner';
 import { Button } from '../../../ui/Button';
 import { Field } from '../../../ui/Field';
@@ -36,13 +36,13 @@ type Phase = 'form' | 'waiting' | 'closed';
  * Connect (or Reconnect) one Refold app in place of Refold's hosted portal: asks for the app's connection fields,
  * has the server get the authorization URL, opens it in a popup and polls until the new connection shows up.
  */
-export function ConnectAppModal({ app, connection, onClose }: { app: RefoldApp; connection?: ConnectedAccount; onClose: () => void }) {
+export function ConnectAppModal({ app, connection, onClose, onConnected, reconnect: forceReconnect }: { app: RefoldApp; connection?: ConnectedAccount; onClose: () => void; onConnected?: () => void; reconnect?: boolean }) {
   const qc = useQueryClient();
   const toast = useToast();
   const formId = useId();
   const q = useConnectForm(app.slug);
   const form = q.data;
-  const reconnect = Boolean(connection);
+  const reconnect = Boolean(connection) || Boolean(forceReconnect);
   const [values, setValues] = useState<Record<string, string>>({});
   const [profileId, setProfileId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -67,6 +67,7 @@ export function ConnectAppModal({ app, connection, onClose }: { app: RefoldApp; 
     done.current = true; stop(); closePopup();
     void qc.invalidateQueries({ queryKey: ['refold'] });
     toast.show(`${app.name} connected`, 'success');
+    onConnected?.();
     onClose();
   };
   const cancel = () => { stop(); closePopup(); onClose(); };
@@ -132,7 +133,7 @@ export function ConnectAppModal({ app, connection, onClose }: { app: RefoldApp; 
       actions={waiting ? <Button variant="secondary" onClick={cancel}>Cancel</Button> : <>
         <Button variant="secondary" onClick={cancel}>Cancel</Button>
         {phase === 'closed' ? <Button key="retry" onClick={() => { setError(null); setPhase('form'); }}>Try again</Button>
-          : <Button key="go" type="submit" form={formId} loading={busy} disabled={!form}>{reconnect ? 'Reconnect' : 'Connect'}</Button>}
+          : <Button key="go" type="submit" form={formId} variant={reconnect ? 'warning' : 'primary'} leading={reconnect ? <RefreshCw size={14} /> : <Plug size={14} />} loading={busy} disabled={!form}>{reconnect ? 'Reconnect' : 'Connect'}</Button>}
       </>}>
       {waiting ? (
         <div className="rf-waiting" role="status" data-testid="rf-waiting">

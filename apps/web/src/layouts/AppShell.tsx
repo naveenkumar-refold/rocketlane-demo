@@ -13,7 +13,7 @@ import './shell.css';
 
 const COLLAPSE_KEY = 'rl.sidebar.collapsed';
 const RECENT_KEY = 'rl.recentProjects';
-const ADVANCED_JIRA = '/settings/integrations/advanced-jira';
+const JIRA_PAGE = '/settings/integrations/jira';
 
 interface ProjectRow { projectId: number; name: string; logo: { text: string; color: string } }
 
@@ -68,7 +68,7 @@ export function AppShell() {
   const toggle = () => setCollapsed((c) => { const n = !c; try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const name = me.data ? `${me.data.firstName} ${me.data.lastName}` : 'Account';
   const workspace = lookups.data?.companies.find((c) => c.isAccountCompany)?.name ?? 'Rocketlane';
-  const onJira = pathname.startsWith(ADVANCED_JIRA);
+  const onJira = pathname.startsWith(JIRA_PAGE);
   const onSettings = pathname.startsWith('/settings') && !onJira;
   const projectsActive = pathname === '/projects' || pathname === '/projects/new';
   return (
@@ -101,7 +101,7 @@ export function AppShell() {
           )}
           <NavItem to="/tasks" label="Tasks" icon={<ListChecks size={18} />} active={pathname.startsWith('/tasks')} collapsed={collapsed} />
           <NavItem to="/templates" label="Templates" icon={<LayoutDashboard size={18} />} active={pathname.startsWith('/templates')} collapsed={collapsed} />
-          <NavItem to={ADVANCED_JIRA} label="Integrations" icon={<Plug size={18} />} active={onJira} collapsed={collapsed} />
+          <NavItem to="/settings/integrations" label="Integrations" icon={<Plug size={18} />} active={onJira} collapsed={collapsed} />
         </div>
         <div className="nav-group nav-bottom">
           <NavItem to="/settings/integrations" label="Settings" icon={<Settings size={18} />} active={onSettings} collapsed={collapsed} />

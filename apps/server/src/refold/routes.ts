@@ -4,6 +4,8 @@ import { badRequest, RlError } from '../lib/errors.js';
 import { LiveRefoldClient } from './client.js';
 import { RefoldError } from './errors.js';
 import { connectedPage, consentPage, deniedPage, expiredPage, finishOAuthSession, MockRefold, openOAuthCode } from './mock.js';
+import { jiraRefoldRoutes } from './jira-routes.js';
+import { onJiraConnectionChanged } from './jira-connection.js';
 import { loadSettings, loadStoredSettings, saveSettings, toView, withEnv } from './settings.js';
 import type { ConnectForm, RefoldBackend, RefoldSettings } from './types.js';
 
@@ -127,15 +129,20 @@ export async function refoldPlugin(app: FastifyInstance) {
       const s = await loadSettings(app);
       const backend = backendFor(s, req);
       const form = await backend.getConnectForm(s.linkedAccountId, slug, authType);
-      return backend.connect(s.linkedAccountId, form, checkConnect(form, req.body));
+      const result = await backend.connect(s.linkedAccountId, form, checkConnect(form, req.body));
+      if (slug === 'jira' && 'connected' in result) await onJiraConnectionChanged(app.db);
+      return result;
     });
 
     r.delete<{ Params: { slug: string; connectionId?: string } }>('/app/refold/applications/:slug/connections/:connectionId?', async (req) => {
       if (!SLUG.test(req.params.slug)) throw badRequest('invalid application slug', 'slug');
       const s = await loadSettings(app);
       await backendFor(s, req).deleteIntegration(s.linkedAccountId, req.params.slug, { connectionId: req.params.connectionId });
+      if (req.params.slug === 'jira') await onJiraConnectionChanged(app.db);
       return { ok: true };
     });
+
+    await jiraRefoldRoutes(r);
   });
 
   // ---- mock OAuth consent page (codes only exist in mock state, so these are inert in live mode)

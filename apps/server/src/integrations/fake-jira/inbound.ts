@@ -12,7 +12,8 @@ import {
 import { changedRows, jiraValue, rlValue, toRlPatch, type Note, type RlPatch } from './fieldsync.js';
 import { evalGroup } from './rules.js';
 import { loadObj, objName } from './rlobj.js';
-import * as store from './store.js';
+import { jiraBackend, type JiraBackend } from './backend.js';
+import type { WorkItemRow } from './store.js';
 
 /** Inbound sync: Jira-side changes (changelog rows with source 'jira') -> Rocketlane, through the domain services as the integration actor. */
 
@@ -20,7 +21,7 @@ const quoted = (s: string) => `“${s}”`;
 const READONLY = ['key', 'created', 'resolved'];
 
 async function readCtx(db: DB) {
-  const jiraUsers = await db.select().from(schema.fjUsers);
+  const jiraUsers = await (await jiraBackend(db)).listUsers();
   const rlUsers = await db.select({ email: schema.users.email }).from(schema.users);
   const rlEmails = new Set(rlUsers.map((u) => u.email.toLowerCase()));
   return {
@@ -63,7 +64,7 @@ async function logNotes(pc: PCtx, notes: Note[]) {
 export async function applyReadonlyFields(pc: PCtx, link: ItemLinkRow, level: Level, rlType: RlObjectType, rlId: number): Promise<void> {
   const rows = (pc.mapping.fieldMaps[level] ?? []).filter((r) => READONLY.includes(r.jiraField));
   if (!rows.length) return;
-  const item = await store.getWorkItem(pc.env.db, link.jiraKey);
+  const item = await (await jiraBackend(pc.env.db)).getCachedWorkItem(link.jiraKey);
   if (!item) return;
   const lk = await loadLookups(pc.env.db);
   const rc = await readCtx(pc.env.db);
@@ -72,7 +73,7 @@ export async function applyReadonlyFields(pc: PCtx, link: ItemLinkRow, level: Le
 }
 
 /** Apply Jira changes to the linked Rocketlane object. */
-async function applyToLink(env: Env, link: ItemLinkRow, changedKeys: string[], item: store.WorkItemRow) {
+async function applyToLink(env: Env, link: ItemLinkRow, changedKeys: string[], item: WorkItemRow) {
   const pc = await loadPCtx(env, link.projectId);
   if (!pc || !canWriteRl(pc.mapping)) return;
   const rlType = link.rlType as RlObjectType;
@@ -101,8 +102,8 @@ async function applyToLink(env: Env, link: ItemLinkRow, changedKeys: string[], i
 }
 
 // ---------------------------------------------------------------- inbound rule
-async function jiraGetter(db: DB, item: store.WorkItemRow, rc: Awaited<ReturnType<typeof readCtx>>) {
-  const fields = await store.listFields(db, item.spaceKey, item.type);
+async function jiraGetter(db: DB, item: WorkItemRow, rc: Awaited<ReturnType<typeof readCtx>>) {
+  const fields = await (await jiraBackend(db)).listFields(item.spaceKey, item.type);
   return (field: string): unknown => {
     switch (field) {
       case 'labels': return jiraValue(item, 'labels', rc.read);
@@ -119,20 +120,21 @@ async function jiraGetter(db: DB, item: store.WorkItemRow, rc: Awaited<ReturnTyp
   };
 }
 
-async function ancestors(db: DB, item: store.WorkItemRow): Promise<string[]> {
+async function ancestors(db: DB, item: WorkItemRow): Promise<string[]> {
+  const jira = await jiraBackend(db);
   const out: string[] = [];
   let k = item.parentKey;
-  while (k && out.length < 6) { out.push(k); k = (await store.getWorkItem(db, k))?.parentKey ?? null; }
+  while (k && out.length < 6) { out.push(k); k = (await jira.getCachedWorkItem(k))?.parentKey ?? null; }
   return out;
 }
 
-async function tryInboundCreate(env: Env, item: store.WorkItemRow): Promise<void> {
+async function tryInboundCreate(env: Env, item: WorkItemRow): Promise<void> {
   const db = env.db;
   const conn = await connectionRow(db);
   const plinks = (await allProjectLinks(db)).filter((l) => l.spaceKey === item.spaceKey);
   if (!plinks.length) return;
   const rc = await readCtx(db);
-  const types = await store.listWorkTypes(db, item.spaceKey);
+  const types = await (await jiraBackend(db)).listWorkTypes(item.spaceKey);
   const lvl = types.find((t) => t.name === item.type)?.level;
   if (lvl === undefined || lvl > 0) return;           // Epics and above never come back as tasks
 
@@ -197,12 +199,13 @@ async function processChanges(env: Env): Promise<number> {
   if (!pending.length) return 0;
   const conn = await connectionRow(db);
   const connected = conn?.status === 'connected';
+  const jira = await jiraBackend(db);
   let n = 0;
   for (const row of pending) {
     await db.update(schema.fjChangelog).set({ processed: true }).where(eq(schema.fjChangelog.id, row.id));
     if (row.source !== 'jira') continue;                       // our own writes never come back
     const links = await getItemLinksByKey(db, row.key, ['TASK', 'SUBTASK', 'PHASE', 'PROJECT']);
-    const item = await store.getWorkItem(db, row.key);
+    const item = await jira.getCachedWorkItem(row.key);
     if (!item) continue;
     if (!connected) {
       if (links.length) {

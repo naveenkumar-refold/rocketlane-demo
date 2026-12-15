@@ -8,6 +8,7 @@ import { TextInput } from '../../ui/TextInput';
 import { Toggle } from '../../ui/Toggle';
 import { useGet, useLookups } from '../../data/hooks';
 import { JrSection } from './common';
+import { RefoldCaption } from './refold';
 import { useJira } from './rpc';
 import { typesOf } from './structure';
 
@@ -102,6 +103,7 @@ export function RulesTab({ m, onChange, spaceLabel, taskType }: { m: Mapping; on
   return (
     <>
       <JrSection title="Rocketlane → Jira" lead={`Which tasks get a ${taskType} in Jira. Conditions use Rocketlane task fields, including custom fields.`}>
+        <RefoldCaption where="workflow rocketlane_to_jira · rules" />
         {jOnly ? unavailable('this mapping syncs Jira → Rocketlane only.') : (
           <>
             <div className="jr-rule">
@@ -122,6 +124,7 @@ export function RulesTab({ m, onChange, spaceLabel, taskType }: { m: Mapping; on
         )}
       </JrSection>
       <JrSection title="Jira → Rocketlane" lead="Which new or updated Jira work items become Rocketlane tasks. Conditions use Jira fields, including custom fields." id="jr-inbound">
+        <RefoldCaption where="workflow jira_to_rocketlane · rules" />
         {rlOnly ? unavailable('this mapping syncs Rocketlane → Jira only.') : (
           <>
             <label className="jr-switch"><Toggle checked={r.in.enabled} onChange={(v) => setIn({ enabled: v })} label="Create Rocketlane tasks from Jira work items" />Create Rocketlane tasks from Jira work items</label>

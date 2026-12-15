@@ -1,10 +1,4 @@
 .int-wrap { display: flex; flex-direction: column; gap: 20px; }
-.int-hero { display: flex; align-items: center; gap: 20px; padding: 24px; color: inherit; text-decoration: none; border-left: 4px solid #2684ff; }
-.int-hero-main { flex: 1; min-width: 0; }
-.int-hero-title { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: var(--fw-semibold); }
-.int-hero p { margin: 6px 0 0; color: var(--text-muted); max-width: 640px; line-height: 1.5; }
-.int-meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; font-size: var(--fs-sm); color: var(--text); }
-.int-meta b { color: var(--text-muted); font-weight: var(--fw-medium); margin-right: 4px; }
 .int-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 .int-mini { display: flex; gap: 14px; padding: 18px; color: inherit; text-decoration: none; align-items: flex-start; }
 .int-mini p { margin: 4px 0 0; color: var(--text-muted); font-size: var(--fs-sm); line-height: 1.45; }
@@ -55,7 +49,7 @@
 .rf-conns { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .rf-conns li { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 10px; background: var(--surface-2); border-radius: var(--radius); font-size: var(--fs-sm); }
 .rf-conn-info { display: flex; flex-direction: column; min-width: 0; flex: 1 1 210px; }
-.rf-conn-actions { display: flex; gap: 2px; flex: none; margin-left: auto; }
+.rf-conn-actions { display: flex; gap: 6px; flex: none; margin-left: auto; }
 .rf-conns strong { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .rf-conn-info > span { color: var(--text-muted); font-size: var(--fs-xs); }
 .rf-app-actions { display: flex; gap: 8px; margin-top: auto; }
@@ -73,3 +67,16 @@
 .rf-spin { animation: rf-spin 1s linear infinite; }
 @keyframes rf-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .rf-spin { animation-duration: 3s; } }
+
+/* Jira card in the catalog opens the Advanced Jira page: a stretched link covers the card; actions sit above it. */
+.rf-app { position: relative; }
+.rf-app-cover { color: inherit; text-decoration: none; }
+.rf-app-cover::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.rf-app-cover:focus-visible { outline: none; }
+.rf-app-cover:focus-visible::after { box-shadow: var(--focus-ring), 0 0 0 1px var(--accent); }
+.rf-app.is-link { cursor: pointer; }
+.rf-app.is-link:hover { border-color: #cfd2fa; }
+.rf-app.is-link .rf-conns, .rf-app.is-link .rf-app-actions { position: relative; z-index: 1; pointer-events: none; }
+.rf-app.is-link .rf-conns .btn, .rf-app.is-link .rf-app-actions .btn { pointer-events: auto; }
+.rf-tag { font-size: 11.5px; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-text); font-weight: var(--fw-medium); }
+.rf-app-tags { display: flex; gap: 6px; flex-wrap: wrap; }

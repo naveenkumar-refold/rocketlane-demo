@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, Link2, Plus, RefreshCw, Search, Settings2 } from 'lucide-react';
+import { AlertCircle, Link2, Plug, Plus, RefreshCw, Search, Settings2, Unplug } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Banner } from '../../../ui/Banner';
 import { Button } from '../../../ui/Button';
 import { EmptyState } from '../../../ui/EmptyState';
@@ -13,6 +14,8 @@ import { relTime } from '../webhooks/api';
 import { AppIcon } from './AppIcon';
 import { ConnectAppModal } from './ConnectAppModal';
 import { authLabel, disconnectApp, useRefoldApps, type ConnectedAccount, type RefoldApp } from './api';
+
+export const JIRA_PAGE = '/settings/integrations/jira';
 
 type Filter = 'all' | 'connected' | 'not';
 const FILTERS: Array<{ id: Filter; label: string }> = [{ id: 'all', label: 'All' }, { id: 'connected', label: 'Connected' }, { id: 'not', label: 'Not connected' }];
@@ -82,12 +85,12 @@ export function Catalog({ onConfigure }: { onConfigure: () => void }) {
       {shown.length > 0 && (
         <div className="rf-grid">
           {shown.map((a) => (
-            <article key={a.slug} className="card rf-app" data-testid={`rf-app-${a.slug}`} data-connected={a.connected}>
+            <article key={a.slug} className={cx('card rf-app', a.slug === 'jira' && 'is-link')} data-testid={`rf-app-${a.slug}`} data-connected={a.connected}>
               <header className="rf-app-head">
                 <AppIcon app={a} />
                 <div className="rf-app-name">
-                  <h3>{a.name}</h3>
-                  <span className="rf-auth">{authLabel(a.auth_type)}</span>
+                  <h3>{a.slug === 'jira' ? <Link to={JIRA_PAGE} className="rf-app-cover" aria-label="Open Jira: Advanced sync" data-testid="rf-jira-open">{a.name}</Link> : a.name}</h3>
+                  <span className="rf-app-tags"><span className="rf-auth">{authLabel(a.auth_type)}</span>{a.slug === 'jira' && <span className="rf-tag">Advanced sync</span>}</span>
                 </div>
                 {a.connected && (needsReconnect(a) ? <StatusPill kind="blocked" dot label="Needs reconnect" /> : <StatusPill kind="done" dot label="Connected" />)}
               </header>
@@ -103,8 +106,8 @@ export function Catalog({ onConfigure }: { onConfigure: () => void }) {
                           <span>{[c.auth_profile_name, c.connectedAt && `Connected ${relTime(Date.parse(c.connectedAt))}`].filter(Boolean).join(' · ')}</span>
                         </div>
                         <div className="rf-conn-actions">
-                          <Button size="sm" variant={ok ? 'ghost' : 'primary'} leading={<RefreshCw size={13} />} aria-label={`Reconnect ${who}`} onClick={() => setConnecting({ app: a, connection: c })}>Reconnect</Button>
-                          <Button size="sm" variant="ghost" aria-label={`Disconnect ${who}`} onClick={() => setTarget({ app: a, connection: c })}>Disconnect</Button>
+                          <Button size="sm" variant="warning" leading={<RefreshCw size={13} />} aria-label={`Reconnect ${who}`} onClick={() => setConnecting({ app: a, connection: c })}>Reconnect</Button>
+                          <Button size="sm" variant="danger-outline" leading={<Unplug size={13} />} aria-label={`Disconnect ${who}`} onClick={() => setTarget({ app: a, connection: c })}>Disconnect</Button>
                         </div>
                       </li>
                     );
@@ -113,7 +116,7 @@ export function Catalog({ onConfigure }: { onConfigure: () => void }) {
               )}
               {(!a.connected || a.has_multi_auth_enabled) && (
                 <footer className="rf-app-actions">
-                  <Button variant={a.connected ? 'secondary' : 'primary'} leading={<Plus size={15} />} onClick={() => setConnecting({ app: a })}>{a.connected ? 'Add connection' : 'Connect'}</Button>
+                  <Button variant={a.connected ? 'success' : 'primary'} leading={a.connected ? <Plus size={15} /> : <Plug size={15} />} onClick={() => setConnecting({ app: a })}>{a.connected ? 'Add connection' : 'Connect'}</Button>
                 </footer>
               )}
             </article>
@@ -124,7 +127,7 @@ export function Catalog({ onConfigure }: { onConfigure: () => void }) {
       {connecting && <ConnectAppModal app={connecting.app} connection={connecting.connection} onClose={() => setConnecting(null)} />}
 
       <Modal open={!!target} onClose={() => !removing && setTarget(null)} title={`Disconnect ${target?.app.name ?? ''}?`}
-        actions={<><Button variant="secondary" onClick={() => setTarget(null)} disabled={removing}>Cancel</Button><Button variant="danger" loading={removing} onClick={confirmRemove}>Disconnect</Button></>}>
+        actions={<><Button variant="secondary" onClick={() => setTarget(null)} disabled={removing}>Cancel</Button><Button variant="danger" leading={<Unplug size={14} />} loading={removing} onClick={confirmRemove}>Disconnect</Button></>}>
         <p className="rf-confirm">
           {target?.connection?.identifier ? <><b>{target.connection.identifier}</b> will be removed from {target.app.name}. </> : null}
           Rocketlane will lose access to {target?.app.name} through Refold until you connect it again.

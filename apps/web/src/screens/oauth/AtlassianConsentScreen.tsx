@@ -7,7 +7,7 @@ import { Select } from '../../ui/Select';
 import { jira, useJira, useJiraRefresh } from '../../integrations/jira/rpc';
 import '../../integrations/jira/jira.css';
 
-const BACK = '/settings/integrations/advanced-jira';
+const BACK = '/settings/integrations/jira';
 
 /** /oauth/atlassian/consent: a mock of Atlassian's authorization page. Accept connects (site picker, then a confirm step when switching sites). */
 export function AtlassianConsentScreen() {

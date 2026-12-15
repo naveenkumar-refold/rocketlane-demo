@@ -58,3 +58,7 @@
 .settings-nav { width: 248px; flex: none; padding: 20px 12px; overflow-y: auto; border-right: 1px solid var(--card-border); background: #fff; }
 .settings-nav .sb-full { width: 100%; padding: 0; overflow: visible; }
 .settings-title { margin: 0 0 14px 10px; font-size: 18px; font-weight: var(--fw-semibold); }
+
+.settings-nav { transition: width var(--dur) var(--ease); }
+.settings-nav.is-collapsed { width: 56px; padding: 12px 8px; overflow-x: hidden; }
+.settings-nav.is-collapsed .sb-full { width: 100%; }

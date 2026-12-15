@@ -5,6 +5,7 @@ import { schema, type DB } from '../../db/client.js';
 import type { EventBus } from '../../domain/bus.js';
 import type { ServiceContext } from '../../domain/context.js';
 import { INTEGRATION_ACCOUNT_EMAIL } from './constants.js';
+import { takeRecordedActions } from '../../refold/jira-actions.js';
 
 /** What the sync engine needs from the app. Set by FakeJiraProvider (the newest provider wins, one app per process in practice). */
 export interface Env { db: DB; bus: EventBus; config: Config }
@@ -22,7 +23,7 @@ export function getEnv(): Env {
  */
 let tail: Promise<unknown> = Promise.resolve();
 export function locked<T>(fn: () => Promise<T>): Promise<T> {
-  const run = tail.then(() => fn());
+  const run = tail.then(() => { takeRecordedActions(); return fn(); });   // each entry point starts with a clean list of Refold actions for its log rows
   tail = run.then(() => undefined, () => undefined);
   return run;
 }

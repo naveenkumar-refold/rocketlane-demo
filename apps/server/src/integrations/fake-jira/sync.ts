@@ -5,7 +5,7 @@ import { loadLookups, type Lookups } from '../../domain/lookups.js';
 import { connectionRow, getEnv, type Env } from './env.js';
 import { registerRetryHandler, type RetryOutcome } from './logs.js';
 import { evalGroup } from './rules.js';
-import * as store from './store.js';
+import { jiraBackend } from './backend.js';
 import { JiraRejected, NoTransitionPath, type WorkItemInput, type WorkItemRow } from './store.js';
 import {
   canWriteJira, deleteItemLink, deleteLinksOfProject, getItemLink, getProjectLinkRow, insertItemLink, levelOf, loadPCtx, log, phaseMapped,
@@ -22,7 +22,7 @@ export class ParentNotLinked extends Error {}
 const quoted = (s: string) => `“${s}”`;
 
 async function jiraEmails(db: DB): Promise<Set<string>> {
-  return new Set((await db.select().from(schema.fjUsers)).map((u) => u.email.toLowerCase()));
+  return new Set((await (await jiraBackend(db)).listUsers()).map((u) => u.email.toLowerCase()));
 }
 
 // ---------------------------------------------------------------- rules
@@ -143,7 +143,8 @@ export async function createWorkItemFor(pc: PCtx, rlType: RlObjectType, rlId: nu
   if (!obj) throw new Error('The Rocketlane object no longer exists');
   const name = objName(rlType, obj);
   const lk = await loadLookups(env.db);
-  const jfields = await store.listFields(env.db, pc.spaceKey, type);
+  const jira = await jiraBackend(env.db);
+  const jfields = await jira.listFields(pc.spaceKey, type);
   const emails = await jiraEmails(env.db);
   const built = buildJiraInput({
     lk, level, mapping: pc.mapping, obj, rows: pc.mapping.fieldMaps[level] ?? [], jfields, subject: quoted(name), forCreate: true,
@@ -154,7 +155,7 @@ export async function createWorkItemFor(pc: PCtx, rlType: RlObjectType, rlId: nu
   if (!input.summary) input.summary = name;
   if (o.actorName) input.description = `${input.description ? `${input.description}\n\n` : ''}Created from Rocketlane by ${o.actorName.replace(/\.$/, '')}.`;
   input.parentKey = await resolveParent(pc, level, obj, true);
-  const item = await store.createWorkItem(env.db, pc.spaceKey, type, input, 'integration');
+  const item = await jira.createWorkItem(pc.spaceKey, type, input, 'integration');
   const link = await insertItemLink(env.db, { rlType, rlId, projectId: pc.projectId, jiraKey: item.key, jiraType: item.type, spaceKey: pc.spaceKey, source: o.source });
   const notes = [...built.notes];
   if (built.status) notes.push(...(await transition(env, item.key, built.status, quoted(name))));
@@ -163,7 +164,7 @@ export async function createWorkItemFor(pc: PCtx, rlType: RlObjectType, rlId: nu
   if (!o.silent) await log(pc, { event, result: 'ok' });
   await applyReadonlyFields(pc, link, level, rlType, rlId);
   await touch(env, { link });
-  return { link, item: (await store.getWorkItem(env.db, item.key))!, event };
+  return { link, item: (await jira.getCachedWorkItem(item.key))!, event };
 }
 
 /** Subtasks follow their task: create work items for existing subtasks once the task has one. */
@@ -192,7 +193,7 @@ export async function createTaskTree(pc: PCtx, taskId: number, o: Pick<CreateOpt
 
 // ---------------------------------------------------------------- status
 async function transition(env: Env, key: string, target: string, subject: string): Promise<Note[]> {
-  try { await store.transitionWorkItem(env.db, key, target, 'integration'); return []; } catch (e) {
+  try { await (await jiraBackend(env.db)).transitionWorkItem(key, target, 'integration'); return []; } catch (e) {
     if (e instanceof NoTransitionPath) {
       return [{ result: 'skipped', event: `Status of ${subject} not synced: there is no path in the Jira workflow from “${e.from}” to “${e.to}”`, guidance: 'Add the transition in Jira, or change the status in Jira directly.' }];
     }
@@ -208,19 +209,20 @@ export async function pushUpdate(pc: PCtx, rlType: RlObjectType, link: ItemLinkR
   if (!canWriteJira(pc.mapping)) return null;
   // Epics linked (not created) by hand belong to Jira: the project doesn't write to them.
   if (rlType === 'PROJECT' && link.source !== 'project_link') return null;
-  const cur = await store.getWorkItem(env.db, link.jiraKey);
+  const jira = await jiraBackend(env.db);
+  const cur = await jira.getWorkItem(link.jiraKey);
   if (!cur) throw new JiraRejected('NOT_FOUND', `${link.jiraKey} doesn't exist`);
   const lk = await loadLookups(env.db);
   const rows = changedRows(lk, level, (pc.mapping.fieldMaps[level] ?? []).filter((r) => rowToJira(pc.mapping, r)), before, after);
   if (!rows.length) return null;
   const name = objName(rlType, after);
-  const jfields = await store.listFields(env.db, pc.spaceKey, link.jiraType);
+  const jfields = await jira.listFields(pc.spaceKey, link.jiraType);
   const emails = await jiraEmails(env.db);
   const built = buildJiraInput({ lk, level, mapping: pc.mapping, obj: after, rows, jfields, subject: quoted(name), forCreate: false, knownEmail: (e) => emails.has(e.toLowerCase()) });
   const { status: _s, ...patch } = built.input;
   const written: string[] = [];
   if (Object.keys(patch).length) {
-    const next = await store.updateWorkItem(env.db, link.jiraKey, patch, 'integration');
+    const next = await jira.updateWorkItem(link.jiraKey, patch, 'integration');
     if (next.updated !== cur.updated) written.push(...built.written);
   }
   const notes = [...built.notes];
@@ -234,7 +236,7 @@ export async function pushUpdate(pc: PCtx, rlType: RlObjectType, link: ItemLinkR
   if (written.length) {
     const uniq = [...new Set(written)];
     event = rlType !== 'TASK' && rlType !== 'SUBTASK' && uniq.length === 1 && uniq[0] === 'Summary'
-      ? `Renamed ${link.jiraType} ${link.jiraKey} to ${quoted(String((await store.getWorkItem(env.db, link.jiraKey))!.summary))}`
+      ? `Renamed ${link.jiraType} ${link.jiraKey} to ${quoted(String((await jira.getCachedWorkItem(link.jiraKey))!.summary))}`
       : `Updated ${link.jiraKey} from ${quoted(name)}: ${uniq.join(', ')}`;
     await log(pc, { event, result: 'ok' });
   }
@@ -247,9 +249,10 @@ export async function pushUpdate(pc: PCtx, rlType: RlObjectType, link: ItemLinkR
 export async function reparentTask(pc: PCtx, link: ItemLinkRow, task: any): Promise<void> {
   if (!phaseMapped(pc.mapping) || !canWriteJira(pc.mapping)) return;
   const parent = await resolveParent(pc, 'task', task, true);
-  const cur = await store.getWorkItem(pc.env.db, link.jiraKey);
+  const jira = await jiraBackend(pc.env.db);
+  const cur = await jira.getWorkItem(link.jiraKey);
   if (!cur || (cur.parentKey ?? null) === (parent ?? null)) return;
-  await store.updateWorkItem(pc.env.db, link.jiraKey, { parentKey: parent }, 'integration');
+  await jira.updateWorkItem(link.jiraKey, { parentKey: parent }, 'integration');
   await log(pc, { event: `Moved ${link.jiraKey} under ${parent ?? 'no parent'} (phase ${quoted(task.phase?.phaseName ?? '')})`, result: 'ok' });
   await touch(pc.env, { link });
 }

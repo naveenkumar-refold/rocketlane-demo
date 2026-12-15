@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { RefoldError, mapRefoldStatus } from './errors.js';
-import type { ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, DeleteOptions, LinkedAccount, RefoldBackend } from './types.js';
+import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecutionItem, PutConfigRequest, RefoldConfig, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, DeleteOptions, LinkedAccount, RefoldBackend } from './types.js';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const TOKEN_SAFETY_MS = 60_000;
@@ -219,5 +219,65 @@ export class LiveRefoldClient implements RefoldBackend {
     return this.request<LinkedAccount>('DELETE', `/api/v2/public/linked-account/integration/${encodeURIComponent(slug)}`, {
       headers: this.orgKey(), query: { linked_account_id: accountId, connection_id: opts.connectionId, auth_type: opts.authType },
     });
+  }
+
+  // ---------------------------------------------------------------- actions
+
+  private acct(accountId: string, connectionId?: string): Record<string, string> {
+    return { ...this.orgKey(), linked_account_id: accountId, ...(connectionId ? { connection_id: connectionId } : {}) };
+  }
+
+  /** GET /api/v2/integration-schema/{slug}/actions */
+  async listActions(accountId: string, slug: string): Promise<ActionDef[]> {
+    const r = await this.request<ActionDef[]>('GET', `/api/v2/integration-schema/${encodeURIComponent(slug)}/actions`, { headers: this.acct(accountId) });
+    return Array.isArray(r) ? r : [];
+  }
+
+  /** GET /api/v2/integration-schema/{slug}/actions/{action_id}: the parameter definitions. */
+  async getActionSchema(accountId: string, slug: string, actionId: string): Promise<ActionParamDef[]> {
+    const r = await this.request<ActionParamDef[]>('GET', `/api/v2/integration-schema/${encodeURIComponent(slug)}/actions/${encodeURIComponent(actionId)}`, { headers: this.acct(accountId) });
+    return Array.isArray(r) ? r : [];
+  }
+
+  /** POST .../actions/{action_id}/execute. HTTP 200 even when the connected app fails: see node_status / http_status. */
+  async executeAction(accountId: string, slug: string, actionId: string, body: Record<string, unknown>, opts: ConfigOpts = {}): Promise<ActionResult> {
+    const r = await this.request<Record<string, any>>('POST', `/api/v2/integration-schema/${encodeURIComponent(slug)}/actions/${encodeURIComponent(actionId)}/execute`, {
+      headers: this.acct(accountId, opts.connectionId), body,
+    });
+    return { nodeStatus: String(r.node_status ?? 'Success'), httpStatus: typeof r.http_status === 'number' ? r.http_status : undefined, data: r.data, pagination: r.pagination, raw: r };
+  }
+
+  // ---------------------------------------------------------------- user-config
+
+  private cfgHeaders(accountId: string, connectionId?: string): Record<string, string> {
+    return { ...this.acct(accountId, connectionId), disable_field_options: 'true' };
+  }
+  private normaliseConfig(c: Partial<RefoldConfig>): RefoldConfig {
+    return { ...c, config_id: String(c.config_id ?? ''), fields: c.fields ?? [], workflows: (c.workflows ?? []).map((w) => ({ ...w, fields: w.fields ?? [] })) } as RefoldConfig;
+  }
+
+  /** POST /api/v2/public/config: get-or-create. */
+  async getOrCreateConfig(accountId: string, slug: string, configId: string, opts: ConfigOpts = {}): Promise<RefoldConfig> {
+    return this.normaliseConfig(await this.request<RefoldConfig>('POST', '/api/v2/public/config', { headers: this.cfgHeaders(accountId, opts.connectionId), body: { slug, config_id: configId } }));
+  }
+
+  /** PUT /api/v2/public/config: replaces the config's fields and workflows. */
+  async putConfig(accountId: string, req: PutConfigRequest, opts: ConfigOpts = {}): Promise<RefoldConfig> {
+    return this.normaliseConfig(await this.request<RefoldConfig>('PUT', '/api/v2/public/config', {
+      headers: this.cfgHeaders(accountId, opts.connectionId), body: { slug: req.slug, config_id: req.configId, fields: req.fields, workflows: req.workflows },
+    }));
+  }
+
+  /** GET /api/v2/public/slug/{slug}/config/{configId}. */
+  async getConfig(accountId: string, slug: string, configId: string, opts: ConfigOpts = {}): Promise<RefoldConfig> {
+    return this.normaliseConfig(await this.request<RefoldConfig>('GET', `/api/v2/public/slug/${encodeURIComponent(slug)}/config/${encodeURIComponent(configId)}`, {
+      headers: this.cfgHeaders(accountId), query: { connection_id: opts.connectionId },
+    }));
+  }
+
+  /** GET /api/v2/public/execution (paged `docs`). */
+  async listExecutions(accountId: string, q: { slug?: string; limit?: number } = {}): Promise<ExecutionItem[]> {
+    const r = await this.request<{ docs?: ExecutionItem[] }>('GET', '/api/v2/public/execution', { headers: this.acct(accountId), query: { slug: q.slug, limit: String(q.limit ?? 20) } });
+    return r.docs ?? [];
   }
 }

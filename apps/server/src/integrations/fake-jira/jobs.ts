@@ -7,6 +7,7 @@ import { loadObj } from './rlobj.js';
 import { createTaskTree, meetsOutboundRule } from './sync.js';
 import { loadLookups } from '../../domain/lookups.js';
 import { processJiraChanges } from './inbound.js';
+import { maybePollRefoldJira } from '../../refold/jira-poller.js';
 
 export { processJiraChanges };
 
@@ -119,7 +120,7 @@ export function startRunner(env: Env, intervalMs = 2000): () => void {
   const tick = async () => {
     if (stopped || busy) return;
     busy = true;
-    try { await syncNow(env); } catch { /* logged per item */ } finally { busy = false; }
+    try { await maybePollRefoldJira(env.db); await syncNow(env); } catch { /* logged per item */ } finally { busy = false; }
   };
   const timer = setInterval(tick, intervalMs);
   timer.unref?.();

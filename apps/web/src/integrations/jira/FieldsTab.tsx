@@ -1,3 +1,4 @@
+import { RefoldCaption } from './refold';
 import { useMemo, useState } from 'react';
 import { Lock, Plus, Trash2 } from 'lucide-react';
 import type { Direction, FieldDirection, FieldMapRow, JiraField, JiraSpace, Level, Mapping } from '@rl/shared';
@@ -64,6 +65,7 @@ export function FieldsTab({ m, space, site, onChange, errors, projectName }: {
       </section>
       <section className="card" style={{ maxWidth: 1000 }}>
         <div className="jr-card-h"><h2>Field mapping</h2><span className="jr-grow" /><Button size="sm" variant="secondary" leading={<Plus size={14} />} onClick={() => setAdding(true)}>Add field mapping</Button></div>
+        <div className="jr-card-cap"><RefoldCaption where="field_mappings" /></div>
         <div className="jr-pills" role="tablist">
           {levels.map((l) => <button type="button" role="tab" aria-selected={l === cur} key={l} className={`jr-pillbtn${l === cur ? ' is-on' : ''}`} onClick={() => setLevel(l)}>{pillLabel(l)}</button>)}
         </div>

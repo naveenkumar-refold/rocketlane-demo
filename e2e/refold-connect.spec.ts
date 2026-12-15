@@ -2,7 +2,7 @@ import { test, expect } from './helpers';
 
 test('Refold mock: browse the catalog and filter it', async ({ page }) => {
   await page.goto('/settings/integrations');
-  await expect(page.getByTestId('int-jira-card')).toBeVisible();            // Advanced Jira hero stays on top
+  await expect(page.getByTestId('int-jira-card')).toHaveCount(0);           // the Advanced Jira hero is gone
   await expect(page.getByTestId('refold-panel')).toContainText('Mock');
   const catalog = page.getByRole('region', { name: 'Integration catalog' });
   await expect(catalog.locator('[data-testid^="rf-app-"]')).toHaveCount(8);

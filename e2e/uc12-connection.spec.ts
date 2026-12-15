@@ -21,11 +21,13 @@ test('UC12: disconnect pauses sync; reconnecting the same site resumes it', asyn
   await expect.poll(async () => { await admin.settle(); return (await admin.rpc<any>('listLogs', [{ filter: 'all' }])).items.some((l: any) => l.result === 'skipped' && l.guidance === 'Reconnect Jira'); }).toBe(true);
   expect((await admin.items('SCRUM')).find((i) => i.key === key)!.dueDate).not.toBe('2026-12-28');
 
-  // Reconnect through the consent screen; the same site needs no confirmation.
+  // Reconnect: the banner opens the Refold reconnect modal; the fake Jira is reconnected through the provider until feature/jira-refold-backend.
   await jiraSettings(page);
   await page.locator('.jr-banner').getByRole('button', { name: 'Reconnect' }).click();
-  await expect(page).toHaveURL(/consent\?reconnect=1/);
-  await page.getByRole('button', { name: 'Accept' }).click();
+  await expect(page.getByRole('dialog', { name: 'Reconnect Jira' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await admin.rpc('reconnect');
+  await jiraSettings(page);
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   await projectJira(page, pid);
   await expect(page.getByText('Linked', { exact: true })).toBeVisible();
@@ -45,7 +47,10 @@ test('UC12: a token error shows the Reconnect banner and Reconnect clears it', a
   await expect(banner).toContainText('Jira access has expired or was revoked, so syncing is paused for every project.');
   await expect(page.getByText('Token error', { exact: true })).toBeVisible();
   await banner.getByRole('button', { name: 'Reconnect' }).click();
-  await page.getByRole('button', { name: 'Accept' }).click();
+  await expect(page.getByRole('dialog', { name: 'Reconnect Jira' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await admin.rpc('reconnect');
+  await jiraSettings(page);
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   await expect(page.locator('.jr-banner')).toHaveCount(0);
 });
@@ -65,6 +70,6 @@ test('UC12: connecting a different site needs confirmation', async ({ page, admi
   await choose(page, 'Install app on', 'safwaan-rl-dept-2');
   await page.getByRole('button', { name: 'Accept' }).click();
   await page.getByRole('button', { name: 'Switch site' }).click();
-  await expect(page).toHaveURL(/advanced-jira/);
+  await expect(page).toHaveURL(/integrations\/jira/);
   await expect(page.getByText('safwaan-rl-dept-2.atlassian.net')).toBeVisible();
 });

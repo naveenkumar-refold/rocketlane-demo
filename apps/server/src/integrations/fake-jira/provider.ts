@@ -10,8 +10,10 @@ import type { Config } from '../../config.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { buildDefaultMapping } from './defaults.js';
 import { listLogs, retryLog } from './logs.js';
-import * as store from './store.js';
-import { JIRA_PRIORITIES } from './seed.js';
+import { jiraBackend } from './backend.js';
+import { loadSettingsDb } from '../../refold/settings.js';
+import { onJiraConnectionChanged, refoldClient, refoldJiraConnection, syncJiraConnectionRow } from '../../refold/jira-connection.js';
+import { scheduleConfigPush } from '../../refold/jira-config.js';
 import { validateMapping } from './validation.js';
 import { locked, setEnv, type Env } from './env.js';
 import { handleRocketlaneEvent, ensureRetryHandlers } from './sync.js';
@@ -50,15 +52,26 @@ export class FakeJiraProvider implements IntegrationProvider {
     const rows = await this.db.select().from(schema.jiraConnections);
     return rows[0];
   }
+  /** The connection row after reconciling it with the Refold Jira connection (see refold/jira-connection.ts). */
+  private async freshConnRow(): Promise<ConnRow | undefined> {
+    await syncJiraConnectionRow(this.db);
+    return this.connRow();
+  }
   private async requireConn(): Promise<ConnRow> {
-    const r = await this.connRow();
-    if (!r) throw badRequest("Jira isn't connected");
+    const r = await this.freshConnRow();
+    if (!r || this.hidden(r, await this.live())) throw badRequest("Jira isn't connected");
     return r;
   }
+  private async live(): Promise<boolean> { return (await loadSettingsDb(this.db)).mode === 'live'; }
+  /** A row the Refold connection no longer backs: disconnected through Refold, or (live mode) left over from the fake's own connect flow. */
+  private hidden(r: ConnRow, live: boolean): boolean {
+    return (r.provider === 'refold' && r.status === 'disconnected') || (live && r.provider !== 'refold');
+  }
 
+  /** The Refold Jira connection (mock: the Refold mock's; live: the linked account's). Null when Jira isn't connected there. */
   async getConnection(): Promise<Connection | null> {
-    const r = await this.connRow();
-    return r ? toConnection(r) : null;
+    const r = await this.freshConnRow();
+    return r && !this.hidden(r, await this.live()) ? toConnection(r) : null;
   }
 
   async listSites(): Promise<JiraSite[]> {
@@ -92,7 +105,13 @@ export class FakeJiraProvider implements IntegrationProvider {
     return toConnection((await this.connRow())!);
   }
 
+  /** With a Refold Jira connection the reconnect itself is the in-app connect (OAuth popup with connection_id): this only reports the state. */
   async reconnect(): Promise<Connection> {
+    const rc = await refoldJiraConnection(this.db).catch(() => null);
+    if (rc) {
+      const row = await this.freshConnRow();
+      if (row) return toConnection(row);
+    } else if (await this.live()) throw badRequest('Reconnect Jira from Settings → Integrations (Refold)');
     const cur = await this.requireConn();
     await this.db.update(schema.jiraConnections).set({ status: 'connected', lastSuccessAt: Date.now() }).where(eq(schema.jiraConnections.id, cur.id));
     return toConnection((await this.connRow())!);
@@ -100,6 +119,13 @@ export class FakeJiraProvider implements IntegrationProvider {
 
   /** Mappings and links are kept; sync pauses (4b checks the connection status). */
   async disconnect(): Promise<void> {
+    const rc = await refoldJiraConnection(this.db).catch(() => null);
+    if (rc) {   // the connection lives in Refold: delete it there
+      const s = await loadSettingsDb(this.db);
+      await refoldClient(s, this.db)!.deleteIntegration(s.linkedAccountId, 'jira', { connectionId: rc.connectionId ?? undefined });
+      await onJiraConnectionChanged(this.db);
+      return;
+    }
     const cur = await this.connRow();
     if (cur) await this.db.update(schema.jiraConnections).set({ status: 'disconnected' }).where(eq(schema.jiraConnections.id, cur.id));
   }
@@ -108,6 +134,7 @@ export class FakeJiraProvider implements IntegrationProvider {
     if (mode !== 'single' && mode !== 'per_project') throw badRequest('setup must be single or per_project', 'mode');
     const cur = await this.requireConn();
     await this.db.update(schema.jiraConnections).set({ setup: mode }).where(eq(schema.jiraConnections.id, cur.id));
+    await scheduleConfigPush(this.db);
     return toConnection((await this.connRow())!);
   }
 
@@ -115,30 +142,30 @@ export class FakeJiraProvider implements IntegrationProvider {
   async listSpaces(): Promise<JiraSpace[]> {
     const cur = await this.requireConn();
     if (cur.status !== 'connected') throw badRequest("Jira isn't connected");
-    const site = await this.db.query.fjSites.findFirst({ where: eq(schema.fjSites.url, cur.site) });
-    const rows = await this.db.select().from(schema.fjSpaces).where(eq(schema.fjSpaces.siteId, site?.id ?? ''));
-    return rows.map((s) => ({
-      key: s.key, name: s.name, label: `[${s.key}] ${s.name}`, kind: s.kind as JiraSpace['kind'], tier: s.tier as JiraSpace['tier'],
+    return (await (await jiraBackend(this.db)).listSpaces()).map((s) => ({
+      key: s.key, name: s.name, label: `[${s.key}] ${s.name}`, kind: s.kind, tier: s.tier as JiraSpace['tier'],
     }));
   }
 
-  getHierarchy(spaceKey: string): Promise<SpaceHierarchy> { return store.getHierarchy(this.db, spaceKey); }
+  async getHierarchy(spaceKey: string): Promise<SpaceHierarchy> { return (await jiraBackend(this.db)).getHierarchy(spaceKey); }
 
   async listFields(spaceKey: string, workType: string): Promise<JiraField[]> {
-    await store.requireSpace(this.db, spaceKey);
-    if (!(await store.listWorkTypes(this.db, spaceKey)).some((t) => t.name === workType)) throw notFound();
-    return store.listFields(this.db, spaceKey, workType);
+    const jira = await jiraBackend(this.db);
+    await jira.requireSpace(spaceKey);
+    if (!(await jira.listWorkTypes(spaceKey)).some((t) => t.name === workType)) throw notFound();
+    return jira.listFields(spaceKey, workType);
   }
 
   async listStatuses(spaceKey: string): Promise<JiraStatus[]> {
-    await store.requireSpace(this.db, spaceKey);
-    return store.listStatuses(this.db, spaceKey);
+    const jira = await jiraBackend(this.db);
+    await jira.requireSpace(spaceKey);
+    return jira.listStatuses(spaceKey);
   }
 
-  async listPriorities(): Promise<string[]> { return [...JIRA_PRIORITIES]; }
+  async listPriorities(): Promise<string[]> { return (await jiraBackend(this.db)).listPriorities(); }
 
-  searchWorkItems(spaceKey: string, query: string, types?: string[]): Promise<JiraWorkItemSummary[]> {
-    return store.searchWorkItems(this.db, spaceKey, query, types);
+  async searchWorkItems(spaceKey: string, query: string, types?: string[]): Promise<JiraWorkItemSummary[]> {
+    return (await jiraBackend(this.db)).searchWorkItems(spaceKey, query, types);
   }
 
   // ---------------------------------------------------------------- mappings
@@ -215,6 +242,7 @@ export class FakeJiraProvider implements IntegrationProvider {
     if (id) await this.db.update(schema.jiraMappings).set(values).where(eq(schema.jiraMappings.id, id));
     else { id = await nextId(this.db); await this.db.insert(schema.jiraMappings).values({ id, ...values }); }
     const saved = await this.db.query.jiraMappings.findFirst({ where: eq(schema.jiraMappings.id, id) });
+    await scheduleConfigPush(this.db);   // mirrored to Refold's config; never blocks or fails the save
     return { mapping: toMapping(saved!), validation };
   }
 
@@ -229,8 +257,15 @@ export class FakeJiraProvider implements IntegrationProvider {
 
   // ---------------------------------------------------------------- project link
   previewProjectLink(projectId: number): Promise<ProjectLinkPreview> { return plink.previewProjectLink(this.env, projectId); }
-  linkProject(projectId: number, opts: LinkProjectOptions): Promise<ProjectLink> { return locked(() => plink.linkProject(this.env, projectId, opts)); }
-  unlinkProject(projectId: number): Promise<void> { return locked(() => plink.unlinkProject(this.env, projectId)); }
+  async linkProject(projectId: number, opts: LinkProjectOptions): Promise<ProjectLink> {
+    const r = await locked(() => plink.linkProject(this.env, projectId, opts));
+    await scheduleConfigPush(this.db);
+    return r;
+  }
+  async unlinkProject(projectId: number): Promise<void> {
+    await locked(() => plink.unlinkProject(this.env, projectId));
+    await scheduleConfigPush(this.db);
+  }
   getProjectLink(projectId: number): Promise<ProjectLink | null> { return plink.toProjectLink(this.env, projectId); }
 
   // ---------------------------------------------------------------- manual controls

@@ -1,25 +1,30 @@
 import { eq } from 'drizzle-orm';
-import type { FastifyInstance } from 'fastify';
-import { schema } from '../db/client.js';
+import { schema, type DB } from '../db/client.js';
 import type { RefoldSettings, RefoldSettingsView } from './types.js';
+
+/** Anything with a database: a Fastify instance, or `{ db }`. */
+export interface HasDb { db: DB }
 
 export const SETTINGS_KEY = 'refold';
 export const DEFAULT_BASE_URL = 'https://rocketlane.refold.ai';
 
 export const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
-export async function workspaceCompanyName(app: FastifyInstance): Promise<string> {
+export async function workspaceCompanyName(app: HasDb): Promise<string> {
   const row = await app.db.query.companies.findFirst({ where: eq(schema.companies.isAccountCompany, true) });
   return row?.name ?? 'Rocketlane';
 }
 
-async function stored(app: FastifyInstance): Promise<Partial<RefoldSettings>> {
+async function stored(app: HasDb): Promise<Partial<RefoldSettings>> {
   const row = await app.db.query.settings.findFirst({ where: eq(schema.settings.key, SETTINGS_KEY) });
   return (row?.value as Partial<RefoldSettings> | undefined) ?? {};
 }
 
 /** Defaults < stored < REFOLD_* env overrides. Includes the API key: server side only. */
-export async function loadSettings(app: FastifyInstance): Promise<RefoldSettings> {
+export async function loadSettings(app: HasDb): Promise<RefoldSettings> { return loadSettingsDb(app.db); }
+
+export async function loadSettingsDb(db: DB): Promise<RefoldSettings> {
+  const app = { db };
   const s = await stored(app);
   const company = await workspaceCompanyName(app);
   const merged: RefoldSettings = {
@@ -43,12 +48,12 @@ export function withEnv(s: RefoldSettings): RefoldSettings {
   };
 }
 
-export async function saveSettings(app: FastifyInstance, value: RefoldSettings) {
+export async function saveSettings(app: HasDb, value: RefoldSettings) {
   await app.db.insert(schema.settings).values({ key: SETTINGS_KEY, value }).onConflictDoUpdate({ target: schema.settings.key, set: { value } });
 }
 
 /** Raw stored settings (without env overrides), used when merging a PUT so env values never get written back. */
-export async function loadStoredSettings(app: FastifyInstance): Promise<RefoldSettings> {
+export async function loadStoredSettings(app: HasDb): Promise<RefoldSettings> {
   const s = await stored(app);
   const full = await loadSettings(app);
   const env = process.env;
