@@ -80,3 +80,4 @@
 .rf-app.is-link .rf-conns .btn, .rf-app.is-link .rf-app-actions .btn { pointer-events: auto; }
 .rf-tag { font-size: 11.5px; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-text); font-weight: var(--fw-medium); }
 .rf-app-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.rf-project-line { margin: 10px 0 0; font-size: var(--fs-sm); }
