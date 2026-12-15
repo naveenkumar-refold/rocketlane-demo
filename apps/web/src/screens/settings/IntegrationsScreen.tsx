@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ArrowRight, KeyRound, Plug, Webhook, Zap } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import { PageHeader } from '../../ui/PageHeader';
@@ -8,11 +7,9 @@ import { Skeleton } from '../../ui/Skeleton';
 import { StatusPill } from '../../ui/StatusPill';
 import { JiraMark } from '../../ui/BrandIcons';
 import { useJira } from '../../integrations/jira/rpc';
-import { useToast } from '../../ui/Toast';
 import { relTime } from './webhooks/api';
 import { Catalog } from './integrations/Catalog';
 import { RefoldPanel } from './integrations/RefoldPanel';
-import { useRefoldApps } from './integrations/api';
 import './integrations.css';
 
 const MORE = [
@@ -23,20 +20,7 @@ const MORE = [
 
 /** Settings → Integrations: Advanced Jira as the hero, with links to the developer surface. */
 export function IntegrationsScreen() {
-  const [params, setParams] = useSearchParams();
-  const qc = useQueryClient();
-  const toast = useToast();
   const [configure, setConfigure] = useState(false);
-  // Back from Refold's hosted Connect page: ?connected=<slug>
-  const returned = params.get('connected');
-  const apps = useRefoldApps();
-  useEffect(() => { if (returned) void qc.invalidateQueries({ queryKey: ['refold', 'apps'] }); }, [returned, qc]);
-  useEffect(() => {
-    if (!returned || apps.isFetching) return;
-    const name = apps.data?.find((a) => a.slug === returned)?.name ?? returned;
-    toast.show(`${name} connected`, 'success');
-    setParams((p) => { p.delete('connected'); return p; }, { replace: true });
-  }, [returned, apps.isFetching]); // eslint-disable-line react-hooks/exhaustive-deps
   const conn = useJira('getConnection', []);
   const c = conn.data;
   const status = !c ? { kind: 'neutral' as const, label: 'Not connected' }

@@ -53,10 +53,23 @@
 .rf-icon-tile { display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: var(--fw-semibold); font-size: 14px; letter-spacing: .02em; }
 .rf-auth { font-size: 11.5px; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--st-todo-soft); color: var(--st-todo-ink); font-weight: var(--fw-medium); }
 .rf-conns { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.rf-conns li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; background: var(--surface-2); border-radius: var(--radius); font-size: var(--fs-sm); }
-.rf-conns li > div { display: flex; flex-direction: column; min-width: 0; }
-.rf-conns strong { font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; }
-.rf-conns span { color: var(--text-muted); font-size: var(--fs-xs); }
+.rf-conns li { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 10px; background: var(--surface-2); border-radius: var(--radius); font-size: var(--fs-sm); }
+.rf-conn-info { display: flex; flex-direction: column; min-width: 0; flex: 1 1 210px; }
+.rf-conn-actions { display: flex; gap: 2px; flex: none; margin-left: auto; }
+.rf-conns strong { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.rf-conn-info > span { color: var(--text-muted); font-size: var(--fs-xs); }
 .rf-app-actions { display: flex; gap: 8px; margin-top: auto; }
 .rf-confirm { margin: 0; color: var(--text-muted); line-height: 1.5; }
 .rf-confirm b { color: var(--text); font-weight: var(--fw-medium); }
+
+/* ---- Connect / Reconnect modal */
+.rf-modal-title { display: inline-flex; align-items: center; gap: 10px; }
+.rf-modal-title .rf-icon { width: 28px; height: 28px; border-radius: 8px; font-size: 11px; }
+.rf-connect-intro { margin: 0; color: var(--text-muted); font-size: var(--fs-sm); line-height: 1.5; }
+.rf-waiting { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0 6px; text-align: center; }
+.rf-waiting p { margin: 4px 0 0; font-weight: var(--fw-medium); }
+.rf-waiting span { color: var(--text-muted); font-size: var(--fs-sm); max-width: 320px; }
+.rf-waiting svg { color: var(--accent); }
+.rf-spin { animation: rf-spin 1s linear infinite; }
+@keyframes rf-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rf-spin { animation-duration: 3s; } }

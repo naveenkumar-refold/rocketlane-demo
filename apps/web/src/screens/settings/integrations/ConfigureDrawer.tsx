@@ -36,7 +36,7 @@ export function ConfigureDrawer({ open, settings, onClose, onSaved }: { open: bo
   };
 
   return (
-    <Drawer open={open} onClose={onClose} width={520} title="Configure Refold" subtitle="How Rocketlane talks to Refold for Hosted Connect." onSave={save} saving={saving} saveLabel="Save">
+    <Drawer open={open} onClose={onClose} width={520} title="Configure Refold" subtitle="How Rocketlane talks to Refold to connect apps." onSave={save} saving={saving} saveLabel="Save">
       <div className="rf-form">
         <Field label="Mode" help={d.mode === 'mock' ? 'Mock runs entirely inside this server: no network, no real accounts.' : 'Live calls the Refold API with your Org API key.'}>
           {() => <SegmentedControl aria-label="Mode" value={d.mode} onChange={(v) => set('mode', v)} options={[{ value: 'mock', label: 'Mock' }, { value: 'live', label: 'Live' }]} />}

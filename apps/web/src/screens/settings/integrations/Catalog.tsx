@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, Link2, Plus, Search, Settings2, Unplug } from 'lucide-react';
+import { AlertCircle, Link2, Plus, RefreshCw, Search, Settings2 } from 'lucide-react';
 import { Banner } from '../../../ui/Banner';
 import { Button } from '../../../ui/Button';
 import { EmptyState } from '../../../ui/EmptyState';
@@ -7,33 +7,27 @@ import { Modal } from '../../../ui/Modal';
 import { SkeletonBlock } from '../../../ui/Skeleton';
 import { StatusPill } from '../../../ui/StatusPill';
 import { TextInput } from '../../../ui/TextInput';
-import { avatarColor } from '../../../ui/colors';
 import { cx } from '../../../ui/cx';
-import { useToast } from '../../../ui/Toast';
 import { useRun } from '../../../data/hooks';
-import { fmtDate } from '../webhooks/api';
-import { authLabel, disconnectApp, startConnect, useRefoldApps, type ConnectedAccount, type RefoldApp } from './api';
+import { relTime } from '../webhooks/api';
+import { AppIcon } from './AppIcon';
+import { ConnectAppModal } from './ConnectAppModal';
+import { authLabel, disconnectApp, useRefoldApps, type ConnectedAccount, type RefoldApp } from './api';
 
 type Filter = 'all' | 'connected' | 'not';
 const FILTERS: Array<{ id: Filter; label: string }> = [{ id: 'all', label: 'All' }, { id: 'connected', label: 'Connected' }, { id: 'not', label: 'Not connected' }];
 
-function AppIcon({ app }: { app: RefoldApp }) {
-  const [broken, setBroken] = useState(false);
-  if (app.icon && !broken) return <img className="rf-icon" src={app.icon} alt="" onError={() => setBroken(true)} />;
-  const initials = app.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
-  return <span className="rf-icon rf-icon-tile" style={{ background: avatarColor(app.slug) }} aria-hidden>{initials}</span>;
-}
+const needsReconnect = (a: RefoldApp) => a.connected_accounts.length > 0 && a.connected_accounts.every((c) => c.status != null && c.status !== 'active');
 
 interface Target { app: RefoldApp; connection?: ConnectedAccount }
 
-/** Integration catalog: search + filter chips + app cards. Connect redirects to Refold's hosted page. */
+/** Integration catalog: search + filter chips + app cards. Connect, Reconnect and Add connection open the in-app connect modal. */
 export function Catalog({ onConfigure }: { onConfigure: () => void }) {
   const q = useRefoldApps();
   const run = useRun();
-  const toast = useToast();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
-  const [busy, setBusy] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState<Target | null>(null);
   const [target, setTarget] = useState<Target | null>(null);
   const [removing, setRemoving] = useState(false);
 
@@ -43,13 +37,6 @@ export function Catalog({ onConfigure }: { onConfigure: () => void }) {
     (!search.trim() || `${a.name} ${a.slug}`.toLowerCase().includes(search.trim().toLowerCase()))), [apps, filter, search]);
   const counts = { all: apps.length, connected: apps.filter((a) => a.connected).length, not: apps.filter((a) => !a.connected).length };
 
-  const connect = async (app: RefoldApp) => {
-    setBusy(app.slug);
-    try {
-      const { hostedUrl } = await startConnect(app.slug);
-      window.location.assign(hostedUrl);   // single-use, 5 minutes: go now, never store it
-    } catch (e) { toast.show((e as Error).message, 'error'); setBusy(null); }
-  };
   const confirmRemove = async () => {
     if (!target) return;
     setRemoving(true);
@@ -102,27 +89,39 @@ export function Catalog({ onConfigure }: { onConfigure: () => void }) {
                   <h3>{a.name}</h3>
                   <span className="rf-auth">{authLabel(a.auth_type)}</span>
                 </div>
-                {a.connected && <StatusPill kind="done" dot label="Connected" />}
+                {a.connected && (needsReconnect(a) ? <StatusPill kind="blocked" dot label="Needs reconnect" /> : <StatusPill kind="done" dot label="Connected" />)}
               </header>
               {a.connected && (
                 <ul className="rf-conns">
-                  {a.connected_accounts.map((c, i) => (
-                    <li key={c.connection_id ?? i}>
-                      <div><strong>{c.identifier ?? 'Connected account'}</strong>{c.connectedAt && <span>Connected {fmtDate(Date.parse(c.connectedAt))}</span>}</div>
-                      {a.has_multi_auth_enabled && <Button size="sm" variant="ghost" aria-label={`Disconnect ${c.identifier ?? a.name}`} onClick={() => setTarget({ app: a, connection: c })}>Disconnect</Button>}
-                    </li>
-                  ))}
+                  {a.connected_accounts.map((c, i) => {
+                    const ok = c.status == null || c.status === 'active';
+                    const who = c.identifier ?? 'Connected account';
+                    return (
+                      <li key={c.connection_id ?? i} data-status={c.status ?? 'active'}>
+                        <div className="rf-conn-info">
+                          <strong>{who}{!ok && <StatusPill kind="blocked" dot label="Needs reconnect" />}</strong>
+                          <span>{[c.auth_profile_name, c.connectedAt && `Connected ${relTime(Date.parse(c.connectedAt))}`].filter(Boolean).join(' · ')}</span>
+                        </div>
+                        <div className="rf-conn-actions">
+                          <Button size="sm" variant={ok ? 'ghost' : 'primary'} leading={<RefreshCw size={13} />} aria-label={`Reconnect ${who}`} onClick={() => setConnecting({ app: a, connection: c })}>Reconnect</Button>
+                          <Button size="sm" variant="ghost" aria-label={`Disconnect ${who}`} onClick={() => setTarget({ app: a, connection: c })}>Disconnect</Button>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
-              <footer className="rf-app-actions">
-                {!a.connected && <Button leading={<Plus size={15} />} loading={busy === a.slug} onClick={() => connect(a)}>Connect</Button>}
-                {a.connected && a.has_multi_auth_enabled && <Button variant="secondary" leading={<Plus size={15} />} loading={busy === a.slug} onClick={() => connect(a)}>Add connection</Button>}
-                {a.connected && !a.has_multi_auth_enabled && <Button variant="secondary" leading={<Unplug size={15} />} onClick={() => setTarget({ app: a, connection: a.connected_accounts[0] })}>Disconnect</Button>}
-              </footer>
+              {(!a.connected || a.has_multi_auth_enabled) && (
+                <footer className="rf-app-actions">
+                  <Button variant={a.connected ? 'secondary' : 'primary'} leading={<Plus size={15} />} onClick={() => setConnecting({ app: a })}>{a.connected ? 'Add connection' : 'Connect'}</Button>
+                </footer>
+              )}
             </article>
           ))}
         </div>
       )}
+
+      {connecting && <ConnectAppModal app={connecting.app} connection={connecting.connection} onClose={() => setConnecting(null)} />}
 
       <Modal open={!!target} onClose={() => !removing && setTarget(null)} title={`Disconnect ${target?.app.name ?? ''}?`}
         actions={<><Button variant="secondary" onClick={() => setTarget(null)} disabled={removing}>Cancel</Button><Button variant="danger" loading={removing} onClick={confirmRemove}>Disconnect</Button></>}>
