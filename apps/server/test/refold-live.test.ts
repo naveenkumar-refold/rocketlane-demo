@@ -124,7 +124,7 @@ describe('Refold live mode (fake HTTP server)', () => {
     expect(r.body.settings.envOverrides.sort()).toEqual(['apiKey', 'baseUrl', 'linkedAccountId']);
     expect(seen[0]!.body.account_id).toBe('from-env');
     delete process.env.REFOLD_API_KEY; delete process.env.REFOLD_BASE_URL; delete process.env.REFOLD_LINKED_ACCOUNT_ID;
-    expect((await j('GET', '/app/refold/settings')).body).toMatchObject({ apiKeySet: false, baseUrl: 'https://app.refold.ai' });
+    expect((await j('GET', '/app/refold/settings')).body).toMatchObject({ apiKeySet: false, baseUrl: 'https://rocketlane.refold.ai' });
   });
 
   describe('error mapping', () => {
@@ -145,6 +145,14 @@ describe('Refold live mode (fake HTTP server)', () => {
     it('400 "Invalid API Key" is also unauthorized', async () => {
       await goLive(); fail(400, { error: 'Invalid API Key' });
       expect((await j('GET', '/app/refold/applications')).body.errors[0].errorCode).toBe('REFOLD_UNAUTHORIZED');
+    });
+
+    it('Refold\'s real 400 shape (error: SERVER_ERROR, message: Invalid API Key) reports the message as unauthorized', async () => {
+      await goLive(); fail(400, { status_code: 400, http_error_type: 'BAD_REQUEST', error: 'SERVER_ERROR', message: 'Invalid API Key' });
+      const t = await j('POST', '/app/refold/test');
+      expect(t.body).toMatchObject({ ok: false, error: { errorCode: 'REFOLD_UNAUTHORIZED' } });
+      expect(t.body.error.errorMessage).toContain('Invalid API Key');
+      expect(t.body.error.errorMessage).not.toContain('SERVER_ERROR');
     });
 
     it('404 -> REFOLD_NOT_FOUND', async () => {

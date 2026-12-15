@@ -100,7 +100,7 @@ INTEGRATION_PROVIDER=external EXTERNAL_PROVIDER_URL=http://localhost:4100 EXTERN
 | `EXTERNAL_PROVIDER_SECRET` | | Bearer secret in both directions (required when `external`) |
 | `EXTERNAL_PROVIDER_TIMEOUT_MS` | `15000` | Per-call timeout; slower answers become `502 UPSTREAM_TIMEOUT` |
 | `JIRA_SYNC_AUTORUN` | | `true` forces the background Jira sync runner on under `NODE_ENV=test` (it is on otherwise) |
-| `REFOLD_BASE_URL` | `https://app.refold.ai` | Refold API base URL (overrides the stored setting; live mode only) |
+| `REFOLD_BASE_URL` | `https://rocketlane.refold.ai` | Refold API base URL (overrides the stored setting; live mode only) |
 | `REFOLD_API_KEY` | | Refold Org API key, `pk...` production or `tk...` test (overrides the stored key; never returned to the browser) |
 | `REFOLD_LINKED_ACCOUNT_ID` | `rocketlane-<workspace company slug>` | Refold linked account that represents this workspace |
 | `REFOLD_TIMEOUT_MS` | `10000` | Per-call timeout for live Refold calls |
