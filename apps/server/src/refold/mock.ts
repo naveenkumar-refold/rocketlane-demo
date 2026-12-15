@@ -145,7 +145,7 @@ export class MockRefold implements RefoldBackend {
   }
 }
 
-// ---------------------------------------------------------------- hosted page (what app.refold.ai/connect/:code would serve)
+// ---------------------------------------------------------------- hosted page (what rocketlane.refold.ai/connect/:code would serve)
 
 export type OpenResult =
   | { ok: true; sessionId: string; slug: string; accountId: string; returnPath: string; apps: Array<{ slug: string; name: string; color: string; connected: boolean }> }

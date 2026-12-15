@@ -16,7 +16,7 @@ const pathOf = (u: string) => new URL(u).pathname;
 describe('Refold mock mode', () => {
   it('has mock defaults and never returns the API key', async () => {
     const s = (await j('GET', '/app/refold/settings')).body;
-    expect(s).toMatchObject({ mode: 'mock', baseUrl: 'https://app.refold.ai', apiKeySet: false, apiKeyLast4: null });
+    expect(s).toMatchObject({ mode: 'mock', baseUrl: 'https://rocketlane.refold.ai', apiKeySet: false, apiKeyLast4: null });
     expect(s.linkedAccountId).toMatch(/^rocketlane-[a-z0-9-]+$/);
     const put = await j('PUT', '/app/refold/settings', { mode: 'mock', environment: 'test', apiKey: 'tk_secret_value_1234' });
     expect(put.status).toBe(200);

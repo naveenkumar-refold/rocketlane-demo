@@ -42,7 +42,7 @@ export function ConfigureDrawer({ open, settings, onClose, onSaved }: { open: bo
           {() => <SegmentedControl aria-label="Mode" value={d.mode} onChange={(v) => set('mode', v)} options={[{ value: 'mock', label: 'Mock' }, { value: 'live', label: 'Live' }]} />}
         </Field>
         <Field label="Base URL" help={envHelp('baseUrl', 'Used in live mode.')}>
-          {(f) => <TextInput id={f.id} aria-describedby={f.describedBy} value={d.baseUrl} disabled={env('baseUrl')} onChange={(e) => set('baseUrl', e.target.value)} placeholder="https://app.refold.ai" />}
+          {(f) => <TextInput id={f.id} aria-describedby={f.describedBy} value={d.baseUrl} disabled={env('baseUrl')} onChange={(e) => set('baseUrl', e.target.value)} placeholder="https://rocketlane.refold.ai" />}
         </Field>
         <Field label="Org API key" help={envHelp('apiKey', 'Write-only. Production keys start with pk, test keys with tk. Leave blank to keep the current key.')}>
           {(f) => <TextInput id={f.id} aria-describedby={f.describedBy} type="password" autoComplete="off" value={d.apiKey} disabled={env('apiKey')} onChange={(e) => set('apiKey', e.target.value)}

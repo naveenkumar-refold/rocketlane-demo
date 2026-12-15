@@ -124,7 +124,7 @@ describe('Refold live mode (fake HTTP server)', () => {
     expect(r.body.settings.envOverrides.sort()).toEqual(['apiKey', 'baseUrl', 'linkedAccountId']);
     expect(seen[0]!.body.account_id).toBe('from-env');
     delete process.env.REFOLD_API_KEY; delete process.env.REFOLD_BASE_URL; delete process.env.REFOLD_LINKED_ACCOUNT_ID;
-    expect((await j('GET', '/app/refold/settings')).body).toMatchObject({ apiKeySet: false, baseUrl: 'https://app.refold.ai' });
+    expect((await j('GET', '/app/refold/settings')).body).toMatchObject({ apiKeySet: false, baseUrl: 'https://rocketlane.refold.ai' });
   });
 
   describe('error mapping', () => {

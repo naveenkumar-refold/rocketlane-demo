@@ -4,7 +4,7 @@ import { schema } from '../db/client.js';
 import type { RefoldSettings, RefoldSettingsView } from './types.js';
 
 export const SETTINGS_KEY = 'refold';
-export const DEFAULT_BASE_URL = 'https://app.refold.ai';
+export const DEFAULT_BASE_URL = 'https://rocketlane.refold.ai';
 
 export const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
