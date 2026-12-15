@@ -1,17 +1,19 @@
 import { eq } from 'drizzle-orm';
 import type { Mapping } from '@rl/shared';
 import { schema, type DB } from '../db/client.js';
-import { JIRA_SLUG } from './jira-actions.js';
-import { refoldClient, refoldJiraConnection } from './jira-connection.js';
+import { refoldClient } from './jira-connection.js';
+import { RefoldError } from './errors.js';
+import { decodeValue, encodeValue, normName } from './project-model.js';
+import { bindConcepts, currentSets, lookupProject, WORKFLOW_RULES_NAME } from './project.js';
 import { loadSettingsDb } from './settings.js';
 
 /**
- * Mappings and settings in the shape of a Refold app config ("user-config"), mirrored to Refold best effort. The local database stays
- * authoritative: a push never blocks or fails a save.
+ * Mappings and settings in the shape of a config of the Refold Project (refold/project.ts), mirrored to Refold best effort. The local
+ * database stays authoritative: a push never blocks or fails a save.
  *
- * One config per scope: the default config (config_id = the linked account id) holds the workspace settings; each linked project (or
- * project-level mapping) has `rl-project-<projectId>`. Field ids below must be declared in the Refold dashboard's Jira config template
- * for pushes to show "synced" (docs/refold-jira-mapping.md).
+ * One config per scope, all under the project: the default config (config_id = the linked account id) holds the workspace settings; each
+ * linked project (or project-level mapping) has `rl-project-<projectId>`. Concepts are bound to the project's config fields and
+ * workflows by name (docs/refold-jira-mapping.md); unbound ones are reported as missing.
  */
 export const CONFIG_FIELD_IDS = ['setup_mode', 'jira_space', 'structure_mapping', 'field_mappings', 'value_mappings', 'rocketlane_project_id'] as const;
 export const WORKFLOW_IDS = ['rocketlane_to_jira', 'jira_to_rocketlane'] as const;
@@ -43,7 +45,7 @@ function docFor(base: Pick<JiraConfigDoc, 'configId' | 'scope' | 'projectId' | '
   return {
     ...base,
     fields: {
-      setup_mode: setup, jira_space: spaceKey ?? m?.spaceKey ?? null, structure_mapping: m?.structure ?? null,
+      setup_mode: setup === 'single' ? 'one_space' : setup === 'per_project' ? 'space_per_project' : null, jira_space: spaceKey ?? m?.spaceKey ?? null, structure_mapping: m?.structure ?? null,
       field_mappings: fieldMappingsOf(m), value_mappings: m?.valueMaps ?? null,
       ...(base.scope === 'project' ? { rocketlane_project_id: String(base.projectId) } : {}),
     },
@@ -93,31 +95,60 @@ async function savePushStates(db: DB, v: Record<string, ConfigPushState>) {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-/** Push one document: get-or-create, PUT, then GET back and list what Refold didn't keep. */
+/** Push one document: get-or-create the project config, PUT the full set with our values overlaid, GET back and list what Refold didn't keep. */
 async function pushOne(db: DB, doc: JiraConfigDoc): Promise<ConfigPushState> {
   const s = await loadSettingsDb(db);
   const client = refoldClient(s, db);
   if (!client) return { lastPushedAt: null, pushStatus: 'error', missingFields: [], error: 'Live mode needs a Refold Org API key' };
   try {
-    // Live: the config belongs to the Jira connection. Mock: the config lives in the mock whether or not Jira was connected through it.
-    const rc = s.mode === 'live' ? await refoldJiraConnection(db, s) : null;
-    if (s.mode === 'live' && !rc) return { lastPushedAt: null, pushStatus: 'error', missingFields: [], error: "Jira isn't connected in Refold" };
-    const opts = { connectionId: rc?.connectionId ?? undefined };
-    await client.getOrCreateConfig(s.linkedAccountId, JIRA_SLUG, doc.configId, opts);
-    const fields = Object.fromEntries(Object.entries(doc.fields).filter(([, v]) => v !== undefined));
-    await client.putConfig(s.linkedAccountId, { slug: JIRA_SLUG, configId: doc.configId, fields, workflows: doc.workflows.map((w) => ({ id: w.id, enabled: w.enabled, fields: w.fields })) }, opts);
-    const back = await client.getConfig(s.linkedAccountId, JIRA_SLUG, doc.configId, opts);
+    const project = await lookupProject(s, client);
+    const cfg = await client.getOrCreateProjectConfig(s.linkedAccountId, project._id, { configId: doc.configId });
+    const bound = bindConcepts(cfg.fields, cfg.workflows);
+    const boundOf = (k: string) => bound.find((b) => b.key === k)!;
     const missing: string[] = [];
-    for (const [id, v] of Object.entries(fields)) { const f = back.fields.find((x) => x.id === id); if (!f || !same(f.value, v)) missing.push(id); }
-    for (const w of doc.workflows) {
-      const bw = back.workflows.find((x) => x.id === w.id);
-      if (!bw) { missing.push(`workflow:${w.id}`); continue; }
-      if (bw.enabled !== w.enabled) missing.push(`workflow:${w.id}.enabled`);
-      const f = bw.fields.find((x) => x.id === 'rules');
-      if (!f || !same(f.value, w.fields.rules)) missing.push(`workflow:${w.id}.rules`);
+    const cur = currentSets(cfg);
+    const sentFields: Array<{ id: string; type: string; value: unknown; name: string }> = [];
+    for (const [key, v] of Object.entries(doc.fields)) {
+      if (v === undefined) continue;
+      const b = boundOf(key);
+      const def = b.boundId ? cfg.fields.find((f) => f.id === b.boundId) : undefined;
+      if (!b.boundId || !def) { missing.push(b.expectedName); continue; }
+      cur.fields[def.id] = encodeValue(def.field_type, v);
+      sentFields.push({ id: def.id, type: def.field_type, value: v, name: b.expectedName });
     }
-    return { lastPushedAt: Date.now(), pushStatus: missing.length ? 'local-only' : 'synced', missingFields: missing };
+    const sentWorkflows: Array<{ id: string; name: string; enabled: boolean; rulesFieldId: string | null; rulesType: string; rules: unknown }> = [];
+    for (const w of doc.workflows) {
+      const b = boundOf(w.id);
+      const def = b.boundId ? cfg.workflows.find((x) => x.id === b.boundId) : undefined;
+      if (!b.boundId || !def) { missing.push(`workflow:${b.expectedName}`); continue; }
+      const target = cur.workflows.find((x) => x.id === def.id)!;
+      target.enabled = w.enabled;
+      const rf = def.fields.find((f) => normName(f.name) === normName(WORKFLOW_RULES_NAME) || f.id === 'rules');
+      if (rf) target.fields[rf.id] = encodeValue(rf.field_type, w.fields.rules);
+      else missing.push(`workflow:${b.expectedName}.${WORKFLOW_RULES_NAME}`);
+      sentWorkflows.push({ id: def.id, name: b.expectedName, enabled: w.enabled, rulesFieldId: rf?.id ?? null, rulesType: rf?.field_type ?? 'text', rules: w.fields.rules });
+    }
+    await client.putProjectConfig(s.linkedAccountId, {
+      projectId: project._id, configId: doc.configId, fields: cur.fields, workflows: cur.workflows,
+      ...(Object.keys(cfg.connections).length ? { connections: cfg.connections } : {}),
+    });
+    const back = await client.getProjectConfig(s.linkedAccountId, project._id, doc.configId);
+    for (const f of sentFields) {
+      const bf = back.fields.find((x) => x.id === f.id);
+      if (!bf || !same(decodeValue(bf.field_type, bf.value), f.value)) missing.push(f.name);
+    }
+    for (const w of sentWorkflows) {
+      const bw = back.workflows.find((x) => x.id === w.id);
+      if (!bw) { missing.push(`workflow:${w.name}`); continue; }
+      if (bw.enabled !== w.enabled) missing.push(`workflow:${w.name}.enabled`);
+      if (w.rulesFieldId) {
+        const bf = bw.fields.find((x) => x.id === w.rulesFieldId);
+        if (!bf || !same(decodeValue(bf.field_type, bf.value), w.rules)) missing.push(`workflow:${w.name}.${WORKFLOW_RULES_NAME}`);
+      }
+    }
+    return { lastPushedAt: Date.now(), pushStatus: missing.length ? 'local-only' : 'synced', missingFields: [...new Set(missing)] };
   } catch (e) {
+    if (e instanceof RefoldError && e.refoldCode === 'PROJECT_NOT_FOUND') return { lastPushedAt: null, pushStatus: 'error', missingFields: [], error: e.message };
     return { lastPushedAt: null, pushStatus: 'error', missingFields: [], error: String((e as Error).message ?? e).slice(0, 300) };
   }
 }

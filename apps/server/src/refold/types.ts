@@ -43,6 +43,9 @@ export interface RefoldSettings {
   environment: RefoldEnvironment;
   linkedAccountId: string;
   linkedAccountName: string;
+  /** The Refold project that holds the Jira config fields and workflows. '' = look it up by `projectName`. */
+  projectId: string;
+  projectName: string;
 }
 
 /** What the browser sees: never the key itself. */
@@ -89,16 +92,38 @@ export interface ActionDef { name?: string; action_id: string; operationId?: str
 /** The outer HTTP status of an execute is always 200; the connected application's result is in the body. */
 export interface ActionResult { nodeStatus: 'Success' | 'Errored' | string; httpStatus?: number; data: any; pagination?: Record<string, unknown>; raw: Record<string, unknown> }
 export interface ActionParamDef { name: string; type?: string; required?: boolean; $in?: string }
-export interface ConfigField { id: string; name?: string; value?: unknown; [k: string]: unknown }
-/** GetApplicationConfigDTO (the parts used here). */
-export interface RefoldConfig {
-  slug?: string; config_id: string; connection_id?: string;
-  fields: ConfigField[];
-  workflows: Array<{ id: string; name?: string; enabled: boolean; fields: ConfigField[] }>;
+/** A Refold Project (GET /api/v2/public/projects[/{id}]); only the parts used here. */
+export interface RefoldProject {
+  _id: string;
+  project_name: string;
+  project_slug?: string;
+  environment?: string;
+  access_type?: string;
+  is_published?: boolean;
+  allowed_applications?: string[];
+  app_auth_profiles?: Record<string, string>;
+  project_config_settings?: { config_fields?: Array<Record<string, unknown>> };
+  pages?: unknown[];
+  updatedAt?: string;
 }
-export interface PutConfigRequest {
-  slug: string; configId: string; fields: Record<string, unknown>;
+/** A field of a project config (declared in the project, with its saved value). */
+export interface ProjectConfigField {
+  id: string; name: string; field_type: string; required: boolean; help_text: string;
+  options: Array<{ value: string; label: string }>; parent: string; multiple: boolean; hidden: boolean; data_source: string; associated_page: string;
+  value?: unknown;
+}
+export interface ProjectConfigWorkflow { id: string; name: string; enabled: boolean; description: string; associated_app_slugs: string[]; fields: ProjectConfigField[] }
+export interface ProjectConfig {
+  project_id: string; config_id: string; connections: Record<string, string | null>;
+  fields: ProjectConfigField[]; workflows: ProjectConfigWorkflow[]; pages: unknown[]; field_errors: unknown[];
+}
+/** GET /api/v2/public/projects/{id}/workflows (lenient). */
+export interface ProjectWorkflowDef { id: string; name: string; description: string; enabled: boolean; associatedApps: string[] }
+/** PUT /api/v2/public/config replaces fields and workflows: always the full set. */
+export interface PutProjectConfigRequest {
+  projectId: string; configId: string; fields: Record<string, unknown>;
   workflows: Array<{ id: string; enabled: boolean; fields: Record<string, unknown> }>;
+  connections?: Record<string, string | null>;
 }
 export interface ConfigOpts { connectionId?: string }
 export interface ExecutionItem { _id?: string; status?: string; workflow_name?: string; config_id?: string; slug?: string; created_at?: string; [k: string]: unknown }
@@ -120,9 +145,16 @@ export interface RefoldBackend {
   /** Never throws for a failed call to the connected app: check `nodeStatus` / `httpStatus`. Throws RefoldError for Refold's own failures. */
   executeAction(accountId: string, slug: string, actionId: string, body: Record<string, unknown>, opts?: ConfigOpts): Promise<ActionResult>;
 
-  // ---- user-config (mappings mirrored to Refold)
-  getOrCreateConfig(accountId: string, slug: string, configId: string, opts?: ConfigOpts): Promise<RefoldConfig>;
-  putConfig(accountId: string, req: PutConfigRequest, opts?: ConfigOpts): Promise<RefoldConfig>;
-  getConfig(accountId: string, slug: string, configId: string, opts?: ConfigOpts): Promise<RefoldConfig>;
+  // ---- projects (the Jira block's config fields, workflows and per-config values)
+  listProjects(accountId: string, q?: { search?: string }): Promise<RefoldProject[]>;
+  getProject(accountId: string, projectId: string): Promise<RefoldProject>;
+  listProjectWorkflows(accountId: string, projectId: string): Promise<ProjectWorkflowDef[]>;
+  listProjectConfigIds(accountId: string, projectId: string): Promise<string[]>;
+  /** Throws RefoldError REFOLD_NOT_FOUND when the config doesn't exist yet. Without configId: the default config (the linked account id). */
+  getProjectConfig(accountId: string, projectId: string, configId?: string): Promise<ProjectConfig>;
+  /** Get-or-create. */
+  getOrCreateProjectConfig(accountId: string, projectId: string, opts?: { configId?: string; connections?: Record<string, string | null> }): Promise<ProjectConfig>;
+  putProjectConfig(accountId: string, req: PutProjectConfigRequest): Promise<ProjectConfig>;
+  setProjectWorkflowEnabled(accountId: string, projectId: string, configId: string, workflowId: string, enabled: boolean): Promise<void>;
   listExecutions(accountId: string, q?: { slug?: string; limit?: number }): Promise<ExecutionItem[]>;
 }

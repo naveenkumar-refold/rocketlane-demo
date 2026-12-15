@@ -6,7 +6,7 @@ import { clearJiraCaches } from '../src/refold/jira-actions.js';
 import { MOCK_JIRA_ACTIONS } from '../src/refold/mock.js';
 import { settleConfigPushes } from '../src/refold/jira-config.js';
 import { projectId, prov } from './jira-sync-helpers.js';
-import { ACCOUNT, KEY, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
+import { ACCOUNT, CONNECTION, FIELD_IDS, KEY, PROJECT_ID, RULES_FIELD_IDS, startFakeRefold, WORKFLOW_IDS_FAKE, type FakeRefold } from './refold-fake-server.js';
 
 let fake: FakeRefold;
 let app: FastifyInstance;
@@ -95,37 +95,70 @@ describe('config mirror', () => {
     ]);
     expect(o.configs[0].lastPushedAt).toEqual(expect.any(Number));
     const { MockRefold } = await import('../src/refold/mock.js');
-    const cfg = await new MockRefold(app).getConfig(o.configs[0].configId, 'jira', o.configs[0].configId);
-    expect(cfg.fields.find((f) => f.id === 'setup_mode')!.value).toBe('single');
-    expect(cfg.fields.find((f) => f.id === 'jira_space')!.value).toBe('SCRUM');
-    expect(cfg.fields.find((f) => f.id === 'structure_mapping')!.value).toMatchObject({ project: 'Epic', task: 'Story' });
-    expect((cfg.fields.find((f) => f.id === 'field_mappings')!.value as any).rows[0]).toMatchObject({ level: expect.any(String), lhs: { id: expect.any(String) }, rhs: { id: expect.any(String) } });
-    expect(cfg.workflows.map((w) => [w.id, w.enabled])).toEqual([['rocketlane_to_jira', true], ['jira_to_rocketlane', false]]);
-    const projCfg = await new MockRefold(app).getConfig(o.configs[0].configId, 'jira', `rl-project-${pid}`);
-    expect(projCfg.fields.find((f) => f.id === 'rocketlane_project_id')!.value).toBe(String(pid));
+    const refoldProjectId = o.project.id;
+    const cfg = await new MockRefold(app).getProjectConfig(o.configs[0].configId, refoldProjectId, o.configs[0].configId);
+    const val = (name: string) => cfg.fields.find((f) => f.name === name)!.value;
+    expect(val('Setup Mode')).toBe('one_space');
+    expect(val('Jira Space')).toBe('SCRUM');
+    expect(JSON.parse(val('Structure Mapping') as string)).toMatchObject({ project: 'Epic', task: 'Story' });
+    expect(JSON.parse(val('Field Mappings') as string).rows[0]).toMatchObject({ level: expect.any(String), lhs: { id: expect.any(String) }, rhs: { id: expect.any(String) } });
+    expect(cfg.workflows.map((w) => [w.name, w.enabled])).toEqual([['Rocketlane to Jira', true], ['Jira to Rocketlane', false]]);
+    const projCfg = await new MockRefold(app).getProjectConfig(o.configs[0].configId, refoldProjectId, `rl-project-${pid}`);
+    expect(projCfg.fields.find((f) => f.name === 'Rocketlane Project ID')!.value).toBe(String(pid));
+    expect(cfg.fields.find((f) => f.name === 'Sync comments')!.value).toBeUndefined();   // not managed: untouched
   });
 
-  it('live: undeclared fields are reported as missing (local-only) with the exact requests made', async () => {
+  it('live: unbound concepts are reported as missing by expected name; the PUT sends the full set', async () => {
     await goLive();
-    fake.opts.declared = ['setup_mode', 'jira_space', 'workflow:rocketlane_to_jira', 'workflow:rocketlane_to_jira.rules'];
+    fake.opts.omitFields = ['Structure Mapping', 'Field Mappings', 'Value Mappings'];
+    fake.opts.omitWorkflows = ['Jira to Rocketlane'];
     clearJiraCaches();
     await saveMapping('KAN');
     fake.seen.length = 0;
     const r = (await j('POST', '/app/refold/jira/push')).body;
     const c = r.configs[0];
     expect(c).toMatchObject({ pushStatus: 'local-only', configId: ACCOUNT });
-    expect(c.missingFields).toEqual(['structure_mapping', 'field_mappings', 'value_mappings', 'workflow:jira_to_rocketlane']);
+    expect(c.missingFields).toEqual(['Structure Mapping', 'Field Mappings', 'Value Mappings', 'workflow:Jira to Rocketlane']);
     const get = fake.seen.find((s) => s.method === 'POST' && s.path === '/api/v2/public/config')!;
-    expect(get.body).toEqual({ slug: 'jira', config_id: ACCOUNT });
-    expect(get.headers).toMatchObject({ 'x-api-key': KEY, linked_account_id: ACCOUNT, disable_field_options: 'true' });
+    expect(get.body).toEqual({ project_id: PROJECT_ID, config_id: ACCOUNT });
+    expect(get.headers).toMatchObject({ 'x-api-key': KEY, linked_account_id: ACCOUNT });
     const put = fake.seen.find((s) => s.method === 'PUT' && s.path === '/api/v2/public/config')!;
-    expect(put.body).toMatchObject({ slug: 'jira', config_id: ACCOUNT, fields: { setup_mode: 'single', jira_space: 'KAN' } });
-    expect(put.body.workflows.map((w: any) => w.id)).toEqual(['rocketlane_to_jira', 'jira_to_rocketlane']);
-    expect(fake.seen.some((s) => s.method === 'GET' && s.path === `/api/v2/public/slug/jira/config/${ACCOUNT}`)).toBe(true);
+    expect(put.body).toEqual({
+      project_id: PROJECT_ID, config_id: ACCOUNT,
+      fields: { [FIELD_IDS.setup_mode]: 'one_space', [FIELD_IDS.jira_space]: 'KAN' },
+      workflows: [{ id: WORKFLOW_IDS_FAKE.rocketlane_to_jira, enabled: true, fields: { [RULES_FIELD_IDS.rocketlane_to_jira]: expect.any(String) } }],
+    });
+    expect(fake.seen.some((s) => s.method === 'GET' && s.path === `/api/v2/workflow-service/public/projects/${PROJECT_ID}/config`)).toBe(true);
     expect(JSON.stringify(fake.seen.map((s) => s.body))).not.toContain(KEY);
   });
 
-  it('live: when the template declares everything the config is synced', async () => {
+  it('live: the PUT merges with what the project config already holds (other fields and workflows are re-sent)', async () => {
+    await goLive();
+    fake.configs.set(ACCOUNT, { fields: { [FIELD_IDS.sync_comments]: true }, workflows: { [WORKFLOW_IDS_FAKE.jira_to_rocketlane]: { enabled: true, fields: {} } }, connections: { jira: CONNECTION } });
+    await saveMapping('KAN');
+    fake.seen.length = 0;
+    await j('POST', '/app/refold/jira/push');
+    const put = fake.seen.find((s) => s.method === 'PUT')!;
+    expect(put.body.fields).toMatchObject({ [FIELD_IDS.sync_comments]: true, [FIELD_IDS.jira_space]: 'KAN' });
+    expect(put.body.connections).toEqual({ jira: CONNECTION });
+    expect(put.body.workflows.map((w: any) => w.id)).toEqual([WORKFLOW_IDS_FAKE.rocketlane_to_jira, WORKFLOW_IDS_FAKE.jira_to_rocketlane]);
+  });
+
+  it('live: text-typed bound fields receive JSON strings and read back as objects', async () => {
+    await goLive();
+    await saveMapping('KAN');
+    const stored = fake.configs.get(ACCOUNT)!;
+    expect(typeof stored.fields[FIELD_IDS.structure_mapping]).toBe('string');
+    expect(JSON.parse(stored.fields[FIELD_IDS.field_mappings] as string).rows.length).toBeGreaterThan(0);
+    expect(stored.fields[FIELD_IDS.setup_mode]).toBe('one_space');   // select: a plain string
+    expect(typeof stored.workflows[WORKFLOW_IDS_FAKE.rocketlane_to_jira]!.fields[RULES_FIELD_IDS.rocketlane_to_jira]).toBe('string');
+    const o = (await j('GET', '/app/refold/jira/overview')).body;
+    expect(o.configs[0]).toMatchObject({ pushStatus: 'synced', missingFields: [] });
+    const view = (await j('GET', '/app/refold/project')).body;
+    expect(view.fields.find((f: any) => f.name === 'Structure Mapping').value).toMatchObject({ project: 'none', phase: 'phase' });   // decoded for the UI
+  });
+
+  it('live: when the project declares everything the config is synced', async () => {
     await goLive();
     await saveMapping('KAN');
     const o = (await j('GET', '/app/refold/jira/overview')).body;
@@ -162,7 +195,10 @@ describe('GET /app/refold/jira/overview', () => {
     expect(o.actionsAvailable).toEqual(expect.arrayContaining(['list_projects', 'create_issue', 'transition_issue', 'httprequest']));
     expect(o.concepts).toHaveLength(13);
     expect(o.concepts[0]).toEqual({ key: 'connection', prototype: expect.any(String), refold: expect.any(String), location: expect.any(String) });
-    expect(o.concepts.find((c: any) => c.key === 'field_mappings').location).toBe('config <linked account id> · field field_mappings');
+    expect(o.concepts.find((c: any) => c.key === 'field_mappings').location).toBe('project "Rocketlane - Jira Integration" · config field "Field Mappings"');
+    expect(o.project).toMatchObject({ name: 'Rocketlane - Jira Integration' });
+    expect(o.bindings).toHaveLength(8);
+    expect(o.bindings.every((b: any) => b.boundId)).toBe(true);
     await connectJiraInMock('globex');
     expect((await j('GET', '/app/refold/jira/overview')).body.connection).toMatchObject({ site: 'globex.atlassian.net', status: 'connected', identifier: 'mock-user@globex', profileName: expect.any(String), connectedAt: expect.any(Number) });
     expect((await j('POST', '/app/refold/jira/push')).status).toBe(200);

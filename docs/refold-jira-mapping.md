@@ -5,44 +5,63 @@ Code: `apps/server/src/refold/jira-*.ts`, `apps/server/src/integrations/fake-jir
 
 ## Concept mapping
 
+The Jira block is backed by a Refold **Project** (default name `Rocketlane - Jira Integration`; Settings -> Refold has a project picker and
+an optional project id). A project bundles apps (`allowed_applications`), project-level config fields, workflows and per-account configs.
+Config values are written to the project, not to the Jira application config.
+
 | Prototype concept | Refold concept | Location |
 |---|---|---|
-| Connect with Atlassian, site | Jira **connection** on the linked account (auth profile + `site_name` pre-requisite field -> connection_id) | connection (application `jira`, `connected_accounts`) |
+| Connect with Atlassian, site | Jira **connection** on the linked account (auth profile + `site_name` pre-requisite field -> connection_id); the project config's `connections.jira` selects which one the app uses | connection (application `jira`, `connected_accounts`) |
 | Reconnect / Disconnect | In-app connect with `connection_id` / `DELETE linked-account/integration/jira?connection_id=` | connection |
-| Setup choice (one space vs space per project) | Default config (config_id = linked account id) field `setup_mode` | config `<linked account id>` · field `setup_mode` |
-| Workspace mapping: space + structure | Default config fields `jira_space`, `structure_mapping` | config `<linked account id>` · fields `jira_space`, `structure_mapping` |
-| Field mappings (+ directions) | Default config field `field_mappings` (Refold mapping field: lhs = Rocketlane field, rhs = Jira field) | config `<linked account id>` · field `field_mappings` |
-| Value maps (status/priority/etc.) | Default config field `value_mappings` | config `<linked account id>` · field `value_mappings` |
-| Sync rules (create/update triggers, conditions) | Config workflows `rocketlane_to_jira`, `jira_to_rocketlane` (enabled flag) with workflow field `rules` | config workflows · field `rules` |
-| Project link + project-level mapping | Per-project config `rl-project-<projectId>`, same field ids + `rocketlane_project_id` | config `rl-project-<projectId>` |
+| Setup choice (one space vs space per project) | Project config field **Setup Mode** (default config = linked account id) | project · config field `Setup Mode` |
+| Workspace mapping: space + structure | Project config fields **Jira Space**, **Structure Mapping** | project · config fields |
+| Field mappings (+ directions) | Project config field **Field Mappings** (lhs = Rocketlane field, rhs = Jira field) | project · config field |
+| Value maps (status/priority/etc.) | Project config field **Value Mappings** | project · config field |
+| Sync rules (create/update triggers, conditions) | Project workflows **Rocketlane to Jira**, **Jira to Rocketlane** (enabled flag) with workflow field **Rules** | project · workflows |
+| Project link + project-level mapping | Per-project config `rl-project-<projectId>` of the same project: same fields + **Rocketlane Project ID** | project · config `rl-project-<projectId>` |
 | Jira metadata | Actions `list_projects`, `get_project_issue_type_hierarchy`, `get_create_field_metadata`, `get_project_statuses`, `httprequest` GET `/rest/api/3/priority`, `find_users` | actions |
 | Create / link / update / transition work items | Actions `create_issue`, `get_issue`, `search_issues_jql`, `update_issue`, `get_available_transitions` + `transition_issue` | actions |
 | Inbound (Jira -> Rocketlane) | Polling `search_issues_jql` until Refold workflows + webhooks exist | action `search_issues_jql` |
 | Sync logs / retry | Local sync logs; each entry records the Refold `action_id` + status; Refold executions listed when present | local log, `GET /app/refold/jira/executions` |
 | Object links (task <-> issue) | Local link table (Refold datastore later) | table `jira_item_links` |
 
-`GET /app/refold/jira/overview` returns the same table (`concepts`) next to the live state.
+`GET /app/refold/jira/overview` returns the same table (`concepts`, locations naming the project) plus `project` and `bindings`.
 
-## Config to declare in the Refold dashboard (Jira template)
+## What the admin adds to the project in Refold
 
-Refold's public API cannot create config field definitions; they are created in the dashboard. Until they exist, a push is recorded as
-`local-only` with the missing ids (the local database is authoritative either way). Declare, on the **Jira** app config template:
+Refold's public API cannot create config field or workflow definitions: build them in the Refold dashboard, on the project, with exactly
+these names (matching ignores case and punctuation: `Setup Mode`, `setup_mode` and `setup-mode` are the same). The Jira app must be in the
+project's allowed applications. Nothing else needs configuring in this app: concepts are bound **by name**.
 
-| Field id | Type (suggested) | Value we send |
-|---|---|---|
-| `setup_mode` | select / text | `single` or `per_project` |
-| `jira_space` | text | Jira project key |
-| `structure_mapping` | JSON | `{project, whichEpic?, fixedEpicKey?, phase, task, subtask}` (work type names, or `none` / `space` / `phase` / `skip`) |
-| `field_mappings` | mapping (lhs = Rocketlane field, rhs = Jira field) | `{direction, rows:[{level, lhs:{id,label}, rhs:{id,label}, direction, defaultValue?, locked?}]}` |
-| `value_mappings` | JSON | `{ "<level>:<rlField>": {j2r, r2j, miss, defaultJ2r?, defaultR2j?} }` |
-| `rocketlane_project_id` | text | project id (project configs only) |
+| Concept | Kind | Expected name in the project | Type | Value we write |
+|---|---|---|---|---|
+| `setup_mode` | config field | `Setup Mode` | select (`one_space`, `space_per_project`) or text | `one_space` / `space_per_project` / null |
+| `jira_space` | config field | `Jira Space` | text | Jira project key |
+| `structure_mapping` | config field | `Structure Mapping` | text | `{project, whichEpic?, fixedEpicKey?, phase, task, subtask}` |
+| `field_mappings` | config field | `Field Mappings` | text | `{direction, rows:[{level, lhs:{id,label}, rhs:{id,label}, direction, defaultValue?, locked?}]}` |
+| `value_mappings` | config field | `Value Mappings` | text | `{ "<level>:<rlField>": {j2r, r2j, miss, defaultJ2r?, defaultR2j?} }` |
+| `rocketlane_project_id` | config field | `Rocketlane Project ID` | text | project id (project configs only) |
+| `rocketlane_to_jira` | workflow | `Rocketlane to Jira` | workflow field `Rules` (text) | enabled + outbound rule `{mode, root}` |
+| `jira_to_rocketlane` | workflow | `Jira to Rocketlane` | workflow field `Rules` (text) | enabled + inbound rule `{enabled, mode, root, targetPhase}` |
 
-Workflows (ids exactly): `rocketlane_to_jira` and `jira_to_rocketlane`, each with workflow field `rules` (JSON): the outbound rule
-(`{mode, root}`) and the inbound rule (`{enabled, mode, root, targetPhase}`). `enabled` is on when the rule is active and the mapping direction allows it.
+Other fields in the project (for example `Sync comments`) are left alone: every push reads the current config, overlays only the bound
+values and PUTs the full set (the endpoint replaces fields and workflows).
 
-After the PUT we GET the config back; any field or workflow field not present with our value is listed in `missingFields`
-(`workflow:<id>`, `workflow:<id>.enabled`, `workflow:<id>.rules` for workflows). Refold may normalise values of some field types; a
-normalised value would show as missing, not as an error.
+Text-typed fields (`text`, `textarea`, `string`) hold objects as **JSON strings**; they are parsed back when read. A `select` gets the plain string.
+
+### Config ids and the push
+
+- Default config (`config_id` = the linked account id): workspace settings. `rl-project-<rocketlaneProjectId>`: one per linked Rocketlane project. All live under the one Refold project (`project_id`).
+- A push is `POST /api/v2/public/config` (get-or-create) -> `PUT /api/v2/public/config` (full set) -> `GET .../projects/{id}/config[/{configId}]`.
+- Concepts with no matching field/workflow are not sent. They are listed in `missingFields` by expected name (`Field Mappings`, `workflow:Rocketlane to Jira`, `workflow:Rocketlane to Jira.Rules`, `workflow:<name>.enabled`) and the config shows `local-only`. A value Refold normalised also shows as missing. The local database is authoritative either way.
+- A missing project (no project with that name / id) is recorded as `error`.
+- The project config's `connections.jira`, when set, chooses which Jira connection the actions use; otherwise the first active one.
+
+### Server routes (session auth)
+
+`GET /app/refold/projects?search=` (picker), `GET /app/refold/project?configId=` (project, apps with their connections, fields with values,
+workflows, bindings; never fails for Refold problems: `found:false` / `error`), `PUT /app/refold/project/config` (merge and PUT the full set),
+`PATCH /app/refold/project/workflows/:workflowId` (`{enabled}`).
 
 ## Actions used
 
@@ -80,6 +99,6 @@ updates Rocketlane. The first pass of a space is a baseline: unseen items are st
 - Jira's "Start date" is a custom field: the field named "Start date" is exposed as `startdate`.
 - Statuses are the union over the space's work types; transitions follow only what the workflow offers from the current status (no multi-hop).
 - The mirror holds items the integration wrote or saw; deletions in Jira are not detected.
-- Config push needs the dashboard template; the Refold side does not yet act on the config (no Refold workflows exist yet).
+- Config push needs the project's fields/workflows to exist (see above); the Refold side does not yet act on the config.
 - In live mode, `reconnect()` on the provider only reports state; the reconnect is the in-app connect with `connection_id`.
 - `reference/refold-public-api.yaml` is gitignored and not part of this repo.

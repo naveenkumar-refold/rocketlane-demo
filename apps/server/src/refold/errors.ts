@@ -2,7 +2,7 @@ import { RlError, type ErrorCode } from '../lib/errors.js';
 
 export type RefoldErrorCode =
   | 'REFOLD_UNAUTHORIZED' | 'REFOLD_NOT_FOUND' | 'REFOLD_RATE_LIMITED' | 'REFOLD_UNAVAILABLE'
-  | 'REFOLD_BAD_REQUEST' | 'REFOLD_ERROR' | 'REFOLD_NOT_CONFIGURED';
+  | 'REFOLD_BAD_REQUEST' | 'REFOLD_ERROR' | 'REFOLD_NOT_CONFIGURED' | 'PROJECT_NOT_FOUND';
 
 /** A Refold failure in the app's error envelope. `retryAfter` is in seconds (429 only). */
 export class RefoldError extends RlError {

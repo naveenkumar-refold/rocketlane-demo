@@ -6,6 +6,7 @@ import { RefoldError } from './errors.js';
 import { connectedPage, consentPage, deniedPage, expiredPage, finishOAuthSession, MockRefold, openOAuthCode } from './mock.js';
 import { jiraRefoldRoutes } from './jira-routes.js';
 import { onJiraConnectionChanged } from './jira-connection.js';
+import { buildProjectView, listProjectsView, setWorkflowEnabled, updateProjectConfig } from './project.js';
 import { loadSettings, loadStoredSettings, saveSettings, toView, withEnv } from './settings.js';
 import type { ConnectForm, RefoldBackend, RefoldSettings } from './types.js';
 
@@ -45,6 +46,7 @@ function validate(s: RefoldSettings) {
   if (s.environment !== 'test' && s.environment !== 'production') throw badRequest('environment must be "test" or "production"', 'environment');
   try { const u = new URL(s.baseUrl); if (!/^https?:$/.test(u.protocol)) throw new Error(); } catch { throw badRequest('baseUrl must be an http(s) URL', 'baseUrl'); }
   if (!ACCOUNT_ID.test(s.linkedAccountId)) throw badRequest('linkedAccountId may only contain letters, digits and . _ : @ -', 'linkedAccountId');
+  if (!/^[A-Za-z0-9_-]{0,80}$/.test(s.projectId)) throw badRequest('projectId may only contain letters, digits, _ and -', 'projectId');
   if (!s.linkedAccountName.trim()) throw badRequest('linkedAccountName is required', 'linkedAccountName');
   if (s.apiKey) {
     if (!/^(pk|tk)/.test(s.apiKey)) throw badRequest('API keys start with "pk" (production) or "tk" (test)', 'apiKey');
@@ -64,6 +66,8 @@ function merge(base: RefoldSettings, body: Record<string, unknown> | undefined):
     environment: (str('environment') ?? base.environment) as RefoldSettings['environment'],
     linkedAccountId: str('linkedAccountId') || base.linkedAccountId,
     linkedAccountName: str('linkedAccountName') || base.linkedAccountName,
+    projectId: str('projectId') ?? base.projectId,   // '' clears it: look the project up by name
+    projectName: str('projectName') || base.projectName,
   };
 }
 
@@ -140,6 +144,15 @@ export async function refoldPlugin(app: FastifyInstance) {
       await backendFor(s, req).deleteIntegration(s.linkedAccountId, req.params.slug, { connectionId: req.params.connectionId });
       if (req.params.slug === 'jira') await onJiraConnectionChanged(app.db);
       return { ok: true };
+    });
+
+    // ---- the Refold project behind the Jira block
+    r.get<{ Querystring: { search?: string } }>('/app/refold/projects', async (req) => listProjectsView(app.db, await loadSettings(app), req.query.search));
+    r.get<{ Querystring: { configId?: string } }>('/app/refold/project', async (req) => buildProjectView(app.db, await loadSettings(app), req.query.configId || undefined));
+    r.put<{ Body: Record<string, unknown> | undefined }>('/app/refold/project/config', async (req) => updateProjectConfig(app.db, await loadSettings(app), req.body));
+    r.patch<{ Params: { workflowId: string }; Body: Record<string, unknown> | undefined }>('/app/refold/project/workflows/:workflowId', async (req) => {
+      const configId = typeof req.body?.configId === 'string' ? req.body.configId.trim() || undefined : undefined;
+      return setWorkflowEnabled(app.db, await loadSettings(app), req.params.workflowId, req.body?.enabled, configId);
     });
 
     await jiraRefoldRoutes(r);
