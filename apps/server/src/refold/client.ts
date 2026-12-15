@@ -12,6 +12,20 @@ export const clearSessionTokenCache = () => tokenCache.clear();
 
 interface AuthSchemaEntry { grant_type?: string; connection_fields?: Array<{ name: string; label?: string; type?: string; required?: boolean; disabled?: boolean; options?: Array<{ name?: string; value?: string }> }> }
 interface AuthSchema { name?: string; icon?: string; supported_auth_types?: string[]; auth_types?: Record<string, AuthSchemaEntry | AuthSchemaEntry[]> }
+type RawField = { name: string; label?: string; type?: string; required?: boolean; disabled?: boolean; placeholder?: string; options?: Array<{ name?: string; value?: string }> };
+interface SdkApplication { name?: string; icon?: string; auth_type?: string; auth_type_options?: Record<string, RawField[]> }
+
+/** Refold types some secrets as plain text (e.g. HiBob's service_token); mask them anyway. */
+const SECRET_NAME = /token|secret|password|api_?key/i;
+
+function toField(f: RawField, placeholder?: string): ConnectField {
+  return {
+    name: f.name, label: f.label || f.name, type: f.type === 'password' || SECRET_NAME.test(f.name) ? 'password' : f.type === 'select' ? 'select' : 'text', required: Boolean(f.required),
+    ...(placeholder ? { placeholder } : {}),
+    ...(f.type === 'select' ? { options: (f.options ?? []).map((o) => ({ value: String(o.value ?? o.name), label: String(o.name ?? o.value) })) } : {}),
+  };
+}
+
 interface AuthProfileDoc { _id: string; name?: string; linked_account_id?: string | null; is_default?: boolean; auth_type?: string }
 
 export interface LiveOptions { baseUrl: string; apiKey: string; timeoutMs?: number; now?: () => number }
@@ -88,21 +102,26 @@ export class LiveRefoldClient implements RefoldBackend {
 
   /**
    * Rebuilds Refold's Connect form: GET /api/v2/public/auth-schema/{slug} (fields), GET /api/v2/public/auth-profile (profiles)
-   * and, for placeholders only, GET /api/v2/f-sdk/application/{slug} (best effort).
+   * and GET /api/v2/f-sdk/application/{slug} for placeholders. Some apps (e.g. HiBob) have no auth schema (404): like
+   * Refold's portal, the form then comes from that application's `auth_type_options`.
    */
   async getConnectForm(accountId: string, slug: string, authType?: string): Promise<ConnectForm> {
-    const schema = await this.request<AuthSchema>('GET', `/api/v2/public/auth-schema/${encodeURIComponent(slug)}`, { headers: this.orgKey() });
+    const [schema, sdkApp] = await Promise.all([
+      this.request<AuthSchema>('GET', `/api/v2/public/auth-schema/${encodeURIComponent(slug)}`, { headers: this.orgKey() }).catch((e) => {
+        if (e instanceof RefoldError && e.refoldCode === 'REFOLD_NOT_FOUND') return null;
+        throw e;
+      }),
+      this.sdkApplication(accountId, slug),
+    ]);
+    if (!schema) return this.formFromSdkApp(accountId, slug, sdkApp, authType);
     const supported = schema.supported_auth_types ?? Object.keys(schema.auth_types ?? {});
     const chosen = authType ?? (supported.includes('oauth2') ? 'oauth2' : supported[0]);
     if (!chosen || !supported.includes(chosen)) throw new RefoldError(400, 'REFOLD_BAD_REQUEST', `${schema.name ?? slug} does not support the auth type "${authType ?? ''}"`);
     const entry = (() => { const e = schema.auth_types?.[chosen]; return Array.isArray(e) ? e[0] : e; })();
     const grantType = chosen === 'oauth2' ? entry?.grant_type : undefined;
-    const placeholders = await this.placeholders(accountId, slug, chosen);
-    const fields: ConnectField[] = (entry?.connection_fields ?? []).filter((f) => !f.disabled).map((f) => ({
-      name: f.name, label: f.label || f.name, type: f.type === 'password' ? 'password' : f.type === 'select' ? 'select' : 'text', required: Boolean(f.required),
-      ...(placeholders[f.name] ? { placeholder: placeholders[f.name] } : {}),
-      ...(f.type === 'select' ? { options: (f.options ?? []).map((o) => ({ value: String(o.value ?? o.name), label: String(o.name ?? o.value) })) } : {}),
-    }));
+    const placeholders: Record<string, string> = {};
+    for (const o of sdkApp?.auth_type_options?.[chosen] ?? []) if (o.placeholder) placeholders[o.name] = o.placeholder;
+    const fields = (entry?.connection_fields ?? []).filter((f) => !f.disabled).map((f) => toField(f, placeholders[f.name]));
     return {
       slug, name: schema.name ?? slug, ...(schema.icon ? { icon: schema.icon } : {}), authType: chosen, ...(grantType ? { grantType } : {}),
       flow: chosen === 'oauth2' && grantType !== 'client_credentials' ? 'oauth' : 'credentials',
@@ -110,15 +129,26 @@ export class LiveRefoldClient implements RefoldBackend {
     };
   }
 
-  /** Placeholders from the SDK's application endpoint. Purely cosmetic: any failure is ignored. */
-  private async placeholders(accountId: string, slug: string, authType: string): Promise<Record<string, string>> {
+  private async formFromSdkApp(accountId: string, slug: string, app: SdkApplication | null, authType?: string): Promise<ConnectForm> {
+    if (!app) throw new RefoldError(404, 'REFOLD_NOT_FOUND', `Refold has no connect form for ${slug}`);
+    const options = app.auth_type_options ?? {};
+    const chosen = authType ?? app.auth_type ?? Object.keys(options)[0];
+    if (!chosen || (authType && !(authType in options) && authType !== app.auth_type)) {
+      throw new RefoldError(400, 'REFOLD_BAD_REQUEST', `${app.name ?? slug} does not support the auth type "${authType ?? ''}"`);
+    }
+    const fields = (options[chosen] ?? []).filter((f) => !f.disabled).map((f) => toField(f, f.placeholder));
+    return {
+      slug, name: app.name ?? slug, ...(app.icon ? { icon: app.icon } : {}), authType: chosen,
+      flow: chosen === 'oauth2' ? 'oauth' : 'credentials', fields, profiles: await this.profiles(accountId, slug, chosen),
+    };
+  }
+
+  /** GET /api/v2/f-sdk/application/{slug} (session token), the endpoint Refold's own portal reads. Best effort: null on failure. */
+  private async sdkApplication(accountId: string, slug: string): Promise<SdkApplication | null> {
     try {
-      const r = await this.withSession(accountId, (token) => this.request<{ auth_type_options?: Record<string, Array<{ name: string; placeholder?: string }>> }>(
+      return await this.withSession(accountId, (token) => this.request<SdkApplication>(
         'GET', `/api/v2/f-sdk/application/${encodeURIComponent(slug)}`, { headers: { authorization: `Bearer ${token}` } }));
-      const out: Record<string, string> = {};
-      for (const o of r.auth_type_options?.[authType] ?? []) if (o.placeholder) out[o.name] = o.placeholder;
-      return out;
-    } catch { return {}; }
+    } catch { return null; }
   }
 
   /** Auth Profiles this linked account may use: shared ones (no linked account) and its own. Credentials are dropped here. */

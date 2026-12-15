@@ -137,6 +137,28 @@ describe('Refold live mode (fake HTTP server)', () => {
       expect(r.body.profiles).toEqual([]);
     });
 
+    it('an app with no auth schema (404) gets its form from the SDK application auth_type_options; secret-named fields are masked', async () => {
+      await goLive();
+      override = (s, res) => {
+        const send = (code: number, body: unknown) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); return true; };
+        if (s.path === '/api/v2/public/auth-schema/hibob') return send(404, { error: 'SERVER_ERROR', message: 'No auth schema for application hibob' });
+        if (s.path === '/api/v2/f-sdk/application/hibob') return send(200, { slug: 'hibob', name: 'HiBob', auth_type: 'keybased', auth_type_options: { keybased: [
+          { name: 'service_id', label: 'Service ID', placeholder: 'Please enter the Service ID', required: true, type: 'text' },
+          { name: 'service_token', label: 'Service Token', placeholder: 'Please enter the Service Token', required: true, type: 'text' }] } });
+        if (s.path === '/api/v2/public/auth-profile') return send(200, { docs: [] });
+        return false;
+      };
+      const r = await j('GET', '/app/refold/applications/hibob/connect-form');
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({
+        slug: 'hibob', name: 'HiBob', authType: 'keybased', flow: 'credentials', profiles: [],
+        fields: [
+          { name: 'service_id', label: 'Service ID', type: 'text', required: true, placeholder: 'Please enter the Service ID' },
+          { name: 'service_token', label: 'Service Token', type: 'password', required: true, placeholder: 'Please enter the Service Token' },
+        ],
+      });
+    });
+
     it('OAuth connect: session token, then POST /api/v1/jira/integrate with Bearer and the exact body; connection_id only on reconnect', async () => {
       await goLive(); seen = [];
       const r = await j('POST', '/app/refold/applications/jira/connect', { fields: { site_name: '  acme  ' }, authProfileId: 'prof_own' });
