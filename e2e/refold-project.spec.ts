@@ -31,7 +31,8 @@ test('Refold project tab: config fields, managed ones are read-only, unmanaged o
   for (const n of MANAGED) {
     await expect(page.locator(`[data-testid="rf-project-field"][data-scope="project"][data-field="${n}"]`)).toContainText('Managed by Jira mapping');
   }
-  await expect(page.getByTestId('rf-managed-badge')).toHaveCount(MANAGED.length);
+  // 6 project fields + the "Rules" field of each of the 2 workflows
+  await expect(page.getByTestId('rf-managed-badge')).toHaveCount(MANAGED.length + 2);
 
   const save = page.getByTestId('rf-project-save');
   await expect(save).toBeDisabled();
@@ -57,7 +58,7 @@ test('Refold project tab: config fields, managed ones are read-only, unmanaged o
   await expect(page.locator('[data-testid="rf-project-field"][data-field="Sync comments"]').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
 });
 
-test('Refold project tab: workflows toggle and edit their fields', async ({ page }) => {
+test('Refold project tab: workflows toggle; their mapped fields are read-only', async ({ page }) => {
   await projectTab(page);
   const wfs = page.getByTestId('rf-project-workflow');
   await expect(wfs).toHaveCount(2);
@@ -73,24 +74,21 @@ test('Refold project tab: workflows toggle and edit their fields', async ({ page
   await page.reload();
   await expect(page.locator('[data-testid="rf-project-workflow"][data-workflow="Rocketlane to Jira"]').getByRole('switch')).not.toHaveAttribute('aria-checked', before!);
 
-  // Workflow field "Rules" is editable and saved through the same Save button
+  // Workflow field "Rules" holds the Jira mapping's sync rules, so it is read-only here
   const rules = inn.locator('[data-field="Rules"]');
   await expect(rules).toBeVisible();
-  const input = rules.locator('input, textarea').first();
-  await input.fill('[]');
-  await page.getByTestId('rf-project-save').click();
-  await expect(page.getByText('Saved to the Refold project')).toBeVisible();
-  await page.reload();
-  await expect(page.locator('[data-testid="rf-project-workflow"][data-workflow="Jira to Rocketlane"] [data-field="Rules"]').locator('input, textarea').first()).toHaveValue('[]');
+  await expect(rules).toContainText('Managed by Jira mapping');
 });
 
 test('Refold project tab: every prototype concept is bound in mock mode', async ({ page }) => {
   await projectTab(page);
   const rows = page.getByTestId('rf-binding-row');
-  await expect(rows).toHaveCount(8);
-  await expect(page.locator('[data-testid="rf-binding-row"][data-bound="true"]')).toHaveCount(8);
+  // 13 concepts in the table; the 6 that live in the project config (8 fields / workflows) are all bound in the mock
+  await expect(rows).toHaveCount(13);
+  await expect(page.locator('[data-testid="rf-binding-row"][data-bound="true"]')).toHaveCount(6);
+  await expect(page.getByTestId('rf-binding-bound')).toHaveCount(8);
   await expect(page.getByTestId('rf-binding-missing')).toHaveCount(0);
-  await expect(rows.first()).toContainText('Bound');
+  await expect(page.locator('[data-testid="rf-binding-row"][data-key="field_mappings"]')).toContainText('Bound');
   await expect(page.getByRole('button', { name: 'Push to Refold' })).toBeVisible();
 });
 

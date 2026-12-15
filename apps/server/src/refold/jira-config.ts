@@ -3,7 +3,7 @@ import type { Mapping } from '@rl/shared';
 import { schema, type DB } from '../db/client.js';
 import { refoldClient } from './jira-connection.js';
 import { RefoldError } from './errors.js';
-import { decodeValue, encodeValue, normName } from './project-model.js';
+import { decodeValue, encodeValue, normaliseField, normName } from './project-model.js';
 import { bindConcepts, currentSets, lookupProject, WORKFLOW_RULES_NAME } from './project.js';
 import { loadSettingsDb } from './settings.js';
 
@@ -102,6 +102,16 @@ async function pushOne(db: DB, doc: JiraConfigDoc): Promise<ConfigPushState> {
   if (!client) return { lastPushedAt: null, pushStatus: 'error', missingFields: [], error: 'Live mode needs a Refold Org API key' };
   try {
     const project = await lookupProject(s, client);
+    // Nothing in the project carries a concept yet: write nothing (no config is created), just report what to add.
+    const declared = (project.project_config_settings?.config_fields ?? []).map(normaliseField);
+    const wfDefs = await client.listProjectWorkflows(s.linkedAccountId, project._id).catch(() => []);
+    if (!bindConcepts(declared, wfDefs).some((b) => b.boundId)) {
+      return {
+        lastPushedAt: null, pushStatus: 'local-only',
+        missingFields: bindConcepts([], []).filter((b) => b.kind === 'field' ? doc.fields[b.key as keyof typeof doc.fields] !== undefined : true)
+          .map((b) => (b.kind === 'workflow' ? `workflow:${b.expectedName}` : b.expectedName)),
+      };
+    }
     const cfg = await client.getOrCreateProjectConfig(s.linkedAccountId, project._id, { configId: doc.configId });
     const bound = bindConcepts(cfg.fields, cfg.workflows);
     const boundOf = (k: string) => bound.find((b) => b.key === k)!;

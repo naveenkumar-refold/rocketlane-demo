@@ -52,7 +52,7 @@ export function normaliseProjectConfig(raw: unknown, fallbackProjectId = '', fal
 
 export function normaliseWorkflowDef(raw: unknown): ProjectWorkflowDef {
   const w = normaliseWorkflow(raw);
-  return { id: w.id, name: w.name, description: w.description, enabled: w.enabled, associatedApps: w.associated_app_slugs };
+  return { id: w.id, name: w.name, description: w.description, enabled: w.enabled, associatedApps: w.associated_app_slugs, fields: w.fields };
 }
 
 /** Text-like fields hold JSON as a string. */

@@ -129,7 +129,7 @@ describe('project via the live client (fake Refold server)', () => {
     await live();
     fake.seen.length = 0;
     const v = (await j('GET', '/app/refold/project')).body;
-    expect(v).toMatchObject({ found: true, configExists: false, configId: ACCOUNT, configIds: [] });
+    expect(v).toMatchObject({ found: true, configExists: false, configId: ACCOUNT, configIds: [ACCOUNT] });   // the default config is always offered
     expect(v.fields).toHaveLength(7);
     expect(v.fields[0]).toMatchObject({ id: FIELD_IDS.setup_mode, name: 'Setup Mode', type: 'select', options: [{ value: 'one_space' }, { value: 'space_per_project' }] });
     expect(v.workflows.map((w: any) => w.name)).toEqual(['Rocketlane to Jira', 'Jira to Rocketlane']);

@@ -10,7 +10,17 @@ import { MOCK_JIRA_ACTIONS } from './mock.js';
 import { loadSettings } from './settings.js';
 
 /** The concept mapping (prototype concept -> Refold concept), with where each lives in the Refold project. Also in docs/refold-jira-mapping.md. */
-export function jiraConcepts(projectName: string): Array<{ key: string; prototype: string; refold: string; location: string }> {
+/** Which concept bindings (refold/project.ts CONCEPT_BINDINGS keys) carry each concept. Concepts with none live in actions or locally. */
+export const CONCEPT_BINDING_KEYS: Record<string, string[]> = {
+  setup_choice: ['setup_mode'], workspace_mapping: ['jira_space', 'structure_mapping'], field_mappings: ['field_mappings'],
+  value_mappings: ['value_mappings'], sync_rules: ['rocketlane_to_jira', 'jira_to_rocketlane'], project_link: ['rocketlane_project_id'],
+};
+
+export function jiraConcepts(projectName: string): Array<{ key: string; prototype: string; refold: string; location: string; bindingKeys: string[] }> {
+  return conceptRows(projectName).map((c) => ({ ...c, bindingKeys: CONCEPT_BINDING_KEYS[c.key] ?? [] }));
+}
+
+function conceptRows(projectName: string): Array<{ key: string; prototype: string; refold: string; location: string }> {
   const proj = `project "${projectName}"`;
   const field = (name: string) => `${proj} · config field "${name}"`;
   return [

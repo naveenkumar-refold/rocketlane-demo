@@ -118,7 +118,7 @@ export interface ProjectConfig {
   fields: ProjectConfigField[]; workflows: ProjectConfigWorkflow[]; pages: unknown[]; field_errors: unknown[];
 }
 /** GET /api/v2/public/projects/{id}/workflows (lenient). */
-export interface ProjectWorkflowDef { id: string; name: string; description: string; enabled: boolean; associatedApps: string[] }
+export interface ProjectWorkflowDef { id: string; name: string; description: string; enabled: boolean; associatedApps: string[]; /** Workflow-level config fields, when the listing carries them. */ fields: ProjectConfigField[] }
 /** PUT /api/v2/public/config replaces fields and workflows: always the full set. */
 export interface PutProjectConfigRequest {
   projectId: string; configId: string; fields: Record<string, unknown>;

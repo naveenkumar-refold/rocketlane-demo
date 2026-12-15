@@ -132,6 +132,19 @@ describe('config mirror', () => {
     expect(JSON.stringify(fake.seen.map((s) => s.body))).not.toContain(KEY);
   });
 
+  it('live: a project with none of the expected fields or workflows gets no write at all (no config created, no PUT)', async () => {
+    await goLive();
+    fake.opts.omitFields = ['Setup Mode', 'Jira Space', 'Structure Mapping', 'Field Mappings', 'Value Mappings', 'Rocketlane Project ID'];
+    fake.opts.omitWorkflows = ['Rocketlane to Jira', 'Jira to Rocketlane'];
+    clearJiraCaches();
+    await saveMapping('KAN');
+    fake.seen.length = 0;
+    const c = (await j('POST', '/app/refold/jira/push')).body.configs[0];
+    expect(c.pushStatus).toBe('local-only');
+    expect(c.missingFields).toEqual(expect.arrayContaining(['Setup Mode', 'Field Mappings', 'workflow:Rocketlane to Jira', 'workflow:Jira to Rocketlane']));
+    expect(fake.seen.filter((s) => s.method !== 'GET')).toEqual([]);
+  });
+
   it('live: the PUT merges with what the project config already holds (other fields and workflows are re-sent)', async () => {
     await goLive();
     fake.configs.set(ACCOUNT, { fields: { [FIELD_IDS.sync_comments]: true }, workflows: { [WORKFLOW_IDS_FAKE.jira_to_rocketlane]: { enabled: true, fields: {} } }, connections: { jira: CONNECTION } });
@@ -194,7 +207,8 @@ describe('GET /app/refold/jira/overview', () => {
     expect(o.actionsAvailable).toEqual(MOCK_JIRA_ACTIONS.map((a) => a.action_id));
     expect(o.actionsAvailable).toEqual(expect.arrayContaining(['list_projects', 'create_issue', 'transition_issue', 'httprequest']));
     expect(o.concepts).toHaveLength(13);
-    expect(o.concepts[0]).toEqual({ key: 'connection', prototype: expect.any(String), refold: expect.any(String), location: expect.any(String) });
+    expect(o.concepts[0]).toEqual({ key: 'connection', prototype: expect.any(String), refold: expect.any(String), location: expect.any(String), bindingKeys: [] });
+    expect(o.concepts.find((c: any) => c.key === 'sync_rules').bindingKeys).toEqual(['rocketlane_to_jira', 'jira_to_rocketlane']);
     expect(o.concepts.find((c: any) => c.key === 'field_mappings').location).toBe('project "Rocketlane - Jira Integration" · config field "Field Mappings"');
     expect(o.project).toMatchObject({ name: 'Rocketlane - Jira Integration' });
     expect(o.bindings).toHaveLength(8);

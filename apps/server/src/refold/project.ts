@@ -131,12 +131,12 @@ export async function buildProjectView(db: DB, s: RefoldSettings, requestedConfi
     ]);
     const declared = (project.project_config_settings?.config_fields ?? []).map(normaliseField);
     const fieldDefs = cfg ? cfg.fields : declared;
-    const workflowDefs = cfg ? cfg.workflows : wfDefs.map((w) => ({ id: w.id, name: w.name, description: w.description, enabled: w.enabled, associated_app_slugs: w.associatedApps, fields: [] as ProjectConfigField[] }));
+    const workflowDefs = cfg ? cfg.workflows : wfDefs.map((w) => ({ id: w.id, name: w.name, description: w.description, enabled: w.enabled, associated_app_slugs: w.associatedApps, fields: w.fields ?? ([] as ProjectConfigField[]) }));
     const bindings = bindConcepts(fieldDefs, workflowDefs);
     const managedField = new Map(bindings.filter((b) => b.kind === 'field' && b.boundId).map((b) => [b.boundId!, b.key]));
     const managedWorkflow = new Map(bindings.filter((b) => b.kind === 'workflow' && b.boundId).map((b) => [b.boundId!, b.key]));
     return {
-      ...view, found: true, configExists: cfg !== null, configIds, bindings,
+      ...view, found: true, configExists: cfg !== null, configIds: [...new Set([acct, ...configIds])], bindings,
       project: {
         id: project._id, name: project.project_name, slug: project.project_slug ?? '', environment: project.environment ?? '', accessType: project.access_type ?? '',
         isPublished: Boolean(project.is_published), pages: (project.pages ?? []).map(pageName), updatedAt: project.updatedAt ?? null,

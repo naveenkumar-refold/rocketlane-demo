@@ -82,8 +82,8 @@ function FieldList({ fields, scope, valueOf, onChange, onValid }: {
   );
 }
 
-function AppCard({ app, onConnect, onReconnect, onDisconnect, onPick, picking }: {
-  app: ProjectApp; onConnect: () => void; onReconnect: () => void; onDisconnect: () => void; onPick: (id: string) => void; picking: boolean;
+function AppCard({ app, showSlug, onConnect, onReconnect, onDisconnect, onPick, picking }: {
+  app: ProjectApp; showSlug?: boolean; onConnect: () => void; onReconnect: () => void; onDisconnect: () => void; onPick: (id: string) => void; picking: boolean;
 }) {
   const cur = chosen(app);
   const stale = app.connected && app.connections.length > 0 && app.connections.every((c) => !isActive(c));
@@ -93,7 +93,7 @@ function AppCard({ app, onConnect, onReconnect, onDisconnect, onPick, picking }:
         <AppIcon app={app} />
         <div className="jr-rf-info">
           <strong>{app.name}</strong>
-          <span>{authLabel(app.authType)}</span>
+          <span>{authLabel(app.authType)}{showSlug && <> · <code>{app.slug}</code></>}</span>
         </div>
         {!app.connected ? <StatusPill kind="neutral" dot label="Not connected" /> : stale ? <StatusPill kind="blocked" dot label="Needs reconnect" /> : <StatusPill kind="done" dot label="Connected" />}
       </header>
@@ -121,20 +121,29 @@ function AppCard({ app, onConnect, onReconnect, onDisconnect, onPick, picking }:
   );
 }
 
-function BindingTable({ rows }: { rows: Array<{ key: string; prototype: string; b?: ProjectBinding }> }) {
+type BindingRow = { key: string; prototype: string; location: string; bindings: ProjectBinding[] };
+
+function BindingTable({ rows }: { rows: BindingRow[] }) {
   return (
     <table className="jr-rf-table">
-      <thead><tr><th>Prototype concept</th><th>Expected in the project</th><th>Status</th></tr></thead>
+      <thead><tr><th>Prototype concept</th><th>Lives in Refold</th><th>Status</th></tr></thead>
       <tbody>
-        {rows.map(({ key, prototype, b }) => (
-          <tr key={key} data-testid="rf-binding-row" data-key={key} data-bound={b ? String(Boolean(b.boundId)) : 'unknown'}>
-            <td>{prototype}</td>
-            <td>{b ? <><span className="jr-muted">{b.kind === 'workflow' ? 'Workflow' : 'Config field'}</span> <code>{b.expectedName}</code></> : '—'}</td>
-            <td>{!b ? '—' : b.boundId
-              ? <span className="jr-rf-pill is-synced" data-testid="rf-binding-bound">Bound{b.boundName ? ` · ${b.boundName}` : ''}</span>
-              : <span className="jr-rf-pill is-local-only" data-testid="rf-binding-missing">Add “{b.expectedName}” to the project in Refold</span>}</td>
-          </tr>
-        ))}
+        {rows.map(({ key, prototype, location, bindings }) => {
+          const state = bindings.length === 0 ? 'n/a' : String(bindings.every((b) => b.boundId));
+          return (
+            <tr key={key} data-testid="rf-binding-row" data-key={key} data-bound={state}>
+              <td>{prototype}</td>
+              <td>{bindings.length === 0
+                ? <code>{location}</code>
+                : bindings.map((b) => <div key={b.key}><span className="jr-muted">{b.kind === 'workflow' ? 'Workflow' : 'Config field'}</span> <code>{b.expectedName}</code></div>)}</td>
+              <td>{bindings.length === 0
+                ? <span className="jr-muted">{/^actions?\b/.test(location) ? 'Refold actions' : 'Kept in Rocketlane'}</span>
+                : bindings.map((b) => <div key={b.key}>{b.boundId
+                  ? <span className="jr-rf-pill is-synced" data-testid="rf-binding-bound">Bound{b.boundName ? ` · ${b.boundName}` : ''}</span>
+                  : <span className="jr-rf-pill is-local-only" data-testid="rf-binding-missing">Add “{b.expectedName}” to the project in Refold</span>}</div>)}</td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );
@@ -238,8 +247,11 @@ export function RefoldProjectTab() {
 
   const p = v.project;
   const bindings = ov.data?.bindings ?? v.bindings;
-  const concepts = ov.data?.concepts ?? bindings.map((b) => ({ key: b.key, prototype: b.label }));
-  const rows = concepts.map((c) => ({ key: c.key, prototype: c.prototype, b: bindings.find((b) => b.key === c.key) }));
+  const concepts = ov.data?.concepts ?? bindings.map((b) => ({ key: b.key, prototype: b.label, location: '', bindingKeys: [b.key] }));
+  const rows: BindingRow[] = concepts.map((c) => ({
+    key: c.key, prototype: c.prototype, location: c.location,
+    bindings: (c.bindingKeys ?? [c.key]).map((k) => bindings.find((b) => b.key === k)).filter((b): b is ProjectBinding => !!b),
+  }));
   const appFor = (slug: string) => v.apps.find((a) => a.slug === slug) ?? { slug, name: slug, icon: undefined };
   const visibleFields = v.fields.filter((f) => !f.hidden);
   const dirty = changed.count > 0;
@@ -290,7 +302,7 @@ export function RefoldProjectTab() {
             {v.apps.length === 0
               ? <div className="card" style={{ padding: '20px' }}><p className="jr-muted" style={{ margin: 0 }}>This project has no apps.</p></div>
               : <div className="jr-pj-apps">{v.apps.map((a) => (
-                <AppCard key={a.slug} app={a} picking={picking === a.slug}
+                <AppCard key={a.slug} app={a} showSlug={v.apps.filter((x) => x.name === a.name).length > 1} picking={picking === a.slug}
                   onConnect={() => setConnecting({ app: a })}
                   onReconnect={() => setConnecting({ app: a, connection: chosen(a) })}
                   onDisconnect={() => setRemoving({ app: a, connection: chosen(a) })}
