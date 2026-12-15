@@ -57,7 +57,7 @@ browser download is needed. Specs live in `e2e/`:
 | `uc13-failures` | UC13 skipped events, failures, Retry |
 | `webhook` | Webhook + automation created in the UI, delivery received and logged |
 | `dev-presets` | Dev panel Fake Jira presets |
-| `refold-connect` | Refold mock: catalog filters, Connect via the mock hosted page, Disconnect, Configure drawer |
+| `refold-connect` | Refold mock: catalog filters, in-app Connect / Reconnect / Disconnect with the OAuth popup, key-based connect, Configure drawer |
 
 Each test resets the database (`POST /__admin/reset`) and mostly starts from a dev-panel preset. Simulated Jira-side
 changes and `sync-now` go through `/__admin/jira/*`.
@@ -110,22 +110,35 @@ INTEGRATION_PROVIDER=external EXTERNAL_PROVIDER_URL=http://localhost:4100 EXTERN
 
 ## Refold integrations
 
-Settings → Integrations has a catalog of third-party apps powered by [Refold](https://refold.ai) with **Hosted Connect**
+Settings → Integrations has a catalog of third-party apps powered by [Refold](https://refold.ai)
 (API reference: `reference/refold-public-api.yaml`). Connection settings live in the `settings` table (key `refold`) and are edited
 in the UI (Configure). The API key is write-only: the browser only ever sees `apiKeySet` and its last 4 characters.
 
-- **Mock mode (default)**: an in-process Refold with 8 apps, no network. "Connect" opens a local hosted page
-  (`/__refold/connect/:code`, single-use, 5 minute expiry) where **Authorize** marks the app connected and returns to Integrations.
+Connecting happens **in the app**, not on Refold's hosted portal. **Connect** opens a modal with the app's connection fields
+(for Jira: Site Name) and, when several Auth Profiles are eligible, a profile picker. For OAuth apps the server asks Refold for the
+authorization URL and the browser opens it in a popup; Refold's own callback stores the token and the modal polls the app every 3 s
+(up to 180 s) until a new active connection appears, then closes the popup and refreshes the catalog. Key-based apps save their
+fields directly, with no popup. Each connection has **Reconnect** and **Disconnect**; a connection whose status is not `active`
+shows "Needs reconnect".
+
+- **Mock mode (default)**: an in-process Refold with 8 apps and realistic auth schemas (Jira with a Site Name field, Salesforce with
+  two profiles, key-based HiBob, HubSpot with one expired connection), no network. OAuth connect returns a local
+  "Mock OAuth consent" page (`/__refold/oauth/:code`, single-use, 5 minute expiry) where **Authorize** activates the connection.
   State is stored in the DB and cleared by `/__admin/reset`.
 - **Live mode**: calls the real API with the Org API key (`x-api-key`): `PUT /api/v2/public/linked-account` (on save),
-  `GET /api/v2/public/application` (header `linked_account_id`), `POST /api/v2/public/session-token`, then
-  `POST /api/v2/public/connect-url` with the session token as Bearer, and `DELETE /api/v2/public/linked-account/integration/{slug}`
-  to disconnect. The returned hosted URL is never stored; the browser is redirected to it immediately.
+  `GET /api/v2/public/application[?slug=]` (header `linked_account_id`), `GET /api/v2/public/auth-schema/{slug}` and
+  `GET /api/v2/public/auth-profile` for the form, `DELETE /api/v2/public/linked-account/integration/{slug}` to disconnect.
+  With a session token (`POST /api/v2/public/session-token`) as Bearer it calls `POST /api/v1/{slug}/integrate` (OAuth) or
+  `POST /api/v2/app/{slug}/save` (key-based), and `GET /api/v2/f-sdk/application/{slug}` for field placeholders. The last three are
+  the endpoints Refold's own SDK uses; the public spec has no equivalent. Authorization URLs and field values are never stored or logged.
 
 Internal routes: `GET|PUT /app/refold/settings`, `POST /app/refold/test`, `GET /app/refold/applications`,
-`POST /app/refold/applications/:slug/connect`, `DELETE /app/refold/applications/:slug/connections/:connectionId?`.
+`GET /app/refold/applications/:slug`, `GET /app/refold/applications/:slug/connect-form`,
+`POST /app/refold/applications/:slug/connect` (`{fields, authProfileId?, connectionId?}` returns `{authUrl}` or `{connected}`),
+`DELETE /app/refold/applications/:slug/connections/:connectionId?`.
 Refold failures come back in the usual error envelope with codes `REFOLD_UNAUTHORIZED`, `REFOLD_NOT_FOUND`,
-`REFOLD_RATE_LIMITED` (with `retryAfter` seconds) and `REFOLD_UNAVAILABLE`. Tests only use mock mode or a local fake server.
+`REFOLD_RATE_LIMITED` (with `retryAfter` seconds), `REFOLD_UNAVAILABLE` and `REFOLD_ERROR` (Refold's own message, e.g. no OAuth client
+credentials). Tests only use mock mode or a local fake server.
 
 ## Docker and hosting
 
