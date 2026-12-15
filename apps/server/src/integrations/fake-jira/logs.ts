@@ -2,6 +2,7 @@ import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
 import type { LogPage, SyncLog } from '@rl/shared';
 import { schema, nextId, type DB } from '../../db/client.js';
 import { notFound } from '../../lib/errors.js';
+import { takeRecordedActions } from '../../refold/jira-actions.js';
 
 export const LOG_RETENTION_MS = 30 * 86_400_000;
 
@@ -21,9 +22,13 @@ export interface LogEventInput {
 /** Append a row to the sync log. Returns the new log id. */
 export async function logEvent(db: DB, e: LogEventInput): Promise<number> {
   const id = await nextId(db);
+  // Refold backend: the actions executed since the last log entry (the log detail JSON). Empty for the fake, whose payload keeps its shape.
+  const acts = takeRecordedActions();
+  const primary = acts.find((a) => /^(create|update|transition)_issue$/.test(a.action)) ?? acts[acts.length - 1];
+  const payload = acts.length ? { ...(e.payload ?? {}), refoldAction: primary!.action, refoldStatus: primary!.status, refoldActions: acts } : (e.payload ?? null);
   await db.insert(schema.jiraSyncLogs).values({
     id, at: e.at ?? Date.now(), projectId: e.projectId ?? null, event: e.event, result: e.result,
-    guidance: e.guidance ?? null, payload: e.payload ?? null, retryable: e.retryable ?? false, retriedAt: null, retryOf: e.retryOf ?? null,
+    guidance: e.guidance ?? null, payload, retryable: e.retryable ?? false, retriedAt: null, retryOf: e.retryOf ?? null,
   });
   return id;
 }
@@ -33,6 +38,7 @@ async function toLog(db: DB, r: typeof schema.jiraSyncLogs.$inferSelect): Promis
   return {
     id: r.id, at: r.at, projectId: r.projectId, projectName: p?.name ?? null, event: r.event,
     result: r.result as SyncLog['result'], guidance: r.guidance, retryable: r.retryable, retriedAt: r.retriedAt,
+    ...(typeof (r.payload as any)?.refoldAction === 'string' ? { refoldAction: (r.payload as any).refoldAction as string, refoldStatus: ((r.payload as any).refoldStatus ?? 'ok') as 'ok' | 'error' } : {}),
   };
 }
 

@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { FieldMapRow, JiraField, Level, Mapping, MappingValidation } from '@rl/shared';
 import { schema, type DB } from '../../db/client.js';
-import { getSpace, getWorkItem, listFields, listWorkTypes } from './store.js';
+import { jiraBackend } from './backend.js';
 
 type RlType = 'TEXT' | 'MULTI_LINE_TEXT' | 'DATE' | 'NUMBER' | 'RATING' | 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'SINGLE_USER' | 'MULTIPLE_USER' | 'YES_OR_NO';
 
@@ -49,13 +49,14 @@ export async function validateMapping(db: DB, m: Mapping): Promise<MappingValida
   const err = (path: string, message: string) => errors.push({ path, message });
   const s = m.structure;
 
-  const space = m.spaceKey ? await getSpace(db, m.spaceKey) : undefined;
+  const jira = await jiraBackend(db);
+  const space = m.spaceKey ? await jira.getSpace(m.spaceKey) : undefined;
   if (!m.spaceKey) err('spaceKey', 'Choose a Jira space');
   else if (!space) err('spaceKey', `Space ${m.spaceKey} doesn't exist`);
   if (!['both', 'rl2j', 'j2rl'].includes(m.direction)) err('direction', 'Direction must be both, rl2j or j2rl');
   if (!space) return { ok: false, errors };
 
-  const types = await listWorkTypes(db, space.key);
+  const types = await jira.listWorkTypes(space.key);
   const typeLevel = (name: string) => types.find((t) => t.name === name)?.level;
   const mappedType: Partial<Record<Level, string>> = {};
 
@@ -80,7 +81,7 @@ export async function validateMapping(db: DB, m: Mapping): Promise<MappingValida
     else if (s.whichEpic === 'fixed') {
       if (!s.fixedEpicKey) err('structure.fixedEpicKey', `Pick the ${s.project} every project uses`);
       else {
-        const item = await getWorkItem(db, s.fixedEpicKey);
+        const item = await jira.getWorkItem(s.fixedEpicKey);
         if (!item || item.spaceKey !== space.key) err('structure.fixedEpicKey', `${s.fixedEpicKey} doesn't exist in ${space.key}`);
         else if (item.type !== s.project) err('structure.fixedEpicKey', `${s.fixedEpicKey} is a ${item.type}, not a ${s.project}`);
       }
@@ -132,7 +133,7 @@ export async function validateMapping(db: DB, m: Mapping): Promise<MappingValida
     if (!rows) continue;
     const wt = mappedType[level];
     if (!wt) { if (rows.length) err(`fieldMaps.${level}`, `The ${level} level isn't mapped to a work type`); continue; }
-    const jfields = await listFields(db, space.key, wt);
+    const jfields = await jira.listFields(space.key, wt);
     const seen = new Set<string>();
     for (let i = 0; i < rows.length; i++) {
       const r: FieldMapRow = rows[i]!;
@@ -160,7 +161,7 @@ export async function validateMapping(db: DB, m: Mapping): Promise<MappingValida
     const wt = mappedType[level];
     if (!wt) continue;
     const rows = m.fieldMaps[level] ?? [];
-    for (const jf of await listFields(db, space.key, wt)) {
+    for (const jf of await jira.listFields(space.key, wt)) {
       if (!jf.requiredOnCreate) continue;
       const covered = rows.some((r) => r.jiraField === jf.id && (
         r.direction === 'rl2j' || r.direction === 'both' ||

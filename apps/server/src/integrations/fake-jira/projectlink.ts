@@ -9,7 +9,7 @@ import {
 } from './links.js';
 import { actingName, actorLabel, createWorkItemFor, describeFailure } from './sync.js';
 import { integrationUser } from './env.js';
-import * as store from './store.js';
+import { jiraBackend } from './backend.js';
 
 const quoted = (s: string) => `“${s}”`;
 
@@ -86,7 +86,7 @@ export async function previewProjectLink(env: Env, projectId: number): Promise<P
         epicChoice = { allowed: canWriteJira(m) ? ['create', 'link'] : ['link'], default: canWriteJira(m) ? 'create' : 'link' };
         break;
       default: {
-        const fixed = s.fixedEpicKey ? await store.getWorkItem(db, s.fixedEpicKey) : undefined;
+        const fixed = s.fixedEpicKey ? await (await jiraBackend(db)).getWorkItem(s.fixedEpicKey) : undefined;
         line = `Links to ${space}, puts its work under the ${t} ${s.fixedEpicKey ?? ''}${fixed ? ` '${fixed.summary}'` : ''}. ${tail}`;
       }
     }
@@ -98,8 +98,9 @@ export async function toProjectLink(env: Env, projectId: number): Promise<Projec
   const db = env.db;
   const l = await getProjectLinkRow(db, projectId);
   if (!l) return null;
-  const space = await store.getSpace(db, l.spaceKey);
-  const epic = l.epicKey ? await store.getWorkItem(db, l.epicKey) : undefined;
+  const jira = await jiraBackend(db);
+  const space = await jira.getSpace(l.spaceKey).catch(() => undefined);
+  const epic = l.epicKey ? await jira.getCachedWorkItem(l.epicKey) : undefined;
   const conn = await connectionRow(db);
   return {
     projectId, spaceKey: l.spaceKey, spaceLabel: space ? `[${space.key}] ${space.name}` : l.spaceKey, epicKey: l.epicKey, epicSummary: epic?.summary ?? null,
@@ -110,7 +111,7 @@ export async function toProjectLink(env: Env, projectId: number): Promise<Projec
 /** Validate an existing Epic (project level) and return it. */
 async function requireEpic(m: Mapping, key: string | undefined | null) {
   if (!key) throw badRequest('Pick the existing work item to use', 'existingEpicKey');
-  const item = await store.getWorkItem(getEnv().db, key);
+  const item = await (await jiraBackend(getEnv().db)).getWorkItem(key);
   if (!item || item.spaceKey !== m.spaceKey) throw badRequest(`${key} isn’t a work item in ${m.spaceKey}`, 'existingEpicKey');
   if (item.type !== m.structure.project) throw badRequest(`${key} is a ${item.type}, but projects map to ${m.structure.project}`, 'existingEpicKey');
   return item;

@@ -13,7 +13,7 @@ import { loadObj, objName } from './rlobj.js';
 import { applyReadonlyFields } from './inbound.js';
 import { resolveMapping } from './projectlink.js';
 import { actingName, createWorkItemFor, describeFailure, ParentNotLinked, resolveParent } from './sync.js';
-import * as store from './store.js';
+import { jiraBackend } from './backend.js';
 import { JiraRejected } from './store.js';
 
 /** Manual controls on project, phase, task and subtask (functional reference §11). */
@@ -63,17 +63,18 @@ async function writeCtx(env: Env, r: Resolved): Promise<{ pc: PCtx; type: string
 }
 
 async function levelOfType(env: Env, space: string, typeName: string): Promise<number | undefined> {
-  return (await store.listWorkTypes(env.db, space)).find((t) => t.name === typeName)?.level;
+  return (await (await jiraBackend(env.db)).listWorkTypes(space)).find((t) => t.name === typeName)?.level;
 }
 
 async function stateOf(env: Env, r: Resolved): Promise<ObjectLinkState> {
   const { mapping, linked } = await mappingFor(env, r.projectId);
   const mappedType = mapping ? typeForLevel(mapping, r.level) : null;
   const link = await getItemLink(env.db, r.rlType, r.rlId);
-  const item = link ? await store.getWorkItem(env.db, link.jiraKey) : undefined;
+  const jira = await jiraBackend(env.db);
+  const item = link ? await jira.getCachedWorkItem(link.jiraKey) : undefined;
   return {
     levelMapped: !!mappedType, mappedType, projectLinked: linked,
-    link: link && item ? { ...(await store.toSummary(env.db, item)), lastSyncedAt: link.lastSyncedAt } : null,
+    link: link && item ? { ...(await jira.toSummary(item)), lastSyncedAt: link.lastSyncedAt } : null,
   };
 }
 
@@ -91,8 +92,9 @@ export async function prepareCreate(env: Env, type: RlObjectType, id: number): P
   const { pc, type: wt } = await writeCtx(env, r);
   await ensureFree(env, r);
   const lk = await loadLookups(env.db);
-  const jfields = await store.listFields(env.db, pc.spaceKey, wt);
-  const emails = new Set((await env.db.select().from(schema.fjUsers)).map((u) => u.email.toLowerCase()));
+  const jira = await jiraBackend(env.db);
+  const jfields = await jira.listFields(pc.spaceKey, wt);
+  const emails = new Set((await jira.listUsers()).map((u) => u.email.toLowerCase()));
   const built = buildJiraInput({
     lk, level: r.level, mapping: pc.mapping, obj: r.obj, rows: pc.mapping.fieldMaps[r.level] ?? [], jfields, subject: quoted(r.name), forCreate: true,
     knownEmail: (e) => emails.has(e.toLowerCase()),
@@ -102,10 +104,10 @@ export async function prepareCreate(env: Env, type: RlObjectType, id: number): P
     if (e instanceof ParentNotLinked) throw badRequest('Create or link the parent task’s Jira work item first', 'type');
     throw e;
   }
-  const parent = parentKey ? await store.getWorkItem(env.db, parentKey) : undefined;
+  const parent = parentKey ? await jira.getCachedWorkItem(parentKey) : undefined;
   const lvl = await levelOfType(env, pc.spaceKey, wt);
-  const options = (await store.listWorkTypes(env.db, pc.spaceKey)).filter((t) => t.level === lvl).map((t) => t.name);
-  const space = (await store.getSpace(env.db, pc.spaceKey))!;
+  const options = (await jira.listWorkTypes(pc.spaceKey)).filter((t) => t.level === lvl).map((t) => t.name);
+  const space = (await jira.getSpace(pc.spaceKey))!;
   const extra: CreateDialogPrefill['extraFields'] = [];
   const nameOf = (fid: string) => jfields.find((f) => f.id === fid)?.name ?? fid;
   if (built.input.priority) extra.push({ jiraField: 'priority', label: nameOf('priority'), value: built.input.priority });
@@ -130,7 +132,7 @@ export async function createWorkItem(env: Env, type: RlObjectType, id: number, f
   if (!form?.summary?.trim()) throw badRequest('Summary is required', 'summary');
   const workType = form.workType || mapped;
   const lvl = await levelOfType(env, pc.spaceKey, mapped);
-  const chosen = (await store.listWorkTypes(env.db, pc.spaceKey)).find((t) => t.name === workType);
+  const chosen = (await (await jiraBackend(env.db)).listWorkTypes(pc.spaceKey)).find((t) => t.name === workType);
   if (!chosen) throw badRequest(`${workType} isn’t a work type in ${pc.spaceKey}`, 'workType');
   if (lvl !== undefined && chosen.level !== lvl) throw badRequest(`${workType} is on a different hierarchy level than ${mapped}. Pick a ${mapped}-level type`, 'workType');
   if (r.rlType === 'PROJECT') {
@@ -167,10 +169,11 @@ export async function linkWorkItem(env: Env, type: RlObjectType, id: number, key
   const { pc, type: mapped } = await writeCtx(env, r);
   await ensureFree(env, r);
   const k = String(key ?? '').trim().toUpperCase();
-  const item = k ? await store.getWorkItem(env.db, k) : undefined;
+  const jira = await jiraBackend(env.db);
+  const item = k ? await jira.getWorkItem(k) : undefined;
   if (!item) throw badRequest(`${key || 'That work item'} doesn’t exist in Jira`, 'key');
   if (item.spaceKey !== pc.spaceKey) throw badRequest(`${item.key} is in ${item.spaceKey}, but this project is mapped to ${pc.spaceKey}. Only work items in ${pc.spaceKey} can be linked`, 'key');
-  const types = await store.listWorkTypes(env.db, pc.spaceKey);
+  const types = await jira.listWorkTypes(pc.spaceKey);
   const want = types.find((t) => t.name === mapped)?.level;
   const have = types.find((t) => t.name === item.type)?.level;
   if (have === undefined || (want !== undefined && have !== want)) {
