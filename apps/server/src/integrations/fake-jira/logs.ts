@@ -38,6 +38,7 @@ async function toLog(db: DB, r: typeof schema.jiraSyncLogs.$inferSelect): Promis
   return {
     id: r.id, at: r.at, projectId: r.projectId, projectName: p?.name ?? null, event: r.event,
     result: r.result as SyncLog['result'], guidance: r.guidance, retryable: r.retryable, retriedAt: r.retriedAt,
+    ...(typeof (r.payload as any)?.refoldAction === 'string' ? { refoldAction: (r.payload as any).refoldAction as string, refoldStatus: ((r.payload as any).refoldStatus ?? 'ok') as 'ok' | 'error' } : {}),
   };
 }
 

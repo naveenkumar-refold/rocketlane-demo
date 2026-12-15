@@ -178,6 +178,9 @@ export interface SyncLog {
   guidance: string | null;      // what to do, for failures
   retryable: boolean;
   retriedAt: number | null;
+  /** Refold backend: the action_id that produced this entry (e.g. "create_issue") and its outcome. Absent for the fake Jira. */
+  refoldAction?: string;
+  refoldStatus?: 'ok' | 'error';
 }
 export interface LogPage { items: SyncLog[]; errorCount: number; nextCursor: string | null; }
 

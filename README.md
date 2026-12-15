@@ -140,6 +140,18 @@ Refold failures come back in the usual error envelope with codes `REFOLD_UNAUTHO
 `REFOLD_RATE_LIMITED` (with `retryAfter` seconds), `REFOLD_UNAVAILABLE` and `REFOLD_ERROR` (Refold's own message, e.g. no OAuth client
 credentials). Tests only use mock mode or a local fake server.
 
+### Advanced Jira on Refold
+
+The Jira card in Settings → Integrations is the home of Advanced Jira, powered by Refold. The **connection** is the Refold Jira connection
+(the in-app Connect above). **Jira data and writes** go through Refold Jira actions in live mode and through the in-process fake Jira in mock
+mode (`JiraBackend`: `FakeJiraBackend` or `RefoldJiraBackend`, picked per call from the Refold mode). **Mappings and settings** stay in the local
+database (authoritative) and are mirrored, best effort, to Refold as app configs (`setup_mode`, `jira_space`, `structure_mapping`,
+`field_mappings`, `value_mappings`, workflows `rocketlane_to_jira` / `jira_to_rocketlane`). Inbound changes are polled with the
+`search_issues_jql` action every 30 s (`JIRA_POLL_INTERVAL_MS`; never under `NODE_ENV=test` unless `JIRA_SYNC_AUTORUN=true`).
+Concept table, config field ids to declare in Refold's Jira template, action usage and limitations: `docs/refold-jira-mapping.md`.
+Routes: `GET /app/refold/jira/overview`, `POST /app/refold/jira/push` (re-push all configs), `POST /app/refold/jira/poll`,
+`GET /app/refold/jira/executions`, `GET /app/refold/jira/actions-check` (live: parameter names we send vs Refold's action schemas).
+
 ## Docker and hosting
 
 `docker build -t rocketlane-mock .` (the image copies the committed `reference/rocketlane-openapi.json` and reads it from

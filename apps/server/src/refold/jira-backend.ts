@@ -398,7 +398,10 @@ export class RefoldJiraBackend implements JiraBackend {
       const r = await this.actions.search({ jql, maxResults: 100, nextPageToken: token });
       for (const issue of (r.data?.issues ?? []) as Json[]) {
         seen++;
-        const changes = await this.upsertMirror(await this.rowFromIssue(issue), minutes === null ? null : 'jira');
+        // Baseline pass: unseen items are stored silently; items already in the mirror (touched by us) still diff as Jira changes.
+        const row = await this.rowFromIssue(issue);
+        const source: ChangeSource | null = minutes !== null || (await this.getCachedWorkItem(row.key)) ? 'jira' : null;
+        const changes = await this.upsertMirror(row, source);
         if (Object.keys(changes).length) changed++;
       }
       token = r.data?.nextPageToken ?? (r.pagination as any)?.nextPageToken;
