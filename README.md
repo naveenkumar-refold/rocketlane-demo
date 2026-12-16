@@ -116,7 +116,17 @@ Settings → Integrations shows the app cards from the design (Zapier, Jira, Sal
 Disconnect, and **How projects connect to Jira**. Saving "Each project connects to its own space" ends there; saving "One space for all
 projects" turns on the **Mappings** tab, which shows the fields of a Refold config of the project (default "Rocketlane - Jira
 Integration", changeable in the header's Refold button): the config id stored earlier, else an existing config of the project, else a
-newly created one (`GET /app/refold/jira/mapping-config`); fields save straight to that config. Powered by [Refold](https://refold.ai)
+newly created one (`GET /app/refold/jira/mapping-config`). The tab has two sections:
+
+- **Jira space**: the spaces come from the project's "Jira Spaces Data Source" workflow. Changing the space reloads the Structure section and clears it.
+- **Project, phase, task and subtask**: the space's work types (and their levels) come from the "Jira Work Types API" workflow. Each row
+  only offers types exactly one level below the row above it, a type used by one row is greyed out in the others, and a choice that no
+  longer fits is cleared with "Please re-select" (rules in `packages/shared/src/jira-structure.ts`).
+
+**Save changes** runs "Jira Structure Validate API" and, only if it answers `valid: true`, writes Jira Space and Project / Phase / Task /
+Subtask Work Type (as text) to the config. Workflows run through `callRefoldWorkflow` (`apps/server/src/refold/jira-structure.ts`):
+`POST /api/v2/public/workflow/{id}/execute` with the `project_id` header, then `GET /api/v2/public/execution/{id}` until the run
+completes; the output is the response node's `latest_output`. Workflows and fields are found by name. Powered by [Refold](https://refold.ai)
 (API reference: `reference/refold-public-api.yaml`). Connection settings live in the `settings` table (key `refold`) and are edited
 in the UI (Configure). The API key is write-only: the browser only ever sees `apiKeySet` and its last 4 characters.
 

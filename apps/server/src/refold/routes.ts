@@ -8,6 +8,7 @@ import { jiraRefoldRoutes } from './jira-routes.js';
 import { onJiraConnectionChanged } from './jira-connection.js';
 import { buildProjectView, listProjectsView, setWorkflowEnabled, updateProjectConfig } from './project.js';
 import { resolveMappingConfig } from './mapping-config.js';
+import { getStructure, listJiraSpaces, listJiraWorkTypes, saveStructure } from './jira-structure.js';
 import { loadSettings, loadStoredSettings, saveSettings, toView, withEnv } from './settings.js';
 import type { ConnectForm, RefoldBackend, RefoldSettings } from './types.js';
 
@@ -158,6 +159,11 @@ export async function refoldPlugin(app: FastifyInstance) {
 
     /** The Jira page's Mappings tab: the stored / existing / newly created project config, with its fields. */
     r.get('/app/refold/jira/mapping-config', async () => resolveMappingConfig(app.db, await loadSettings(app)));
+    // Mappings tab, Jira Space + Structure: Refold workflows run on demand; Save validates, then writes five config fields.
+    r.get('/app/refold/jira/structure', async () => getStructure(app.db, await loadSettings(app)));
+    r.get('/app/refold/jira/spaces', async () => listJiraSpaces(app.db, await loadSettings(app)));
+    r.get('/app/refold/jira/work-types', async (req: FastifyRequest<{ Querystring: { space_id?: string } }>) => listJiraWorkTypes(app.db, await loadSettings(app), req.query.space_id));
+    r.post('/app/refold/jira/structure', async (req) => saveStructure(app.db, await loadSettings(app), req.body));
 
     await jiraRefoldRoutes(r);
   });

@@ -437,3 +437,22 @@ button.jr-step { cursor: pointer; }
 .jr-proto-actions { display: flex; gap: 10px; align-items: center; }
 .jr-cfg-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; font-size: 13px; }
 .jr-cfg-tag { font-size: 12px; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-text); font-weight: var(--fw-medium); }
+
+/* Mappings tab: Jira space + structure (prototype slide 4) */
+.jr-h3 { font-size: var(--fs-base); font-weight: var(--fw-semibold); margin: 0 0 4px; }
+.jr-mp-space { max-width: 460px; margin-bottom: 14px; }
+.jr-mp-types { border: 1px solid var(--card-border); border-radius: var(--radius-lg); background: #fff; padding: 16px 18px; max-width: 820px; display: grid; gap: 8px; }
+.jr-mp-types-cap { margin: 0 0 4px; font-size: var(--fs-sm); }
+.jr-mp-level { display: grid; grid-template-columns: 84px 1fr; align-items: center; font-size: var(--fs-sm); }
+.jr-mp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.jr-mp-chip { border: 1px solid var(--border); background: var(--surface, #f6f7f9); border-radius: 999px; padding: 1px 9px; font-size: var(--fs-xs); }
+.jr-mp-table { width: 100%; max-width: 820px; border-collapse: collapse; font-size: var(--fs-sm); }
+.jr-mp-table th { text-align: left; font-weight: var(--fw-semibold); color: var(--text-muted); font-size: var(--fs-xs); padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.jr-mp-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.jr-mp-table td:nth-child(2) { width: 24px; padding-top: 18px; }
+.jr-mp-fn { font-weight: var(--fw-medium, 500); width: 140px; padding-top: 18px !important; }
+.jr-mp-dd { width: 330px; }
+.jr-mp-nt { color: var(--text-muted); font-size: var(--fs-xs); padding-top: 18px !important; }
+.jr-mp-loading { display: grid; gap: 8px; max-width: 820px; }
+.jr-mp-errors { max-width: 820px; margin-top: 12px; }
+.jr-mp-why { font-size: var(--fs-sm); align-self: center; }
