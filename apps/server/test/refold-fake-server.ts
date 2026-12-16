@@ -19,11 +19,23 @@ export const PROJECT_ID = '64aaaaaaaaaaaaaaaaaaaaa1';
 export const PROJECT_NAME = 'Rocketlane - Jira Integration';
 export const FIELD_IDS = { setup_mode: '64cccccccccccccccccccc01', jira_space: '64cccccccccccccccccccc02', structure_mapping: '64cccccccccccccccccccc03', field_mappings: '64cccccccccccccccccccc04', value_mappings: '64cccccccccccccccccccc05', rocketlane_project_id: '64cccccccccccccccccccc06', sync_comments: '64cccccccccccccccccccc07' };
 export const STRUCTURE_FIELD_IDS = { project: '64cccccccccccccccccccc08', phase: '64cccccccccccccccccccc09', task: '64cccccccccccccccccccc10', subtask: '64cccccccccccccccccccc11' };
+export const FIELD_MAPPING_FIELD_IDS = { project: '64cccccccccccccccccccc12', phase: '64cccccccccccccccccccc13', task: '64cccccccccccccccccccc14', subtask: '64cccccccccccccccccccc15' };
 /** Workflows run on demand (execute + poll the execution). */
-export const RUN_WORKFLOW_IDS = { spaces: '64dddddddddddddddddddd03', work_types: '64dddddddddddddddddddd04', validate: '64dddddddddddddddddddd05' };
+export const RUN_WORKFLOW_IDS = { spaces: '64dddddddddddddddddddd03', work_types: '64dddddddddddddddddddd04', validate: '64dddddddddddddddddddd05', field_options: '64dddddddddddddddddddd06', field_validate: '64dddddddddddddddddddd07' };
 const RUN_WORKFLOWS = [
   { id: RUN_WORKFLOW_IDS.spaces, name: 'Jira Spaces Data Source' }, { id: RUN_WORKFLOW_IDS.work_types, name: 'Jira Work Types API' }, { id: RUN_WORKFLOW_IDS.validate, name: 'Jira Structure Validate API' },
+  { id: RUN_WORKFLOW_IDS.field_options, name: 'Jira Field Mapping Options API' }, { id: RUN_WORKFLOW_IDS.field_validate, name: 'Jira Field Mapping Validate API' },
 ];
+/** "Jira Field Mapping Options API" of the fake: a small task-level answer in the live shape. */
+export const fakeFieldOptions = (b: any, mapped = true) => ({
+  level: b.level, mapped, work_type_id: b.work_type_id,
+  rocketlane_fields: [{ id: 'taskName', name: 'Task name', type: 'text', custom: false }, { id: 'dueDate', name: 'Due date', type: 'date', custom: false }, { id: 'cf_1', name: 'At Risk', type: 'yes_no', custom: true }],
+  jira_fields: mapped ? [{ id: 'summary', name: 'Summary', type: 'text', required: true, read_only: false, custom: false }, { id: 'duedate', name: 'Due date', type: 'date', required: false, read_only: false, custom: false },
+    { id: 'labels', name: 'Labels', type: 'labels', required: false, read_only: false, custom: false }] : [],
+  compatibility: { text: ['text', 'url', 'labels'], date: ['date', 'datetime'], yes_no: ['select', 'multi_select'] },
+  defaults: mapped ? [{ rl: 'taskName', jira: 'summary', direction: 'both' }, { rl: 'dueDate', jira: 'duedate', direction: 'both' }] : [],
+  warnings: [],
+});
 export const FAKE_SPACES = [{ name: 'My PM Team (KAN)', value: '20001' }, { name: 'Other Space (OTH)', value: '20002' }];
 export const FAKE_WORK_TYPES: Record<string, Array<{ id: string; name: string; level: number; is_subtask: boolean }>> = {
   '20001': [{ id: '30006', name: 'Epic', level: 1, is_subtask: false }, { id: '30008', name: 'Feature', level: 0, is_subtask: false }, { id: '30009', name: 'Task', level: 0, is_subtask: false }, { id: '30007', name: 'Subtask', level: -1, is_subtask: true }],
@@ -38,6 +50,8 @@ const FIELD_DEFS: Array<{ _id: string; name: string; type: string }> = [
   { _id: FIELD_IDS.sync_comments, name: 'Sync comments', type: 'boolean' },
   { _id: STRUCTURE_FIELD_IDS.project, name: 'Project Work Type', type: 'text' }, { _id: STRUCTURE_FIELD_IDS.phase, name: 'Phase Work Type', type: 'text' },
   { _id: STRUCTURE_FIELD_IDS.task, name: 'Task Work Type', type: 'text' }, { _id: STRUCTURE_FIELD_IDS.subtask, name: 'Subtask Work Type', type: 'text' },
+  { _id: FIELD_MAPPING_FIELD_IDS.project, name: 'Project Field Mapping', type: 'text' }, { _id: FIELD_MAPPING_FIELD_IDS.phase, name: 'Phase Field Mapping', type: 'text' },
+  { _id: FIELD_MAPPING_FIELD_IDS.task, name: 'Task Field Mapping', type: 'text' }, { _id: FIELD_MAPPING_FIELD_IDS.subtask, name: 'Subtask Field Mapping', type: 'text' },
 ];
 const WORKFLOW_DEFS = [
   { id: WORKFLOW_IDS_FAKE.rocketlane_to_jira, name: 'Rocketlane to Jira', rules: RULES_FIELD_IDS.rocketlane_to_jira }, { id: WORKFLOW_IDS_FAKE.jira_to_rocketlane, name: 'Jira to Rocketlane', rules: RULES_FIELD_IDS.jira_to_rocketlane },
@@ -70,7 +84,9 @@ export interface FakeRefold {
   /** `omitFields`: names the project does not declare; `omitWorkflows`: workflow names not declared; `noProject`: the project list is empty; `projectAccess`: 403 on config POST. */
   opts: { omitFields: string[]; omitWorkflows: string[]; noProject: boolean; putStatus: number | null; connected: boolean; failAction: Record<string, { http: number; data: any }>;
     /** Workflow runs: polls that answer RUNNING before COMPLETED; return the result with the execute call; make a run FAILED; the validate answer. */
-    runningPolls: number; syncReturn: boolean; failRun: string[]; validate: { valid: boolean; errors: string[] } | null };
+    runningPolls: number; syncReturn: boolean; failRun: string[]; validate: { valid: boolean; errors: string[] } | null;
+    /** Field Mapping: replace the Options output; answer mapped:false; the Field Mapping Validate answer. (Fail a run with `failRun`.) */
+    fieldOptions: unknown; fieldOptionsUnmapped: boolean; fieldValidate: unknown };
   stamp: (n: number) => string;
   close: () => Promise<void>;
   reset: () => void;
@@ -80,10 +96,10 @@ export async function startFakeRefold(): Promise<FakeRefold> {
   let seq = 0;
   const f = {} as FakeRefold;
   f.seen = []; f.issues = new Map(); f.configs = new Map();
-  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, failRun: [], validate: null };
+  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null };
   const runs = new Map<string, { polls: number; workflow: string; output: unknown; failed: boolean }>();
   f.stamp = (n) => new Date(Date.UTC(2026, 11, 10, 10, 0, 0) + n * 60_000).toISOString().replace('Z', '+0000');
-  f.reset = () => { f.seen.length = 0; f.issues.clear(); f.configs.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, failRun: [], validate: null }; runs.clear(); };
+  f.reset = () => { f.seen.length = 0; f.issues.clear(); f.configs.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null }; runs.clear(); };
 
   const issueJson = (i: JiraIssue) => ({
     id: i.id, key: i.key, self: `https://api.atlassian.com/ex/jira/cloud-test/rest/api/3/issue/${i.id}`,
@@ -233,6 +249,8 @@ export async function startFakeRefold(): Promise<FakeRefold> {
         const b = s.body ?? {};
         const output = wf.id === RUN_WORKFLOW_IDS.spaces ? FAKE_SPACES
           : wf.id === RUN_WORKFLOW_IDS.work_types ? { space_id: b.space_id, work_types: FAKE_WORK_TYPES[b.space_id] ?? [] }
+          : wf.id === RUN_WORKFLOW_IDS.field_options ? (f.opts.fieldOptions !== undefined ? f.opts.fieldOptions : fakeFieldOptions(b, !f.opts.fieldOptionsUnmapped))
+          : wf.id === RUN_WORKFLOW_IDS.field_validate ? (f.opts.fieldValidate ?? { valid: true, errors: [], warnings: [] })
           : { ...(f.opts.validate ?? { valid: true, errors: [] }), structure: { project: b.project, phase: b.phase, task: b.task, subtask: b.subtask } };
         const id = `exec-${++seq}`;
         runs.set(id, { polls: 0, workflow: wf.name, output, failed: f.opts.failRun.includes(wf.name) });

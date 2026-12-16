@@ -1,0 +1,153 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import {
+  SYNC_DIRECTIONS, initialMapping,
+  type FieldMappingOptions, type FieldMappingTab as FieldTab, type SyncDirection,
+} from '@rl/shared';
+import { api } from '../../api';
+import { Banner } from '../../ui/Banner';
+import { JiraMark, RocketlaneMark } from '../../ui/BrandIcons';
+import { Button } from '../../ui/Button';
+import { Select } from '../../ui/Select';
+import { Skeleton } from '../../ui/Skeleton';
+import { useSpaces } from './MappingsTab';
+import { FieldMappingPanel, type FieldMappingDraft, type FieldMappingView } from './FieldMappingPanel';
+
+/**
+ * Tab "Field mapping" (One space for all projects): one pill per level whose Work Type is a real Jira work type. Each pill's options come
+ * from the Refold "Field Mapping Options" workflow when it is first opened; the rules run live here (@rl/shared) and Save validates in Refold.
+ */
+export const FIELD_MAPPING_KEY = ['refold', 'jira-field-mapping'] as const;
+const optionsKey = (t: FieldTab, spaceId: string) => ['refold', 'jira-field-options', t.level, spaceId, t.workTypeId] as const;
+const tabKey = (t: FieldTab) => `${t.level}:${t.workTypeId}`;
+
+const DIRECTION_HELP: Record<SyncDirection, string> = {
+  both: 'Rocketlane creates work items in Jira, and changes on either side sync to the other.',
+  rl_to_jira: 'Rocketlane creates and updates work items in Jira. Changes in Jira don’t come back.',
+  jira_to_rl: 'Rocketlane reads updates from linked work items. Nothing is created or changed in Jira.',
+};
+const GLYPH: Record<SyncDirection, string> = { both: '⇄', rl_to_jira: '→', jira_to_rl: '←' };
+
+export function FieldMappingTab() {
+  const qc = useQueryClient();
+  const vq = useQuery({ queryKey: FIELD_MAPPING_KEY, queryFn: () => api<FieldMappingView>('/app/refold/jira/field-mapping'), retry: false, refetchOnWindowFocus: false, staleTime: Infinity });
+  const v = vq.data;
+  const spacesQ = useSpaces();
+  // The whole mapping's direction: the saved one until changed here. Saved with each pill's Save.
+  const [dirOverride, setDirOverride] = useState<SyncDirection | null>(null);
+  const direction = dirOverride ?? v?.mappingDirection ?? 'both';
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, FieldMappingDraft>>({});
+
+  // A level whose options say mapped:false has nothing to map: its pill is dropped once its options are known.
+  const visible = (v?.tabs ?? []).filter((t) => qc.getQueryData<FieldMappingOptions>(optionsKey(t, v!.spaceId))?.mapped !== false);
+  const active = visible.find((t) => tabKey(t) === activeKey) ?? visible[0] ?? null;
+  const oq = useQuery({
+    queryKey: active && v ? optionsKey(active, v.spaceId) : ['refold', 'jira-field-options', 'none'],
+    enabled: !!active && !!v, staleTime: Infinity, retry: false, refetchOnWindowFocus: false,
+    queryFn: () => {
+      const p = new URLSearchParams({ level: active!.level, space_id: v!.spaceId, work_type_id: active!.workTypeId });
+      return api<FieldMappingOptions>(`/app/refold/jira/field-mapping/options?${p}`);
+    },
+  });
+
+  if (vq.isLoading) return <div className="jr-proto" data-testid="jira-fm-view-loading"><Skeleton h={22} w={220} /><Skeleton h={64} r={10} /><Skeleton h={160} r={10} /></div>;
+  if (vq.isError || !v) {
+    return (
+      <div className="jr-proto" data-testid="jira-fm-view-error">
+        <Banner tone="danger" icon={<AlertCircle size={16} />}>Could not load the field mapping from Refold. {(vq.error as Error | null)?.message}</Banner>
+        <div><Button variant="secondary" loading={vq.isFetching} onClick={() => void vq.refetch()}>Try again</Button></div>
+      </div>
+    );
+  }
+
+  const spaceName = spacesQ.data?.find((s) => s.value === v.spaceId)?.name ?? (v.spaceId ? `Space ${v.spaceId}` : 'Not chosen');
+  const setDraft = (key: string) => (fn: (d: FieldMappingDraft | undefined) => FieldMappingDraft) => setDrafts((all) => ({ ...all, [key]: fn(all[key]) }));
+  const dropDraft = (key: string) => setDrafts((all) => { const { [key]: _gone, ...rest } = all; return rest; });
+  const onSaved = (key: string) => (view: FieldMappingView | undefined) => {
+    if (view) qc.setQueryData(FIELD_MAPPING_KEY, view);
+    else void qc.invalidateQueries({ queryKey: FIELD_MAPPING_KEY });
+    dropDraft(key);                    // the pill restarts from what was just saved
+  };
+  const discard = (key: string) => { dropDraft(key); setDirOverride(null); };
+
+  return (
+    <div className="jr-proto jr-fm" data-testid="jira-field-mapping">
+      {v.missing.length > 0 && (
+        <Banner tone="warning" icon={<AlertCircle size={16} />}>
+          The Refold project is missing {v.missing.join(', ')}. Add {v.missing.length === 1 ? 'it' : 'them'} in Refold to save the field mapping.
+        </Banner>
+      )}
+      <div className="jr-sec" data-testid="jira-fm-direction">
+        <h2>Sync direction</h2>
+        <div className="jr-fm-bridge">
+          <div className="jr-fm-end"><span className="jr-fm-logo"><RocketlaneMark size={20} /></span><span><small>Rocketlane</small><strong>Every project</strong></span></div>
+          <div className="jr-fm-mid">
+            <span className="jr-fm-dash" />
+            <Select aria-label="Sync direction" className="jr-fm-dirdd" value={direction} onChange={setDirOverride}
+              options={SYNC_DIRECTIONS.map((d) => ({ value: d.value, label: d.label, icon: <span className="jr-fm-glyph" aria-hidden>{GLYPH[d.value]}</span> }))} />
+            <span className="jr-fm-dash" />
+          </div>
+          <div className="jr-fm-end"><span className="jr-fm-logo"><JiraMark size={20} /></span><span><small>Jira space</small><strong>{spaceName}</strong></span></div>
+        </div>
+        <p className="jr-help">{SYNC_DIRECTIONS.find((d) => d.value === direction)?.label}: {DIRECTION_HELP[direction]}</p>
+      </div>
+
+      <div className="jr-divider" role="separator" />
+
+      <div className="jr-sec" data-testid="jira-fm-section">
+        <h2>Field mapping</h2>
+        {v.workTypesError && (
+          <div className="jr-fm-small" data-testid="jira-fm-work-types-error">
+            <Banner tone="warning" icon={<AlertCircle size={16} />}>Could not read the work type names from Jira, so some tabs show ids. {v.workTypesError}</Banner>
+          </div>
+        )}
+        {visible.length === 0 ? (
+          <div className="jr-fm-empty" data-testid="jira-fm-empty">
+            {v.tabs.length === 0
+              ? <>Set up the Jira space and structure first: no Rocketlane level is mapped to a Jira work type yet. <Link to="/settings/integrations/jira/mappings">Go to Mappings</Link></>
+              : <>None of the mapped levels has fields to map. <Link to="/settings/integrations/jira/mappings">Check the structure on Mappings</Link></>}
+          </div>
+        ) : (
+          <>
+            <div className="jr-fm-pills" role="tablist" aria-label="Levels" data-testid="jira-fm-tabs">
+              {visible.map((t) => {
+                const on = active === t;
+                const remap = initialMapping({ defaults: [] }, v.saved[t.level], t.workTypeId).needsRemap;
+                return (
+                  <button key={tabKey(t)} type="button" role="tab" aria-selected={on} className={`jr-fm-pill${on ? ' is-on' : ''}`}
+                    onClick={() => setActiveKey(tabKey(t))} data-testid={`jira-fm-tab-${t.level}`}>
+                    {t.label}{remap && <span className="jr-fm-badge is-warn">Needs re-mapping</span>}
+                  </button>
+                );
+              })}
+            </div>
+            {active && <ActivePill key={tabKey(active)} tab={active} q={oq} view={v} direction={direction} draft={drafts[tabKey(active)]}
+              setDraft={setDraft(tabKey(active))} onSaved={onSaved(tabKey(active))} onDiscard={() => discard(tabKey(active))} />}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ActivePill({ tab, q, ...rest }: {
+  tab: FieldTab; q: { data?: FieldMappingOptions; isLoading: boolean; isError: boolean; error: unknown; isFetching: boolean; refetch: () => unknown };
+} & Omit<Parameters<typeof FieldMappingPanel>[0], 'tab' | 'options'>) {
+  if (q.isError) {
+    return (
+      <div className="jr-fm-panel" data-testid="jira-fm-error">
+        <Banner tone="danger" icon={<AlertCircle size={16} />}>Could not load the fields for {tab.label}. {(q.error as Error | null)?.message}</Banner>
+        <div><Button variant="secondary" size="sm" loading={q.isFetching} onClick={() => void q.refetch()}>Try again</Button></div>
+        <div className="jr-proto-actions"><Button variant="primary" disabled data-testid="jira-fm-save">Save changes</Button></div>
+      </div>
+    );
+  }
+  if (q.isLoading || !q.data) {
+    return <div className="jr-fm-panel" data-testid="jira-fm-loading"><Skeleton h={14} w={300} /><Skeleton h={40} r={8} /><Skeleton h={40} r={8} /><Skeleton h={40} r={8} /></div>;
+  }
+  if (!q.data.mapped) return null;
+  return <FieldMappingPanel tab={tab} options={q.data} {...rest} />;
+}

@@ -60,22 +60,36 @@ export async function callRefoldWorkflow(client: RefoldBackend, accountId: strin
 }
 
 // ---------------------------------------------------------------- context
-interface Ctx { client: RefoldBackend; acct: string; projectId: string; workflows: Record<keyof typeof STRUCTURE_WORKFLOWS, { id: string; name: string } | null> }
+export type WorkflowRef = { id: string; name: string };
+/** The Refold client, account and project, and the project's workflows (found by name with `find`). */
+export interface WorkflowContext { client: RefoldBackend; acct: string; projectId: string; find: (name: string) => WorkflowRef | null }
 
-async function context(db: DB, s: RefoldSettings): Promise<Ctx> {
+/** Shared by the Mappings tab's steps: the project's workflows, looked up by name (normalised), so no org's ids are needed. */
+export async function workflowContext(db: DB, s: RefoldSettings): Promise<WorkflowContext> {
   const client = refoldClient(s, db);
   if (!client) throw new RefoldError(401, 'REFOLD_NOT_CONFIGURED', 'Live mode needs a Refold Org API key. Open Configure and add one.');
   const project = await lookupProject(s, client);
   const defs = await client.listProjectWorkflows(s.linkedAccountId, project._id);
   const find = (name: string) => { const w = defs.find((d) => normName(d.name) === normName(name)); return w ? { id: w.id, name: w.name } : null; };
-  return { client, acct: s.linkedAccountId, projectId: project._id, workflows: { spaces: find(STRUCTURE_WORKFLOWS.spaces), workTypes: find(STRUCTURE_WORKFLOWS.workTypes), validate: find(STRUCTURE_WORKFLOWS.validate) } };
+  return { client, acct: s.linkedAccountId, projectId: project._id, find };
 }
-function need(ctx: Ctx, k: keyof typeof STRUCTURE_WORKFLOWS) {
-  const w = ctx.workflows[k];
-  if (!w) throw new RefoldError(404, 'REFOLD_NOT_FOUND', `The Refold project has no workflow named "${STRUCTURE_WORKFLOWS[k]}"`);
+/** The named workflow, or 404 REFOLD_NOT_FOUND. */
+export function needWorkflow(ctx: WorkflowContext, name: string): WorkflowRef {
+  const w = ctx.find(name);
+  if (!w) throw new RefoldError(404, 'REFOLD_NOT_FOUND', `The Refold project has no workflow named "${name}"`);
   return w;
 }
-const bad = (name: string, why: string) => new RefoldError(502, 'REFOLD_ERROR', `The Refold workflow "${name}" returned ${why}`);
+/** A workflow answered something unusable. */
+export const badWorkflowOutput = (name: string, why: string) => new RefoldError(502, 'REFOLD_ERROR', `The Refold workflow "${name}" returned ${why}`);
+
+interface Ctx extends WorkflowContext { workflows: Record<keyof typeof STRUCTURE_WORKFLOWS, WorkflowRef | null> }
+
+async function context(db: DB, s: RefoldSettings): Promise<Ctx> {
+  const ctx = await workflowContext(db, s);
+  return { ...ctx, workflows: { spaces: ctx.find(STRUCTURE_WORKFLOWS.spaces), workTypes: ctx.find(STRUCTURE_WORKFLOWS.workTypes), validate: ctx.find(STRUCTURE_WORKFLOWS.validate) } };
+}
+const need = (ctx: Ctx, k: keyof typeof STRUCTURE_WORKFLOWS) => needWorkflow(ctx, STRUCTURE_WORKFLOWS[k]);
+const bad = badWorkflowOutput;
 
 // ---------------------------------------------------------------- reads
 export interface JiraSpaceOption { name: string; value: string }
@@ -92,9 +106,12 @@ export async function listJiraSpaces(db: DB, s: RefoldSettings): Promise<{ data:
 /** Section 2a: a space's work types ("Jira Work Types API", payload {space_id}). */
 export async function listJiraWorkTypes(db: DB, s: RefoldSettings, spaceId: unknown): Promise<{ spaceId: string; workTypes: JiraWorkType[] }> {
   if (typeof spaceId !== 'string' || !spaceId.trim()) throw badRequest('space_id is required', 'space_id');
-  const ctx = await context(db, s);
-  const w = need(ctx, 'workTypes');
-  const out = await callRefoldWorkflow(ctx.client, ctx.acct, ctx.projectId, w, { space_id: spaceId.trim() }) as { space_id?: unknown; work_types?: unknown } | null;
+  return runWorkTypes(await workflowContext(db, s), spaceId.trim());
+}
+/** Runs "Jira Work Types API" for a space with an existing context. */
+export async function runWorkTypes(ctx: WorkflowContext, spaceId: string): Promise<{ spaceId: string; workTypes: JiraWorkType[] }> {
+  const w = needWorkflow(ctx, STRUCTURE_WORKFLOWS.workTypes);
+  const out = await callRefoldWorkflow(ctx.client, ctx.acct, ctx.projectId, w, { space_id: spaceId }) as { space_id?: unknown; work_types?: unknown } | null;
   if (!out || !Array.isArray(out.work_types)) throw bad(w.name, 'no work types');
   const workTypes = out.work_types
     .filter((t: any) => t && t.id != null && Number.isFinite(Number(t.level)))
@@ -110,18 +127,23 @@ export interface StructureView {
   missing: string[];
 }
 
-async function configFields(db: DB, s: RefoldSettings) {
+/**
+ * Config fields of the Mappings tab's config, found by name: each key's field id (null when the project lacks it) and its value as text
+ * ('' when unset; objects, which text fields holding JSON decode to, are stringified back).
+ */
+export async function configFieldsByName<K extends string>(db: DB, s: RefoldSettings, names: Record<K, string>) {
   const v = await resolveMappingConfig(db, s);
   if (v.error) throw new RefoldError(502, v.error.code as never, v.error.message);
-  const ids = {} as Record<FieldKey, string | null>;
-  const saved = {} as Record<FieldKey, string>;
-  for (const [k, name] of Object.entries(STRUCTURE_FIELDS) as Array<[FieldKey, string]>) {
+  const ids = {} as Record<K, string | null>;
+  const saved = {} as Record<K, string>;
+  for (const [k, name] of Object.entries(names) as Array<[K, string]>) {
     const f = v.fields.find((x) => normName(x.name) === normName(name));
     ids[k] = f?.id ?? null;
     saved[k] = f?.value == null ? '' : typeof f.value === 'object' ? JSON.stringify(f.value) : String(f.value);
   }
   return { v, ids, saved };
 }
+const configFields = (db: DB, s: RefoldSettings) => configFieldsByName<FieldKey>(db, s, STRUCTURE_FIELDS);
 
 /** The screen's starting point: the config in use and the five saved values. */
 export async function getStructure(db: DB, s: RefoldSettings): Promise<StructureView> {

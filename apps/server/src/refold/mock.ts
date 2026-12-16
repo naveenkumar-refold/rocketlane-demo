@@ -6,6 +6,7 @@ import { RefoldError } from './errors.js';
 import { normaliseField, normaliseProjectConfig, normaliseWorkflowDef } from './project-model.js';
 import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecutionDoc, ExecutionItem, ProjectConfig, ProjectWorkflowDef, PutProjectConfigRequest, RefoldProject, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, ConnectedAccount, DeleteOptions, LinkedAccount, RefoldBackend, WorkflowRun } from './types.js';
 import { validateStructure, type JiraWorkType, type StructureSelection } from '@rl/shared';
+import { mockFieldMappingOptions, mockValidateFieldMapping } from './mock-field-mapping.js';
 
 const MOCK_KEY = 'refold-mock';
 const CODE_TTL_MS = 5 * 60_000;
@@ -49,6 +50,7 @@ export const MOCK_PROJECT_FIELDS = [
   fdef(2, 'Jira Space'), fdef(3, 'Structure Mapping'), fdef(4, 'Field Mappings'), fdef(5, 'Value Mappings'), fdef(6, 'Rocketlane Project ID'),
   fdef(7, 'Sync comments', 'boolean'),
   fdef(8, 'Project Work Type'), fdef(9, 'Phase Work Type'), fdef(10, 'Task Work Type'), fdef(11, 'Subtask Work Type'),
+  fdef(12, 'Project Field Mapping'), fdef(13, 'Phase Field Mapping'), fdef(14, 'Task Field Mapping'), fdef(15, 'Subtask Field Mapping'),
 ];
 export const MOCK_PROJECT_WORKFLOWS = [
   { id: '64dddddddddddddddddddd01', name: 'Rocketlane to Jira', description: 'Create and update Jira work items from Rocketlane', associated_app_slugs: ['rocketlane', 'jira'], fields: [fdef(21, 'Rules')] },
@@ -56,6 +58,8 @@ export const MOCK_PROJECT_WORKFLOWS = [
   { id: '64dddddddddddddddddddd03', name: 'Jira Spaces Data Source', description: 'Lists the Jira spaces', associated_app_slugs: ['jira'], fields: [] },
   { id: '64dddddddddddddddddddd04', name: 'Jira Work Types API', description: 'Lists a space’s work types with their hierarchy level', associated_app_slugs: ['jira'], fields: [] },
   { id: '64dddddddddddddddddddd05', name: 'Jira Structure Validate API', description: 'Checks a Rocketlane level to Jira work type structure', associated_app_slugs: ['jira'], fields: [] },
+  { id: '64dddddddddddddddddddd06', name: 'Jira Field Mapping Options API', description: 'Rocketlane and Jira fields of a level and work type, with defaults', associated_app_slugs: ['jira'], fields: [] },
+  { id: '64dddddddddddddddddddd07', name: 'Jira Field Mapping Validate API', description: 'Checks a level’s field mapping', associated_app_slugs: ['jira'], fields: [] },
 ];
 
 /** What the mock's Jira workflows return: the fake Jira's spaces and their work types (levels as Jira's hierarchy reports them). */
@@ -83,6 +87,8 @@ function runMockWorkflow(workflowId: string, payload: Record<string, unknown>): 
     const errors = validateStructure(mockWorkTypes(payload.space_id), sel);
     return { ok: true, output: { valid: errors.length === 0, errors, structure: sel } };
   }
+  if (name === 'Jira Field Mapping Options API') return { ok: true, output: mockFieldMappingOptions(mockWorkTypes(payload.space_id), payload) };
+  if (name === 'Jira Field Mapping Validate API') return { ok: true, output: mockValidateFieldMapping(mockWorkTypes(payload.space_id), payload) };
   return { ok: false, error: 'This workflow has nothing to return' };
 }
 const mockProject = (): RefoldProject => ({
