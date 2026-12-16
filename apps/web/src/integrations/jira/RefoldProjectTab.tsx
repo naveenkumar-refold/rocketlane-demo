@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, CloudOff, Plug, RefreshCw, Settings2, Unplug, UploadCloud } from 'lucide-react';
+import { AlertCircle, ArrowRight, CloudOff, Plug, RefreshCw, Settings2, Unplug, UploadCloud } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
@@ -23,6 +24,7 @@ import {
   type ProjectApp, type ProjectConnection, type ProjectField, type ProjectWorkflow, type RefoldProjectView,
 } from './refoldProject';
 
+export const JIRA_PAGE = '/settings/integrations/jira';
 const PILL = { synced: 'Synced', 'local-only': 'Local only', error: 'Error' } as const;
 const ACCESS: Record<string, string> = { multi_tenant: 'Multi-tenant', single_tenant: 'Single-tenant' };
 const accessLabel = (a: string) => ACCESS[a] ?? a.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
@@ -93,7 +95,7 @@ function AppCard({ app, showSlug, onConnect, onReconnect, onDisconnect, onPick, 
         <AppIcon app={app} />
         <div className="jr-rf-info">
           <strong>{app.name}</strong>
-          <span>{authLabel(app.authType)}{showSlug && <> · <code>{app.slug}</code></>}</span>
+          <span>{authLabel(app.authType)}{showSlug && <> · <code>{app.slug}</code></>}{app.slug === 'jira' && <> <span className="rf-tag">Advanced sync</span></>}</span>
         </div>
         {!app.connected ? <StatusPill kind="neutral" dot label="Not connected" /> : stale ? <StatusPill kind="blocked" dot label="Needs reconnect" /> : <StatusPill kind="done" dot label="Connected" />}
       </header>
@@ -116,6 +118,9 @@ function AppCard({ app, showSlug, onConnect, onReconnect, onDisconnect, onPick, 
             <Button size="sm" variant="warning" leading={<RefreshCw size={13} />} onClick={onReconnect}>Reconnect</Button>
             <Button size="sm" variant="danger-outline" leading={<Unplug size={13} />} onClick={onDisconnect}>Disconnect</Button>
           </>}
+        {app.slug === 'jira' && (
+          <Link to={JIRA_PAGE} className="btn btn-secondary btn-sm jr-pj-sync" data-testid="rf-jira-open">Set up sync <ArrowRight size={13} /></Link>
+        )}
       </footer>
     </article>
   );
@@ -149,8 +154,13 @@ function BindingTable({ rows }: { rows: BindingRow[] }) {
   );
 }
 
-/** Tab "Refold project": the Refold project behind the Jira block (apps, config fields, workflows) and how the prototype's concepts bind to it. */
-export function RefoldProjectTab() {
+/**
+ * The Refold project behind the integrations. `project` (Settings → Integrations): header, apps with connect / reconnect / disconnect,
+ * config fields and workflows. `mapping` (Jira page, tab "Refold mapping"): how the prototype's concepts bind to the project, the
+ * configs in Refold and Push to Refold.
+ */
+export function RefoldProjectTab({ part = 'project' }: { part?: 'project' | 'mapping' }) {
+  const showProject = part === 'project';
   const toast = useToast();
   const qc = useQueryClient();
   const run = useRun();
@@ -257,17 +267,22 @@ export function RefoldProjectTab() {
   const dirty = changed.count > 0;
 
   return (
-    <div className="jr-rfmap" data-testid="refold-project">
+    <div className="jr-rfmap" data-testid={showProject ? 'refold-project' : 'refold-mapping'}>
       <div className="jr-rfmap-head">
-        <h2>Refold project</h2>
-        {ov.data && <span className={`jr-rf-backend is-${ov.data.backend}`} data-testid="rf-backend">{ov.data.backend === 'refold' ? 'Jira via Refold actions' : 'Fake Jira (mock)'}</span>}
+        <h2>{showProject ? 'Refold project' : 'Refold mapping'}</h2>
+        {!showProject && ov.data && <span className={`jr-rf-backend is-${ov.data.backend}`} data-testid="rf-backend">{ov.data.backend === 'refold' ? 'Jira via Refold actions' : 'Fake Jira (mock)'}</span>}
         <span className="jr-grow" />
-        {ov.data && <Button variant="success" leading={<UploadCloud size={15} />} loading={pushing} onClick={() => void push()}>Push to Refold</Button>}
+        {!showProject && ov.data && <Button variant="success" leading={<UploadCloud size={15} />} loading={pushing} onClick={() => void push()}>Push to Refold</Button>}
       </div>
 
       {v.error && <Banner tone="warning" icon={<AlertCircle size={16} />}>{v.error.message}</Banner>}
 
-      {!v.found || !p ? (
+      {!showProject ? (
+        <p className="jr-rf-hint" data-testid="rf-project-pointer">
+          {v.found && p ? <>Apps, config fields and workflows of <b>{p.name}</b> are on </> : <>The Refold project is set up on </>}
+          <Link to="/settings/integrations">Settings → Integrations</Link>.
+        </p>
+      ) : !v.found || !p ? (
         <section className="card" style={{ padding: '28px 20px' }} data-testid="rf-project-notfound">
           <EmptyState icon={<Settings2 />} title="Refold project not found"
             text={<>Looked for {v.lookup.projectId ? <>project id <code>{v.lookup.projectId}</code></> : <>a project named <b>{v.lookup.projectName}</b></>} in {v.mode === 'live' ? 'Refold' : 'the mock Refold'}. Change the project name or pick another one in Configure Refold (Settings → Integrations).</>} />
@@ -355,11 +370,11 @@ export function RefoldProjectTab() {
         </>
       )}
 
-      <section className="card" aria-label="Concept mapping" data-testid="rf-bindings">
+      {!showProject && <section className="card" aria-label="Concept mapping" data-testid="rf-bindings">
         <div className="jr-card-h"><h2>Concept mapping</h2><span className="jr-ex">Matched to the project by name</span></div>
         {rows.length === 0 ? <p className="jr-muted" style={{ margin: 0, padding: '16px 20px' }}>No concepts to map.</p> : <BindingTable rows={rows} />}
-      </section>
-      {ov.data && (
+      </section>}
+      {!showProject && ov.data && (
         <section className="card" aria-label="Configs in Refold">
           <div className="jr-card-h"><h2>Configs in Refold</h2><span className="jr-ex">Workspace default plus one per linked project</span></div>
           {ov.data.configs.length === 0
@@ -367,7 +382,7 @@ export function RefoldProjectTab() {
             : <ul className="jr-rf-cfgs">{ov.data.configs.map((c) => <ConfigRow key={c.configId} c={c} />)}</ul>}
         </section>
       )}
-      {ov.isError && !overviewUnavailable(ov.error) && <p className="jr-rf-hint">Could not load the Jira overview: {(ov.error as Error).message}</p>}
+      {!showProject && ov.isError && !overviewUnavailable(ov.error) && <p className="jr-rf-hint">Could not load the Jira overview: {(ov.error as Error).message}</p>}
 
       {connecting && <ConnectAppModal app={asRefoldApp(connecting.app)} connection={connecting.connection ? asAccount(connecting.connection) : undefined}
         authProfileId={connecting.app.authProfileId} onClose={() => setConnecting(null)} />}

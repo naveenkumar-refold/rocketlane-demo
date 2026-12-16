@@ -1,28 +1,17 @@
 import { test, expect } from './helpers';
 
-test('Refold mock: browse the catalog and filter it', async ({ page }) => {
+test('Refold mock: the Integrations page lists the project’s apps (no org-wide catalog)', async ({ page }) => {
   await page.goto('/settings/integrations');
   await expect(page.getByTestId('int-jira-card')).toHaveCount(0);           // the Advanced Jira hero is gone
   await expect(page.getByTestId('refold-panel')).toContainText('Mock');
-  const catalog = page.getByRole('region', { name: 'Integration catalog' });
-  await expect(catalog.locator('[data-testid^="rf-app-"]')).toHaveCount(8);
-
-  // Filters and search
-  await catalog.getByRole('button', { name: /^Connected/ }).click();
-  await expect(catalog.locator('[data-testid^="rf-app-"]')).toHaveCount(2);
-  await expect(page.getByTestId('rf-app-slack')).toBeVisible();
-  await catalog.getByRole('button', { name: /^Not connected/ }).click();
-  await expect(catalog.locator('[data-testid^="rf-app-"]')).toHaveCount(6);
-  await expect(page.getByTestId('rf-app-slack')).toHaveCount(0);
-  await catalog.getByRole('button', { name: /^All/ }).click();
-  await catalog.getByLabel('Search integrations').fill('sales');
-  await expect(catalog.locator('[data-testid^="rf-app-"]')).toHaveCount(1);
-  await catalog.getByLabel('Search integrations').fill('');
+  await expect(page.getByTestId('rf-project-app')).toHaveCount(4);
+  await expect(page.locator('[data-testid^="rf-app-"]')).toHaveCount(0);   // old catalog cards
+  await expect(page.locator('[data-testid="rf-project-app"][data-app="slack"]')).toHaveCount(0);   // org app outside the project
 });
 
 test('Refold mock: connect Jira through the in-app modal and its OAuth popup', async ({ page }) => {
   await page.goto('/settings/integrations');
-  const jira = page.getByTestId('rf-app-jira');
+  const jira = page.locator('[data-testid="rf-project-app"][data-app="jira"]');
   await jira.getByRole('button', { name: 'Connect' }).click();
   const modal = page.getByRole('dialog', { name: 'Connect Jira' });
   await expect(modal.getByLabel('Site Name')).toHaveAttribute('placeholder', 'Please enter the site name');
@@ -48,10 +37,9 @@ test('Refold mock: connect Jira through the in-app modal and its OAuth popup', a
   await expect(jira).toHaveAttribute('data-connected', 'true');
   await expect(jira).toContainText('mock-user@acme');
   await expect(jira).toContainText('Jira shared profile');
-  await expect(jira.getByRole('button', { name: 'Add connection' })).toBeVisible();
 
   // Reconnect the same connection: same flow with the connection's id
-  await jira.getByRole('button', { name: 'Reconnect mock-user@acme' }).click();
+  await jira.getByRole('button', { name: 'Reconnect' }).click();
   const again = page.getByRole('dialog', { name: 'Reconnect Jira' });
   await again.getByLabel('Site Name').fill('acme');
   const popup2Promise = page.waitForEvent('popup');
@@ -60,10 +48,11 @@ test('Refold mock: connect Jira through the in-app modal and its OAuth popup', a
   await popup2.waitForURL(/\/__refold\/oauth\//);
   await popup2.getByRole('button', { name: 'Authorize' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 15_000 });
-  await expect(jira.locator('li')).toHaveCount(1);   // refreshed in place, not duplicated
+  await expect(jira.getByTestId('rf-project-app-conn')).toHaveCount(1);   // refreshed in place, not duplicated
+  await expect(jira.getByRole('combobox')).toHaveCount(0);                // still one connection, so no picker
 
   // Disconnect
-  await jira.getByRole('button', { name: 'Disconnect mock-user@acme' }).click();
+  await jira.getByRole('button', { name: 'Disconnect' }).click();
   await page.getByRole('dialog', { name: 'Disconnect Jira?' }).getByRole('button', { name: 'Disconnect' }).click();
   await expect(page.getByText('Jira disconnected')).toBeVisible();
   await expect(jira).toHaveAttribute('data-connected', 'false');
@@ -71,7 +60,7 @@ test('Refold mock: connect Jira through the in-app modal and its OAuth popup', a
 
 test('Refold mock: closing the authorization window stops the wait; denying connects nothing', async ({ page }) => {
   await page.goto('/settings/integrations');
-  const sf = page.getByTestId('rf-app-salesforce');
+  const sf = page.locator('[data-testid="rf-project-app"][data-app="salesforce"]');
   await sf.getByRole('button', { name: 'Connect' }).click();
   const modal = page.getByRole('dialog', { name: 'Connect Salesforce' });
   await expect(modal.getByLabel('Auth profile')).toBeVisible();   // two eligible profiles -> picker
@@ -89,26 +78,10 @@ test('Refold mock: closing the authorization window stops the wait; denying conn
   await expect(sf).toHaveAttribute('data-connected', 'false');
 });
 
-test('Refold mock: an expired connection asks to be reconnected', async ({ page }) => {
+test('Refold mock: a key-based app asks for its fields, masks secrets and connects without a popup', async ({ page, admin: _admin }) => {
   await page.goto('/settings/integrations');
-  const hub = page.getByTestId('rf-app-hubspot');
-  const expired = hub.locator('li[data-status="expired"]');
-  await expect(expired).toContainText('Needs reconnect');
-  await expired.getByRole('button', { name: /^Reconnect/ }).click();
-  const popupPromise = page.waitForEvent('popup');
-  await page.getByRole('dialog', { name: 'Reconnect HubSpot' }).getByRole('button', { name: 'Reconnect' }).click();
-  const popup = await popupPromise;
-  await popup.waitForURL(/\/__refold\/oauth\//);
-  await popup.getByRole('button', { name: 'Authorize' }).click();
-  await expect(page.getByText('HubSpot connected')).toBeVisible({ timeout: 15_000 });
-  await expect(hub.locator('li[data-status="expired"]')).toHaveCount(0);
-  await expect(hub.locator('li')).toHaveCount(2);
-});
-
-test('Refold mock: a key-based app asks for its fields, masks secrets and connects without a popup', async ({ page }) => {
-  await page.goto('/settings/integrations');
-  const bob = page.getByTestId('rf-app-hibob');
-  await bob.getByRole('button', { name: 'Connect' }).click();
+  const bob = page.locator('[data-testid="rf-project-app"][data-app="hibob"]');
+  await bob.getByRole('button', { name: 'Connect', exact: true }).click();
   const modal = page.getByRole('dialog', { name: 'Connect HiBob' });
   await expect(modal.getByLabel('Token')).toHaveAttribute('type', 'password');
   await modal.getByLabel('Service User ID').fill('svc-1');
@@ -127,7 +100,7 @@ test('Refold: Configure drawer tests the connection and saves', async ({ page })
   await page.getByRole('button', { name: 'Configure' }).click();
   const drawer = page.getByRole('dialog', { name: 'Configure Refold' });
   await drawer.getByRole('button', { name: 'Test connection' }).click();
-  await expect(drawer.getByTestId('rf-test-result')).toContainText('8 apps available');
+  await expect(drawer.getByTestId('rf-test-result')).toContainText('9 apps available');
   await drawer.getByLabel('Linked account name').fill('Acme workspace');
   await drawer.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Refold settings saved (mock mode)')).toBeVisible();
