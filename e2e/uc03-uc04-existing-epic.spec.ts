@@ -1,14 +1,17 @@
-import { test, expect, choose, jiraSettings, projectJira } from './helpers';
+import { test, expect, projectJira } from './helpers';
+
+// The workspace mapping's "Which Epic" is set through the provider API: the Jira page's Mappings tab now edits the Refold config fields.
+const setWhichEpic = async (admin: any, whichEpic: string, fixedEpicKey: string | null = null) => {
+  const m = await admin.rpc('getWorkspaceMapping');
+  await admin.rpc('saveWorkspaceMapping', [{ ...m, structure: { ...m.structure, whichEpic, fixedEpicKey } }]);
+};
 
 test('UC3: the project owner links an existing Epic; nothing is created at project level', async ({ page, admin }) => {
   await admin.preset('setup1-mapped');
   const pid = await admin.projectId('Acme Onboarding');
   const epicsBefore = (await admin.items('SCRUM')).filter((i) => i.type === 'Epic').length;
 
-  await jiraSettings(page, 'mapping');
-  await choose(page, 'Which Epic', 'Project owner links an existing Epic');
-  await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.getByText('Mapping saved.')).toBeVisible();
+  await setWhichEpic(admin, 'link');
 
   await projectJira(page, pid);
   // The owner has to pick the Epic.
@@ -34,14 +37,7 @@ test('UC4: one Epic for all projects', async ({ page, admin }) => {
   const acme = await admin.projectId('Acme Onboarding');
   const globex = await admin.projectId('Globex Rollout');
 
-  await jiraSettings(page, 'mapping');
-  await choose(page, 'Which Epic', 'One Epic for all projects');
-  // Saving is blocked until the Epic is chosen.
-  await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled();
-  await page.getByLabel('Search work items').fill('Acme');
-  await page.getByRole('option', { name: /SCRUM-12/ }).click();
-  await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.getByText('Mapping saved.')).toBeVisible();
+  await setWhichEpic(admin, 'fixed', 'SCRUM-12');
 
   for (const [pid, count] of [[acme, 24], [globex, 14]] as const) {
     await projectJira(page, pid);

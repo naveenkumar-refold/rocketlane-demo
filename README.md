@@ -57,7 +57,7 @@ browser download is needed. Specs live in `e2e/`:
 | `uc13-failures` | UC13 skipped events, failures, Retry |
 | `webhook` | Webhook + automation created in the UI, delivery received and logged |
 | `dev-presets` | Dev panel Fake Jira presets |
-| `refold-connect` | Refold mock: the project's apps on Settings → Integrations, in-app Connect / Reconnect / Disconnect with the OAuth popup, key-based connect, Configure drawer |
+| `refold-connect` | Refold mock: Log in to Jira on the Jira page (in-app Connect / Reconnect / Disconnect with the OAuth popup, key-based connect, Configure drawer |
 
 Each test resets the database (`POST /__admin/reset`) and mostly starts from a dev-panel preset. Simulated Jira-side
 changes and `sync-now` go through `/__admin/jira/*`.
@@ -110,11 +110,13 @@ INTEGRATION_PROVIDER=external EXTERNAL_PROVIDER_URL=http://localhost:4100 EXTERN
 
 ## Refold integrations
 
-Settings → Integrations shows the **Refold project** behind this workspace (default: the project named
-"Rocketlane - Jira Integration", changeable in Configure): its apps with Connect / Reconnect / Disconnect, its config fields
-(editable, Save / Discard) and its workflows (on/off and their fields). There is no org-wide app catalog; Jira's card opens the
-Advanced sync page (`/settings/integrations/jira`), whose "Refold mapping" tab shows how the prototype's concepts bind to the
-project. Powered by [Refold](https://refold.ai)
+Settings → Integrations shows the app cards from the design (Zapier, Jira, Salesforce, Slack, Workato, HubSpot, NetSuite). Only
+**Jira** is live: it opens `/settings/integrations/jira`, laid out like the prototype. **Log in to Jira** opens Refold's connect
+(Site Name, then Atlassian's consent). Once connected, the page shows Status, Jira account, Jira site and Permissions, Reconnect ·
+Disconnect, and **How projects connect to Jira**. Saving "Each project connects to its own space" ends there; saving "One space for all
+projects" turns on the **Mappings** tab, which shows the fields of a Refold config of the project (default "Rocketlane - Jira
+Integration", changeable in the header's Refold button): the config id stored earlier, else an existing config of the project, else a
+newly created one (`GET /app/refold/jira/mapping-config`); fields save straight to that config. Powered by [Refold](https://refold.ai)
 (API reference: `reference/refold-public-api.yaml`). Connection settings live in the `settings` table (key `refold`) and are edited
 in the UI (Configure). The API key is write-only: the browser only ever sees `apiKeySet` and its last 4 characters.
 

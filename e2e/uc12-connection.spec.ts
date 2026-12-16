@@ -45,7 +45,7 @@ test('UC12: a token error shows the Reconnect banner and Reconnect clears it', a
   await jiraSettings(page);
   const banner = page.locator('.jr-banner');
   await expect(banner).toContainText('Jira access has expired or was revoked, so syncing is paused for every project.');
-  await expect(page.getByText('Token error', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('jira-connection-card')).toContainText('Needs reconnect');
   await banner.getByRole('button', { name: 'Reconnect' }).click();
   await expect(page.getByRole('dialog', { name: 'Reconnect Jira' })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).click();

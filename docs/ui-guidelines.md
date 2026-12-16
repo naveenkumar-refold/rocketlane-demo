@@ -20,7 +20,7 @@ The product exists to exercise three things. Everything on screen should serve o
 | Project tabs | Overview, Plan (board + timeline), List, Board | Financials, Spaces, Chat, Project updates, Form responses, All files, Sheets, the ⋮ overflow, the header eye and sliders icons if they do nothing |
 | Project settings | General, Team, Jira | Visibility, Slack |
 | Settings | Integrations, API keys, Webhooks, Automations, Project fields, Task fields | Every other entry in the settings nav, plus `GenericSettingsScreen` and the `*` catch-all inside settings |
-| Integrations page | The Refold project itself: header, its apps (the Jira card, tagged "Advanced sync", has "Set up sync" to `/settings/integrations/jira`), config fields and workflows; links to Webhooks and API | The grid of static third-party cards; the old static "Jira" page (`JiraExistingScreen`) and its route |
+| Integrations page | The design's seven app cards; only Jira is a link (to `/settings/integrations/jira`, prototype layout: Connection · Mappings · Logs). Refold settings: the header's Refold button |
 | Task pane More actions | Items that change data: milestone, at risk, private, move to phase, duplicate, follow, delete, and the Jira items | Add task to sprint, Rearrange tasks, Request approval, Add spotlight, Manage followers (unless it works), anything disabled |
 | Task pane | Title, assignees, dates, status, description, private note, subtasks, dependencies, Additional info fields, Jira section, conversations | "Add attachment", "Add form", header icons that do nothing |
 | Overview | KPIs, phase progress, project info, project hours | Business goals and Customer portal cards (static) |

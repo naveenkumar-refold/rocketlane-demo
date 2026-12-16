@@ -253,7 +253,7 @@ export class MockRefold implements RefoldBackend {
   async listProjectConfigIds(id: string, projectId: string): Promise<string[]> {
     this.known(projectId);
     const s = await this.store.load();
-    return Object.values(s.configs).filter((c) => c.project_id === projectId).map((c) => c.config_id);
+    return Object.entries(s.configs).filter(([k, c]) => k.startsWith(`${id}|`) && c.project_id === projectId).map(([, c]) => c.config_id);
   }
   async getProjectConfig(id: string, projectId: string, configId?: string): Promise<ProjectConfig> {
     this.known(projectId);
