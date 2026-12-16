@@ -24,9 +24,9 @@ export function AdvancedJiraScreen() {
   const wm = useJira('getWorkspaceMapping', [], { enabled: conn?.setup === 'single' });
   const { ready, linked } = useLinkedProjects(Boolean(conn));
   const [editing, setEditing] = useState(false);
-  const tabs = [{ key: 'connection', label: 'Connection' }, ...(conn?.setup === 'single' ? [{ key: 'mapping', label: 'Mapping' }] : []), { key: 'logs', label: 'Logs' }, { key: 'project', label: 'Refold project' }];
+  const tabs = [{ key: 'connection', label: 'Connection' }, ...(conn?.setup === 'single' ? [{ key: 'mapping', label: 'Mapping' }] : []), { key: 'logs', label: 'Logs' }, { key: 'refold', label: 'Refold mapping' }];
   const go = (k: string) => nav(`/settings/integrations/jira/${k === 'connection' ? '' : k}`);
-  if (tab === 'refold') return <Navigate to="/settings/integrations/jira/project" replace />;   // old tab key
+  if (tab === 'project') return <Navigate to="/settings/integrations/jira/refold" replace />;   // the project itself is on Settings → Integrations
   if (q.isSuccess && !tabs.some((t) => t.key === tab)) return <Navigate to="/settings/integrations/jira" replace />;
 
   const single = conn?.setup === 'single';
@@ -62,7 +62,7 @@ export function AdvancedJiraScreen() {
           {!q.isSuccess ? <><Skeleton h={120} r={12} /><Skeleton h={180} r={12} /></>
             : tab === 'connection' ? <ConnectionTab conn={conn} goTab={go} rf={rf} />
             : tab === 'mapping' ? <WorkspaceMapping site={siteHost(conn?.site ?? '')} />
-            : tab === 'project' ? <RefoldProjectTab />
+            : tab === 'refold' ? <RefoldProjectTab part="mapping" />
             : <LogsView />}
         </div>
       </div>

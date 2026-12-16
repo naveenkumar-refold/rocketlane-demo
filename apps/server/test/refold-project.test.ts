@@ -54,7 +54,7 @@ describe('GET /app/refold/project (mock mode)', () => {
     expect(v.fields.find((f: any) => f.name === 'Sync comments').managedBy).toBeUndefined();
     expect(v.workflows.map((w: any) => w.name)).toEqual(['Rocketlane to Jira', 'Jira to Rocketlane']);
     expect(v.workflows[0]).toMatchObject({ enabled: false, associatedApps: expect.arrayContaining(['jira']) });
-    expect(v.apps.map((a: any) => a.slug)).toEqual(['jira', 'rocketlane']);
+    expect(v.apps.map((a: any) => a.slug)).toEqual(['jira', 'rocketlane', 'salesforce', 'hibob']);
     expect(v.apps[0]).toMatchObject({ slug: 'jira', name: 'Jira', connected: false, connections: [], selectedConnectionId: null });
   });
 
@@ -87,7 +87,7 @@ describe('GET /app/refold/project (mock mode)', () => {
 
   it('lists projects for the picker', async () => {
     const r = (await j('GET', '/app/refold/projects?search=jira')).body;
-    expect(r.data).toEqual([{ id: expect.any(String), name: PROJECT_NAME, slug: 'rocketlane---jira-integration', environment: 'test', accessType: 'multi_tenant', apps: ['jira', 'rocketlane'] }]);
+    expect(r.data).toEqual([{ id: expect.any(String), name: PROJECT_NAME, slug: 'rocketlane---jira-integration', environment: 'test', accessType: 'multi_tenant', apps: ['jira', 'rocketlane', 'salesforce', 'hibob'] }]);
   });
 });
 

@@ -33,13 +33,13 @@ describe('Refold mock mode', () => {
 
   it('lists the catalog and tests the connection', async () => {
     const list = await apps();
-    expect(list).toHaveLength(8);
+    expect(list).toHaveLength(9);
     expect(list.find((a) => a.slug === 'hubspot').connected_accounts.map((c: any) => c.status)).toEqual(['active', 'expired']);
     expect(list.filter((a) => a.connected).map((a) => a.slug).sort()).toEqual(['hubspot', 'slack']);
     expect(list.find((a) => a.slug === 'hubspot')).toMatchObject({ has_multi_auth_enabled: true });
     expect(list.find((a) => a.slug === 'hibob')).toMatchObject({ auth_type: 'keybased' });
     const t = (await j('POST', '/app/refold/test')).body;
-    expect(t).toMatchObject({ ok: true, applicationCount: 8 });
+    expect(t).toMatchObject({ ok: true, applicationCount: 9 });
   });
 
   const form = (path: string, body = '') => app.inject({ method: 'POST', url: path, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: body });

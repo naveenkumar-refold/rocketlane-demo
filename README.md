@@ -57,7 +57,7 @@ browser download is needed. Specs live in `e2e/`:
 | `uc13-failures` | UC13 skipped events, failures, Retry |
 | `webhook` | Webhook + automation created in the UI, delivery received and logged |
 | `dev-presets` | Dev panel Fake Jira presets |
-| `refold-connect` | Refold mock: catalog filters, in-app Connect / Reconnect / Disconnect with the OAuth popup, key-based connect, Configure drawer |
+| `refold-connect` | Refold mock: the project's apps on Settings → Integrations, in-app Connect / Reconnect / Disconnect with the OAuth popup, key-based connect, Configure drawer |
 
 Each test resets the database (`POST /__admin/reset`) and mostly starts from a dev-panel preset. Simulated Jira-side
 changes and `sync-now` go through `/__admin/jira/*`.
@@ -110,18 +110,22 @@ INTEGRATION_PROVIDER=external EXTERNAL_PROVIDER_URL=http://localhost:4100 EXTERN
 
 ## Refold integrations
 
-Settings → Integrations has a catalog of third-party apps powered by [Refold](https://refold.ai)
+Settings → Integrations shows the **Refold project** behind this workspace (default: the project named
+"Rocketlane - Jira Integration", changeable in Configure): its apps with Connect / Reconnect / Disconnect, its config fields
+(editable, Save / Discard) and its workflows (on/off and their fields). There is no org-wide app catalog; Jira's card opens the
+Advanced sync page (`/settings/integrations/jira`), whose "Refold mapping" tab shows how the prototype's concepts bind to the
+project. Powered by [Refold](https://refold.ai)
 (API reference: `reference/refold-public-api.yaml`). Connection settings live in the `settings` table (key `refold`) and are edited
 in the UI (Configure). The API key is write-only: the browser only ever sees `apiKeySet` and its last 4 characters.
 
 Connecting happens **in the app**, not on Refold's hosted portal. **Connect** opens a modal with the app's connection fields
 (for Jira: Site Name) and, when several Auth Profiles are eligible, a profile picker. For OAuth apps the server asks Refold for the
 authorization URL and the browser opens it in a popup; Refold's own callback stores the token and the modal polls the app every 3 s
-(up to 180 s) until a new active connection appears, then closes the popup and refreshes the catalog. Key-based apps save their
+(up to 180 s) until a new active connection appears, then closes the popup and refreshes the project's apps. Key-based apps save their
 fields directly, with no popup. Each connection has **Reconnect** and **Disconnect**; a connection whose status is not `active`
 shows "Needs reconnect".
 
-- **Mock mode (default)**: an in-process Refold with 8 apps and realistic auth schemas (Jira with a Site Name field, Salesforce with
+- **Mock mode (default)**: an in-process Refold with 9 apps and one project (apps Jira, Rocketlane, Salesforce, HiBob) and realistic auth schemas (Jira with a Site Name field, Salesforce with
   two profiles, key-based HiBob, HubSpot with one expired connection), no network. OAuth connect returns a local
   "Mock OAuth consent" page (`/__refold/oauth/:code`, single-use, 5 minute expiry) where **Authorize** activates the connection.
   State is stored in the DB and cleared by `/__admin/reset`.

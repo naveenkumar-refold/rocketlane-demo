@@ -1,15 +1,17 @@
 import { test, expect } from './helpers';
 
-// Mock mode: the in-process Refold has one project, "Rocketlane - Jira Integration", with apps jira + rocketlane,
+// Mock mode: the in-process Refold has one project, "Rocketlane - Jira Integration", with apps jira, rocketlane, salesforce and hibob,
 // six config fields the Jira mapping manages, one unmanaged "Sync comments" boolean and two workflows.
+// The project is shown directly on Settings → Integrations; the Jira page keeps only the "Refold mapping" tab.
 const NAME = 'Rocketlane - Jira Integration';
 const MANAGED = ['Setup Mode', 'Jira Space', 'Structure Mapping', 'Field Mappings', 'Value Mappings', 'Rocketlane Project ID'];
-const projectTab = (page: import('@playwright/test').Page) => page.goto('/settings/integrations/jira/project');
+const projectTab = (page: import('@playwright/test').Page) => page.goto('/settings/integrations');
 
-test('Refold project tab: header, apps and the old tab URL', async ({ page }) => {
-  await page.goto('/settings/integrations/jira/refold');
-  await expect(page).toHaveURL(/\/jira\/project$/);
-  await expect(page.getByRole('tab', { name: 'Refold project' })).toHaveAttribute('aria-selected', 'true');
+test('Integrations page shows the Refold project itself: header, apps, no catalog', async ({ page }) => {
+  await page.goto('/settings/integrations');
+  await expect(page.getByRole('region', { name: 'Integration catalog' })).toHaveCount(0);
+  await expect(page.getByTestId('rf-project-summary')).toHaveCount(0);
+  await expect(page.getByTestId('refold-panel')).not.toContainText('Base URL');
 
   const head = page.getByTestId('rf-project-header');
   await expect(head).toContainText(NAME);
@@ -17,14 +19,23 @@ test('Refold project tab: header, apps and the old tab URL', async ({ page }) =>
   await expect(head.getByRole('combobox', { name: 'Config' })).toBeVisible();
 
   const apps = page.getByTestId('rf-project-app');
-  await expect(apps).toHaveCount(2);
-  await expect(page.locator('[data-testid="rf-project-app"][data-app="jira"]')).toBeVisible();
-  await expect(page.locator('[data-testid="rf-project-app"][data-app="rocketlane"]')).toBeVisible();
+  await expect(apps).toHaveCount(4);
+  for (const slug of ['jira', 'rocketlane', 'salesforce', 'hibob']) await expect(page.locator(`[data-testid="rf-project-app"][data-app="${slug}"]`)).toBeVisible();
   // Not connected yet in a fresh mock: Connect is the primary action
   await expect(page.locator('[data-testid="rf-project-app"][data-app="jira"]').getByRole('button', { name: 'Connect' })).toHaveClass(/btn-primary/);
+  await expect(page.locator('[data-testid="rf-project-app"][data-app="jira"]')).toContainText('Advanced sync');
 });
 
-test('Refold project tab: config fields, managed ones are read-only, unmanaged ones save', async ({ page }) => {
+test('old project tab URLs land on the Jira page’s Refold mapping tab', async ({ page }) => {
+  await page.goto('/settings/integrations/jira/project');
+  await expect(page).toHaveURL(/\/jira\/refold$/);
+  await expect(page.getByRole('tab', { name: 'Refold mapping' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('rf-project-pointer')).toContainText(NAME);
+  await page.getByTestId('rf-project-pointer').getByRole('link').click();
+  await expect(page).toHaveURL(/\/settings\/integrations$/);
+});
+
+test('Integrations page: config fields, managed ones are read-only, unmanaged ones save', async ({ page }) => {
   await projectTab(page);
   const fields = page.locator('[data-testid="rf-project-field"][data-scope="project"]');
   await expect(fields).toHaveCount(7);
@@ -58,7 +69,7 @@ test('Refold project tab: config fields, managed ones are read-only, unmanaged o
   await expect(page.locator('[data-testid="rf-project-field"][data-field="Sync comments"]').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
 });
 
-test('Refold project tab: workflows toggle; their mapped fields are read-only', async ({ page }) => {
+test('Integrations page: workflows toggle; their mapped fields are read-only', async ({ page }) => {
   await projectTab(page);
   const wfs = page.getByTestId('rf-project-workflow');
   await expect(wfs).toHaveCount(2);
@@ -80,8 +91,8 @@ test('Refold project tab: workflows toggle; their mapped fields are read-only', 
   await expect(rules).toContainText('Managed by Jira mapping');
 });
 
-test('Refold project tab: every prototype concept is bound in mock mode', async ({ page }) => {
-  await projectTab(page);
+test('Jira page Refold mapping tab: every prototype concept is bound in mock mode', async ({ page }) => {
+  await page.goto('/settings/integrations/jira/refold');
   const rows = page.getByTestId('rf-binding-row');
   // 13 concepts in the table; the 6 that live in the project config (8 fields / workflows) are all bound in the mock
   await expect(rows).toHaveCount(13);
@@ -90,12 +101,4 @@ test('Refold project tab: every prototype concept is bound in mock mode', async 
   await expect(page.getByTestId('rf-binding-missing')).toHaveCount(0);
   await expect(page.locator('[data-testid="rf-binding-row"][data-key="field_mappings"]')).toContainText('Bound');
   await expect(page.getByRole('button', { name: 'Push to Refold' })).toBeVisible();
-});
-
-test('Integrations page summarises the project and links to its tab', async ({ page }) => {
-  await page.goto('/settings/integrations');
-  const line = page.getByTestId('rf-project-summary');
-  await expect(line).toContainText(`Project: ${NAME} · 2 apps · 7 config fields · 2 workflows`);
-  await line.getByRole('link').click();
-  await expect(page).toHaveURL(/\/settings\/integrations\/jira\/project$/);
 });

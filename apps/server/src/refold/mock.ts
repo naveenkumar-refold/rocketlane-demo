@@ -26,6 +26,7 @@ export const MOCK_CATALOG: CatalogApp[] = [
     fields: [{ name: 'service_user_id', label: 'Service User ID', type: 'text', required: true }, { name: 'token', label: 'Token', type: 'password', required: true }] },
   { slug: 'google-drive', name: 'Google Drive', auth_type: 'oauth2', color: '#188038' },
   { slug: 'microsoft-teams', name: 'Microsoft Teams', auth_type: 'oauth2', color: '#5059c9' },
+  { slug: 'rocketlane', name: 'Rocketlane', auth_type: 'keybased', color: '#3b5bdb', fields: [{ name: 'api_key', label: 'API key', type: 'password', required: true }] },
 ];
 const bySlug = (slug: string) => MOCK_CATALOG.find((a) => a.slug === slug);
 const notFoundApp = (slug: string) => new RefoldError(404, 'REFOLD_NOT_FOUND', `Refold could not find the application "${slug}"`);
@@ -53,7 +54,7 @@ export const MOCK_PROJECT_WORKFLOWS = [
 ];
 const mockProject = (): RefoldProject => ({
   _id: MOCK_PROJECT_ID, project_name: MOCK_PROJECT_NAME, project_slug: 'rocketlane---jira-integration', environment: 'test', access_type: 'multi_tenant', is_published: false,
-  allowed_applications: ['jira', 'rocketlane'], project_config_settings: { config_fields: MOCK_PROJECT_FIELDS }, pages: [], updatedAt: '2026-12-01T10:00:00.000Z',
+  allowed_applications: ['jira', 'rocketlane', 'salesforce', 'hibob'], project_config_settings: { config_fields: MOCK_PROJECT_FIELDS }, pages: [], updatedAt: '2026-12-01T10:00:00.000Z',
 });
 export const MOCK_JIRA_ACTIONS: ActionDef[] = ['httprequest', 'list_projects', 'get_project', 'get_project_issue_type_hierarchy', 'list_all_issue_types', 'search_fields', 'get_create_field_metadata',
   'list_statuses', 'get_project_statuses', 'get_issue', 'search_issues_jql', 'bulk_fetch_issues', 'create_issue', 'update_issue', 'delete_issue', 'get_available_transitions',
