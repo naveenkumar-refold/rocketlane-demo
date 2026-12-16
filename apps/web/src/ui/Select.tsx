@@ -12,6 +12,10 @@ export interface SelectOption<T extends string = string> {
   disabled?: boolean;
   /** Shown as the secondary line of a disabled option, e.g. "Already mapped". */
   disabledReason?: string;
+  /** Options sharing a group are listed under a non-selectable header with this name (keep a group's options together). */
+  group?: string;
+  /** A small tag after the label, e.g. "Required". */
+  badge?: string;
 }
 
 export interface SelectProps<T extends string = string> {
@@ -87,7 +91,8 @@ export function Select<T extends string = string>({ value, onChange, options, pl
           )}
           <ul id={listId} role="listbox" className="select-list">
             {filtered.length === 0 && <li className="select-empty">No results</li>}
-            {filtered.map((o, i) => (
+            {filtered.map((o, i) => [
+              o.group && o.group !== filtered[i - 1]?.group && <li key={`group:${o.group}`} role="presentation" className="select-group">{o.group}</li>,
               <li
                 key={o.value}
                 role="option"
@@ -99,12 +104,12 @@ export function Select<T extends string = string>({ value, onChange, options, pl
               >
                 {o.icon}
                 <span className="select-opt-text">
-                  <span>{o.label}</span>
+                  <span>{o.label}{o.badge && <span className="select-opt-badge">{o.badge}</span>}</span>
                   {(o.description || (o.disabled && o.disabledReason)) && <span className="select-opt-desc">{o.disabled && o.disabledReason ? o.disabledReason : o.description}</span>}
                 </span>
                 {o.value === value && <Check size={14} />}
-              </li>
-            ))}
+              </li>,
+            ])}
           </ul>
         </div>
       )}

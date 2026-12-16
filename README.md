@@ -130,6 +130,17 @@ completes; the output is the response node's `latest_output`. Workflows and fiel
 (API reference: `reference/refold-public-api.yaml`). Connection settings live in the `settings` table (key `refold`) and are edited
 in the UI (Configure). The API key is write-only: the browser only ever sees `apiKeySet` and its last 4 characters.
 
+**Field Mapping** (after Structure) has one tab per level whose Work Type is a Jira work type ("Task ⇄ Story"; levels set to No work
+item / Stays a phase / Don't sync have none). `GET /app/refold/jira/field-mapping` returns the tabs, the saved mappings and the mapping
+direction; each tab's Rocketlane and Jira fields, type compatibility and default rows come from the "Jira Field Mapping Options API"
+workflow (`GET /app/refold/jira/field-mapping/options?level=&space_id=&work_type_id=`). Rows follow live rules (rules in
+`packages/shared/src/jira-field-mapping.ts`): only compatible Jira fields are offered, a Jira field is written by one row only, a
+read-only Jira field can only be read, required Jira fields need a row or a default value, and "Map values" is offered when both
+fields have values (a yes/no field has Yes/No; not for Status). **Save** (`POST /app/refold/jira/field-mapping`) runs "Jira Field
+Mapping Validate API"; errors are shown and nothing is written; warnings are shown with **Save anyway** (re-posts with `force: true`);
+otherwise `{"version":1, ...payload}` is written as JSON text to the level's "Project / Phase / Task / Subtask Field Mapping" config
+field. In mock mode the workflows answer with realistic fields and live-style validation messages (`apps/server/src/refold/mock-field-mapping.ts`).
+
 Connecting happens **in the app**, not on Refold's hosted portal. **Connect** opens a modal with the app's connection fields
 (for Jira: Site Name) and, when several Auth Profiles are eligible, a profile picker. For OAuth apps the server asks Refold for the
 authorization URL and the browser opens it in a popup; Refold's own callback stores the token and the modal polls the app every 3 s

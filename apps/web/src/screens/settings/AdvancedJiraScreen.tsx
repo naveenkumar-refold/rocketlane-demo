@@ -11,6 +11,7 @@ import { useToast } from '../../ui/Toast';
 import { useJiraRefold, type JiraRefold } from '../../integrations/jira/RefoldConnection';
 import { LogsView } from '../../integrations/jira/LogsView';
 import { MappingsTab } from '../../integrations/jira/MappingsTab';
+import { FieldMappingTab } from '../../integrations/jira/FieldMappingTab';
 import { jira, useJira, useJiraRefresh } from '../../integrations/jira/rpc';
 import { siteHost } from '../../integrations/jira/common';
 
@@ -102,7 +103,7 @@ function ConnectedSection({ conn, rf, onSaved }: { conn: Connection; rf: JiraRef
   );
 }
 
-/** Settings → Integrations → Jira, as in the prototype: Connection · Mappings (after "One space for all projects" is saved) · Logs. */
+/** Settings → Integrations → Jira, as in the prototype: Connection · Mappings · Field mapping (after "One space for all projects" is saved) · Logs. */
 export function AdvancedJiraScreen() {
   const { tab = 'connection' } = useParams();
   const nav = useNavigate();
@@ -113,13 +114,14 @@ export function AdvancedJiraScreen() {
   if (OLD_TABS[tab]) return <Navigate to={`${BASE}/${OLD_TABS[tab]}`} replace />;
 
   const single = conn?.setup === 'single';
-  const tabs = [{ key: 'connection', label: 'Connection' }, ...(conn && single ? [{ key: 'mappings', label: 'Mappings' }] : []), { key: 'logs', label: 'Logs' }];
+  const tabs = [{ key: 'connection', label: 'Connection' }, ...(conn && single ? [{ key: 'mappings', label: 'Mappings' }, { key: 'field-mapping', label: 'Field mapping' }] : []), { key: 'logs', label: 'Logs' }];
   if (q.isSuccess && !tabs.some((t) => t.key === tab)) return <Navigate to={BASE} replace />;
 
   let body;
   if (!q.isSuccess) body = <div className="jr-proto"><Skeleton h={120} r={10} /><Skeleton h={180} r={10} /></div>;
   else if (tab === 'logs') body = <LogsView />;
   else if (tab === 'mappings') body = <MappingsTab />;
+  else if (tab === 'field-mapping') body = <FieldMappingTab />;
   else if (!conn) {
     body = rf.activeRefold
       ? <div className="jr-proto"><Banner tone="info" icon={<span />}>Jira is connected in Refold. Rocketlane is picking the connection up; this page refreshes by itself.</Banner></div>

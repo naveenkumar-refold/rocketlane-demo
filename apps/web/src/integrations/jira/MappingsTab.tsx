@@ -25,7 +25,7 @@ type SaveResult = { valid: false; errors: string[] } | ({ valid: true } & Struct
 
 export const STRUCTURE_KEY = ['refold', 'jira-structure'] as const;
 const useStructure = () => useQuery({ queryKey: STRUCTURE_KEY, queryFn: () => api<StructureView>('/app/refold/jira/structure'), retry: false, refetchOnWindowFocus: false, staleTime: Infinity });
-const useSpaces = () => useQuery({ queryKey: ['refold', 'jira-spaces'], queryFn: () => api<{ data: Array<{ name: string; value: string }> }>('/app/refold/jira/spaces').then((r) => r.data), retry: false, staleTime: 60_000 });
+export const useSpaces = () => useQuery({ queryKey: ['refold', 'jira-spaces'], queryFn: () => api<{ data: Array<{ name: string; value: string }> }>('/app/refold/jira/spaces').then((r) => r.data), retry: false, staleTime: 60_000 });
 const useWorkTypes = (space: string | null) => useQuery({
   queryKey: ['refold', 'jira-work-types', space], enabled: !!space, retry: false, staleTime: 30_000,
   queryFn: () => api<{ spaceId: string; workTypes: JiraWorkType[] }>(`/app/refold/jira/work-types?space_id=${encodeURIComponent(space!)}`).then((r) => r.workTypes),
@@ -117,6 +117,7 @@ export function MappingsTab() {
       else {
         const { valid: _v, ...view } = r;
         qc.setQueryData(STRUCTURE_KEY, view);         // re-applies the saved values to the form
+        void qc.invalidateQueries({ queryKey: ['refold', 'jira-field-mapping'] });   // its tabs follow the Structure
         toast.show('Jira space and structure saved.', 'success');
       }
     } catch (e) { toast.show((e as Error).message, 'error'); }

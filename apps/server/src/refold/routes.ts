@@ -9,6 +9,7 @@ import { onJiraConnectionChanged } from './jira-connection.js';
 import { buildProjectView, listProjectsView, setWorkflowEnabled, updateProjectConfig } from './project.js';
 import { resolveMappingConfig } from './mapping-config.js';
 import { getStructure, listJiraSpaces, listJiraWorkTypes, saveStructure } from './jira-structure.js';
+import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping } from './jira-field-mapping.js';
 import { loadSettings, loadStoredSettings, saveSettings, toView, withEnv } from './settings.js';
 import type { ConnectForm, RefoldBackend, RefoldSettings } from './types.js';
 
@@ -164,6 +165,10 @@ export async function refoldPlugin(app: FastifyInstance) {
     r.get('/app/refold/jira/spaces', async () => listJiraSpaces(app.db, await loadSettings(app)));
     r.get('/app/refold/jira/work-types', async (req: FastifyRequest<{ Querystring: { space_id?: string } }>) => listJiraWorkTypes(app.db, await loadSettings(app), req.query.space_id));
     r.post('/app/refold/jira/structure', async (req) => saveStructure(app.db, await loadSettings(app), req.body));
+    // Mappings tab, Field Mapping: one tab per level mapped to a Jira work type; Save validates, then writes "<Level> Field Mapping".
+    r.get('/app/refold/jira/field-mapping', async () => getFieldMappingView(app.db, await loadSettings(app)));
+    r.get('/app/refold/jira/field-mapping/options', async (req) => getFieldMappingOptions(app.db, await loadSettings(app), req.query));
+    r.post('/app/refold/jira/field-mapping', async (req) => saveFieldMapping(app.db, await loadSettings(app), req.body));
 
     await jiraRefoldRoutes(r);
   });

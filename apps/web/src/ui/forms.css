@@ -35,6 +35,8 @@
 .select-opt.is-disabled { color: #9a9ea6; cursor: not-allowed; }
 .select-opt-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .select-opt-desc { font-size: var(--fs-xs); color: var(--text-muted); }
+.select-group { padding: 8px 8px 4px; font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--text-muted); text-transform: uppercase; letter-spacing: .02em; }
+.select-opt-badge { margin-left: 8px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--surface-2); border: 1px solid var(--card-border); font-size: 11px; color: var(--text-muted); font-weight: var(--fw-medium); }
 .select-empty { padding: 8px; color: var(--text-muted); font-size: var(--fs-sm); }
 
 .date-input { position: relative; width: 100%; }
