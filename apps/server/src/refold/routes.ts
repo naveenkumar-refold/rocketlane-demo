@@ -7,6 +7,7 @@ import { connectedPage, consentPage, deniedPage, expiredPage, finishOAuthSession
 import { jiraRefoldRoutes } from './jira-routes.js';
 import { onJiraConnectionChanged } from './jira-connection.js';
 import { buildProjectView, listProjectsView, setWorkflowEnabled, updateProjectConfig } from './project.js';
+import { resolveMappingConfig } from './mapping-config.js';
 import { loadSettings, loadStoredSettings, saveSettings, toView, withEnv } from './settings.js';
 import type { ConnectForm, RefoldBackend, RefoldSettings } from './types.js';
 
@@ -154,6 +155,9 @@ export async function refoldPlugin(app: FastifyInstance) {
       const configId = typeof req.body?.configId === 'string' ? req.body.configId.trim() || undefined : undefined;
       return setWorkflowEnabled(app.db, await loadSettings(app), req.params.workflowId, req.body?.enabled, configId);
     });
+
+    /** The Jira page's Mappings tab: the stored / existing / newly created project config, with its fields. */
+    r.get('/app/refold/jira/mapping-config', async () => resolveMappingConfig(app.db, await loadSettings(app)));
 
     await jiraRefoldRoutes(r);
   });

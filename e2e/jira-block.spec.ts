@@ -1,26 +1,27 @@
 import { test, expect } from './helpers';
 
-test('Integrations page: no Advanced Jira hero; the Jira app opens the Jira page', async ({ page, admin: _admin }) => {
+const CARDS = ['Zapier', 'Jira', 'Salesforce', 'Slack', 'Workato', 'HubSpot', 'NetSuite'];
+
+test('Integrations page: the design’s seven cards; only Jira opens a page', async ({ page }) => {
   await page.goto('/settings/integrations');
-  await expect(page.getByTestId('int-jira-card')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Advanced Jira' })).toHaveCount(0);
-  const card = page.locator('[data-testid="rf-project-app"][data-app="jira"]');
-  await expect(card).toContainText('Advanced sync');
-  await card.getByTestId('rf-jira-open').click();
+  const cards = page.getByTestId('int-cards');
+  for (const n of CARDS) await expect(cards.getByRole('heading', { name: n, exact: true })).toBeVisible();
+  await expect(cards.locator('[data-testid^="int-card-"]')).toHaveCount(7);
+  await expect(cards.getByRole('link')).toHaveCount(1);                    // the dummies are not links
+  await expect(page.getByTestId('rf-project-header')).toHaveCount(0);       // no Refold project contents here any more
+  await page.getByTestId('int-card-salesforce').click();
+  await expect(page).toHaveURL(/\/settings\/integrations$/);
+  await page.getByTestId('int-card-jira').click();
   await expect(page).toHaveURL(/\/settings\/integrations\/jira$/);
   await expect(page.getByRole('heading', { name: 'Jira', exact: true })).toBeVisible();
-  await expect(page.getByTestId('jira-stepper')).toBeVisible();
-  for (const t of ['Connection', 'Logs', 'Refold mapping']) await expect(page.getByRole('tab', { name: t })).toBeVisible();
+  for (const t of ['Connection', 'Logs']) await expect(page.getByRole('tab', { name: t })).toBeVisible();
 });
 
-test('Jira “Set up sync” is keyboard accessible and other app cards do not navigate', async ({ page }) => {
+test('Jira card is keyboard accessible', async ({ page }) => {
   await page.goto('/settings/integrations');
-  await page.getByTestId('rf-jira-open').focus();
+  await page.getByTestId('int-card-jira').focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/settings\/integrations\/jira$/);
-  await page.goto('/settings/integrations');
-  await page.locator('[data-testid="rf-project-app"][data-app="salesforce"]').click({ position: { x: 20, y: 20 } });
-  await expect(page).toHaveURL(/\/settings\/integrations$/);
 });
 
 test('old advanced-jira URLs redirect, tabs included', async ({ page }) => {
@@ -30,32 +31,10 @@ test('old advanced-jira URLs redirect, tabs included', async ({ page }) => {
   await expect(page).toHaveURL(/\/settings\/integrations\/jira\/logs$/);
 });
 
-test('Jira page: Connect panel opens the Refold modal; Refold mapping tab renders', async ({ page, admin: _admin }) => {
-  await page.goto('/settings/integrations/jira');
+test('old Jira tab URLs land on the page; Mappings needs the one-space setup', async ({ page, admin: _admin }) => {
+  await page.goto('/settings/integrations/jira/refold');
+  await expect(page).toHaveURL(/\/settings\/integrations\/jira$/);   // not connected: no Mappings tab, back to Connection
   await expect(page.getByTestId('jira-connect-panel')).toBeVisible();
-  await page.getByRole('tab', { name: 'Refold mapping' }).click();
-  await expect(page).toHaveURL(/\/jira\/refold$/);
-  await expect(page.getByTestId('refold-mapping')).toBeVisible();
-  await expect(page.getByTestId('rf-project-header')).toHaveCount(0);   // the project itself lives on Settings → Integrations
-});
-
-test('project app buttons are colour coded: Connect primary, Reconnect warning, Disconnect danger', async ({ page, admin: _admin }) => {
-  await page.goto('/settings/integrations');
-  const bob = page.locator('[data-testid="rf-project-app"][data-app="hibob"]');
-  await expect(bob.getByRole('button', { name: 'Connect' })).toHaveClass(/btn-primary/);
-  await bob.getByRole('button', { name: 'Connect' }).click();
-  const modal = page.getByRole('dialog', { name: 'Connect HiBob' });
-  await modal.getByLabel('Service User ID').fill('svc-1');
-  await modal.getByLabel('Token').fill('fake-token-value');
-  await modal.getByRole('button', { name: 'Connect' }).click();
-  await expect(bob).toHaveAttribute('data-connected', 'true');
-  await expect(bob.getByRole('button', { name: 'Disconnect' })).toHaveClass(/btn-danger-outline/);
-  await expect(bob.getByRole('button', { name: 'Reconnect' })).toHaveClass(/btn-warning/);
-  await bob.getByRole('button', { name: 'Disconnect' }).click();
-  const confirm = page.getByRole('dialog').getByRole('button', { name: 'Disconnect' });
-  await expect(confirm).toHaveClass(/btn-danger(?!-)/);
-  await confirm.click();                                        // leave the mock as it was
-  await expect(bob).toHaveAttribute('data-connected', 'false');
 });
 
 test('settings navigation collapses to an icon rail and the choice persists', async ({ page }) => {
