@@ -4,7 +4,8 @@ import { schema } from '../db/client.js';
 import type { HasDb } from './settings.js';
 import { RefoldError } from './errors.js';
 import { normaliseField, normaliseProjectConfig, normaliseWorkflowDef } from './project-model.js';
-import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecutionItem, ProjectConfig, ProjectWorkflowDef, PutProjectConfigRequest, RefoldProject, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, ConnectedAccount, DeleteOptions, LinkedAccount, RefoldBackend } from './types.js';
+import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecutionDoc, ExecutionItem, ProjectConfig, ProjectWorkflowDef, PutProjectConfigRequest, RefoldProject, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, ConnectedAccount, DeleteOptions, LinkedAccount, RefoldBackend, WorkflowRun } from './types.js';
+import { validateStructure, type JiraWorkType, type StructureSelection } from '@rl/shared';
 
 const MOCK_KEY = 'refold-mock';
 const CODE_TTL_MS = 5 * 60_000;
@@ -47,11 +48,43 @@ export const MOCK_PROJECT_FIELDS = [
   fdef(1, 'Setup Mode', 'select', { possible_options: [{ value: 'one_space', label: 'One space' }, { value: 'space_per_project', label: 'Space per project' }] }),
   fdef(2, 'Jira Space'), fdef(3, 'Structure Mapping'), fdef(4, 'Field Mappings'), fdef(5, 'Value Mappings'), fdef(6, 'Rocketlane Project ID'),
   fdef(7, 'Sync comments', 'boolean'),
+  fdef(8, 'Project Work Type'), fdef(9, 'Phase Work Type'), fdef(10, 'Task Work Type'), fdef(11, 'Subtask Work Type'),
 ];
 export const MOCK_PROJECT_WORKFLOWS = [
   { id: '64dddddddddddddddddddd01', name: 'Rocketlane to Jira', description: 'Create and update Jira work items from Rocketlane', associated_app_slugs: ['rocketlane', 'jira'], fields: [fdef(21, 'Rules')] },
   { id: '64dddddddddddddddddddd02', name: 'Jira to Rocketlane', description: 'Create and update Rocketlane tasks from Jira', associated_app_slugs: ['jira', 'rocketlane'], fields: [fdef(22, 'Rules')] },
+  { id: '64dddddddddddddddddddd03', name: 'Jira Spaces Data Source', description: 'Lists the Jira spaces', associated_app_slugs: ['jira'], fields: [] },
+  { id: '64dddddddddddddddddddd04', name: 'Jira Work Types API', description: 'Lists a space’s work types with their hierarchy level', associated_app_slugs: ['jira'], fields: [] },
+  { id: '64dddddddddddddddddddd05', name: 'Jira Structure Validate API', description: 'Checks a Rocketlane level to Jira work type structure', associated_app_slugs: ['jira'], fields: [] },
 ];
+
+/** What the mock's Jira workflows return: the fake Jira's spaces and their work types (levels as Jira's hierarchy reports them). */
+export const MOCK_JIRA_SPACES = [
+  { name: 'Hello RocketLane Jira Space (SCRUM)', value: '10000', types: [
+    { id: '10100', name: 'Initiative', level: 2 }, { id: '10101', name: 'Epic', level: 1 }, { id: '10102', name: 'Customer Implementation', level: 1 },
+    { id: '10103', name: 'Story', level: 0 }, { id: '10104', name: 'Task', level: 0 }, { id: '10105', name: 'Bug', level: 0 }, { id: '10106', name: 'Sub-task', level: -1, is_subtask: true },
+  ] },
+  { name: 'Customer Onboarding (COM2)', value: '10002', types: [
+    { id: '10201', name: 'Epic', level: 1 }, { id: '10202', name: 'Task', level: 0 }, { id: '10203', name: 'Subtask', level: -1, is_subtask: true },
+  ] },
+] as const satisfies ReadonlyArray<{ name: string; value: string; types: ReadonlyArray<JiraWorkType> }>;
+const mockWorkTypes = (spaceId: unknown): JiraWorkType[] => (MOCK_JIRA_SPACES.find((x) => x.value === String(spaceId))?.types ?? []).map((t) => ({ is_subtask: false, ...t }));
+
+/** Runs the mock project's Jira workflows; anything else fails like a workflow with no response node. */
+function runMockWorkflow(workflowId: string, payload: Record<string, unknown>): { ok: true; output: unknown } | { ok: false; error: string } {
+  const name = MOCK_PROJECT_WORKFLOWS.find((w) => w.id === workflowId)?.name;
+  if (name === 'Jira Spaces Data Source') return { ok: true, output: MOCK_JIRA_SPACES.map(({ name: n, value }) => ({ name: n, value })) };
+  if (name === 'Jira Work Types API') {
+    if (!MOCK_JIRA_SPACES.some((x) => x.value === String(payload.space_id))) return { ok: false, error: `Space ${String(payload.space_id)} was not found in Jira` };
+    return { ok: true, output: { space_id: String(payload.space_id), work_types: mockWorkTypes(payload.space_id) } };
+  }
+  if (name === 'Jira Structure Validate API') {
+    const sel: StructureSelection = { project: String(payload.project ?? ''), phase: String(payload.phase ?? ''), task: String(payload.task ?? ''), subtask: String(payload.subtask ?? '') };
+    const errors = validateStructure(mockWorkTypes(payload.space_id), sel);
+    return { ok: true, output: { valid: errors.length === 0, errors, structure: sel } };
+  }
+  return { ok: false, error: 'This workflow has nothing to return' };
+}
 const mockProject = (): RefoldProject => ({
   _id: MOCK_PROJECT_ID, project_name: MOCK_PROJECT_NAME, project_slug: 'rocketlane---jira-integration', environment: 'test', access_type: 'multi_tenant', is_published: false,
   allowed_applications: ['jira', 'rocketlane', 'salesforce', 'hibob'], project_config_settings: { config_fields: MOCK_PROJECT_FIELDS }, pages: [], updatedAt: '2026-12-01T10:00:00.000Z',
@@ -298,6 +331,23 @@ export class MockRefold implements RefoldBackend {
     await this.store.save(s);
   }
   async listExecutions(): Promise<ExecutionItem[]> { return []; }
+
+  private runs = new Map<string, ExecutionDoc>();
+  async executeWorkflow(_id: string, projectId: string, workflowId: string, payload: Record<string, unknown>): Promise<WorkflowRun> {
+    this.known(projectId);
+    if (!MOCK_PROJECT_WORKFLOWS.some((w) => w.id === workflowId)) throw new RefoldError(404, 'REFOLD_NOT_FOUND', `Refold could not find the workflow "${workflowId}"`);
+    const r = runMockWorkflow(workflowId, payload);
+    const executionId = `mock-exec-${randomBytes(6).toString('hex')}`;
+    this.runs.set(executionId, r.ok
+      ? { status: 'COMPLETED', nodes: [{ node_type: 'start', node_status: 'Success' }, { node_type: 'response', node_name: 'Return', node_status: 'Success', latest_output: r.output }] }
+      : { status: 'FAILED', nodes: [{ node_type: 'start', node_status: 'Success' }, { node_type: 'jira', node_name: 'Call Jira', node_status: 'Errored', latest_output: { message: r.error } }] });
+    return { executionId };
+  }
+  async getExecution(_id: string, executionId: string): Promise<ExecutionDoc> {
+    const d = this.runs.get(executionId);
+    if (!d) throw new RefoldError(404, 'REFOLD_NOT_FOUND', 'Execution not found');
+    return d;
+  }
 }
 
 // ---------------------------------------------------------------- consent page (stands in for the provider's authorization screen)

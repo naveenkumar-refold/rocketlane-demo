@@ -102,7 +102,7 @@ describe('config mirror', () => {
     expect(val('Jira Space')).toBe('SCRUM');
     expect(JSON.parse(val('Structure Mapping') as string)).toMatchObject({ project: 'Epic', task: 'Story' });
     expect(JSON.parse(val('Field Mappings') as string).rows[0]).toMatchObject({ level: expect.any(String), lhs: { id: expect.any(String) }, rhs: { id: expect.any(String) } });
-    expect(cfg.workflows.map((w) => [w.name, w.enabled])).toEqual([['Rocketlane to Jira', true], ['Jira to Rocketlane', false]]);
+    expect(cfg.workflows.map((w) => [w.name, w.enabled])).toEqual([['Rocketlane to Jira', true], ['Jira to Rocketlane', false], ['Jira Spaces Data Source', false], ['Jira Work Types API', false], ['Jira Structure Validate API', false]]);
     const projCfg = await new MockRefold(app).getProjectConfig(o.configs[0].configId, refoldProjectId, `rl-project-${pid}`);
     expect(projCfg.fields.find((f) => f.name === 'Rocketlane Project ID')!.value).toBe(String(pid));
     expect(cfg.fields.find((f) => f.name === 'Sync comments')!.value).toBeUndefined();   // not managed: untouched

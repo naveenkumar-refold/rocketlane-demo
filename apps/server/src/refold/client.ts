@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { RefoldError, mapRefoldStatus } from './errors.js';
 import { normaliseProjectConfig, normaliseWorkflowDef } from './project-model.js';
-import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecutionItem, ProjectConfig, ProjectWorkflowDef, PutProjectConfigRequest, RefoldProject, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, DeleteOptions, LinkedAccount, RefoldBackend } from './types.js';
+import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecutionDoc, ExecutionItem, ProjectConfig, ProjectWorkflowDef, PutProjectConfigRequest, RefoldProject, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, DeleteOptions, LinkedAccount, RefoldBackend, WorkflowRun } from './types.js';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const TOKEN_SAFETY_MS = 60_000;
@@ -309,5 +309,18 @@ export class LiveRefoldClient implements RefoldBackend {
   async listExecutions(accountId: string, q: { slug?: string; limit?: number } = {}): Promise<ExecutionItem[]> {
     const r = await this.request<{ docs?: ExecutionItem[] }>('GET', '/api/v2/public/execution', { headers: this.acct(accountId), query: { slug: q.slug, limit: String(q.limit ?? 20) } });
     return r.docs ?? [];
+  }
+
+  /** POST /api/v2/public/workflow/{id}/execute with the `project_id` header (a project workflow). Runs in the background: see getExecution. */
+  async executeWorkflow(accountId: string, projectId: string, workflowId: string, payload: Record<string, unknown>): Promise<WorkflowRun> {
+    const r = await this.request<Record<string, any>>('POST', `/api/v2/public/workflow/${this.pid(workflowId)}/execute`, { headers: { ...this.acctHeaders(accountId), project_id: projectId }, body: payload });
+    if (!r.execution_id) throw new RefoldError(502, 'REFOLD_UNAVAILABLE', 'Refold did not return an execution id');
+    return { executionId: String(r.execution_id), ...('return_value' in r ? { returnValue: r.return_value } : {}), ...(r.errored ? { errored: true, error: r.execution_error } : {}) };
+  }
+
+  /** GET /api/v2/public/execution/{execution_id} */
+  async getExecution(accountId: string, executionId: string): Promise<ExecutionDoc> {
+    const r = await this.request<Record<string, any>>('GET', `/api/v2/public/execution/${this.pid(executionId)}`, { headers: this.acctHeaders(accountId) });
+    return { status: String(r.status ?? ''), nodes: Array.isArray(r.nodes) ? r.nodes : [] };
   }
 }

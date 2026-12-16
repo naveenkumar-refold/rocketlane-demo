@@ -18,6 +18,17 @@ export const START_FIELD = 'customfield_10015';
 export const PROJECT_ID = '64aaaaaaaaaaaaaaaaaaaaa1';
 export const PROJECT_NAME = 'Rocketlane - Jira Integration';
 export const FIELD_IDS = { setup_mode: '64cccccccccccccccccccc01', jira_space: '64cccccccccccccccccccc02', structure_mapping: '64cccccccccccccccccccc03', field_mappings: '64cccccccccccccccccccc04', value_mappings: '64cccccccccccccccccccc05', rocketlane_project_id: '64cccccccccccccccccccc06', sync_comments: '64cccccccccccccccccccc07' };
+export const STRUCTURE_FIELD_IDS = { project: '64cccccccccccccccccccc08', phase: '64cccccccccccccccccccc09', task: '64cccccccccccccccccccc10', subtask: '64cccccccccccccccccccc11' };
+/** Workflows run on demand (execute + poll the execution). */
+export const RUN_WORKFLOW_IDS = { spaces: '64dddddddddddddddddddd03', work_types: '64dddddddddddddddddddd04', validate: '64dddddddddddddddddddd05' };
+const RUN_WORKFLOWS = [
+  { id: RUN_WORKFLOW_IDS.spaces, name: 'Jira Spaces Data Source' }, { id: RUN_WORKFLOW_IDS.work_types, name: 'Jira Work Types API' }, { id: RUN_WORKFLOW_IDS.validate, name: 'Jira Structure Validate API' },
+];
+export const FAKE_SPACES = [{ name: 'My PM Team (KAN)', value: '20001' }, { name: 'Other Space (OTH)', value: '20002' }];
+export const FAKE_WORK_TYPES: Record<string, Array<{ id: string; name: string; level: number; is_subtask: boolean }>> = {
+  '20001': [{ id: '30006', name: 'Epic', level: 1, is_subtask: false }, { id: '30008', name: 'Feature', level: 0, is_subtask: false }, { id: '30009', name: 'Task', level: 0, is_subtask: false }, { id: '30007', name: 'Subtask', level: -1, is_subtask: true }],
+  '20002': [{ id: '40001', name: 'Task', level: 0, is_subtask: false }, { id: '40002', name: 'Sub-task', level: -1, is_subtask: true }],
+};
 export const WORKFLOW_IDS_FAKE = { rocketlane_to_jira: '64dddddddddddddddddddd01', jira_to_rocketlane: '64dddddddddddddddddddd02' };
 export const RULES_FIELD_IDS = { rocketlane_to_jira: '64eeeeeeeeeeeeeeeeeeee01', jira_to_rocketlane: '64eeeeeeeeeeeeeeeeeeee02' };
 const FIELD_DEFS: Array<{ _id: string; name: string; type: string }> = [
@@ -25,6 +36,8 @@ const FIELD_DEFS: Array<{ _id: string; name: string; type: string }> = [
   { _id: FIELD_IDS.structure_mapping, name: 'Structure Mapping', type: 'text' }, { _id: FIELD_IDS.field_mappings, name: 'Field Mappings', type: 'text' },
   { _id: FIELD_IDS.value_mappings, name: 'Value Mappings', type: 'text' }, { _id: FIELD_IDS.rocketlane_project_id, name: 'Rocketlane Project ID', type: 'text' },
   { _id: FIELD_IDS.sync_comments, name: 'Sync comments', type: 'boolean' },
+  { _id: STRUCTURE_FIELD_IDS.project, name: 'Project Work Type', type: 'text' }, { _id: STRUCTURE_FIELD_IDS.phase, name: 'Phase Work Type', type: 'text' },
+  { _id: STRUCTURE_FIELD_IDS.task, name: 'Task Work Type', type: 'text' }, { _id: STRUCTURE_FIELD_IDS.subtask, name: 'Subtask Work Type', type: 'text' },
 ];
 const WORKFLOW_DEFS = [
   { id: WORKFLOW_IDS_FAKE.rocketlane_to_jira, name: 'Rocketlane to Jira', rules: RULES_FIELD_IDS.rocketlane_to_jira }, { id: WORKFLOW_IDS_FAKE.jira_to_rocketlane, name: 'Jira to Rocketlane', rules: RULES_FIELD_IDS.jira_to_rocketlane },
@@ -55,7 +68,9 @@ export interface FakeRefold {
   /** Project config store: key = configId. Values by field id. */
   configs: Map<string, { fields: Record<string, unknown>; workflows: Record<string, { enabled: boolean; fields: Record<string, unknown> }>; connections: Record<string, string | null> }>;
   /** `omitFields`: names the project does not declare; `omitWorkflows`: workflow names not declared; `noProject`: the project list is empty; `projectAccess`: 403 on config POST. */
-  opts: { omitFields: string[]; omitWorkflows: string[]; noProject: boolean; putStatus: number | null; connected: boolean; failAction: Record<string, { http: number; data: any }> };
+  opts: { omitFields: string[]; omitWorkflows: string[]; noProject: boolean; putStatus: number | null; connected: boolean; failAction: Record<string, { http: number; data: any }>;
+    /** Workflow runs: polls that answer RUNNING before COMPLETED; return the result with the execute call; make a run FAILED; the validate answer. */
+    runningPolls: number; syncReturn: boolean; failRun: string[]; validate: { valid: boolean; errors: string[] } | null };
   stamp: (n: number) => string;
   close: () => Promise<void>;
   reset: () => void;
@@ -65,9 +80,10 @@ export async function startFakeRefold(): Promise<FakeRefold> {
   let seq = 0;
   const f = {} as FakeRefold;
   f.seen = []; f.issues = new Map(); f.configs = new Map();
-  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {} };
+  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, failRun: [], validate: null };
+  const runs = new Map<string, { polls: number; workflow: string; output: unknown; failed: boolean }>();
   f.stamp = (n) => new Date(Date.UTC(2026, 11, 10, 10, 0, 0) + n * 60_000).toISOString().replace('Z', '+0000');
-  f.reset = () => { f.seen.length = 0; f.issues.clear(); f.configs.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {} }; };
+  f.reset = () => { f.seen.length = 0; f.issues.clear(); f.configs.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, failRun: [], validate: null }; runs.clear(); };
 
   const issueJson = (i: JiraIssue) => ({
     id: i.id, key: i.key, self: `https://api.atlassian.com/ex/jira/cloud-test/rest/api/3/issue/${i.id}`,
@@ -208,7 +224,27 @@ export async function startFakeRefold(): Promise<FakeRefold> {
       const pm = p.match(/^\/api\/v2\/public\/projects\/([^/]+)(\/workflows)?$/);
       if (pm && s.method === 'GET') {
         if (pm[1] !== PROJECT_ID) return send(404, { message: 'project not found' });
-        return send(200, pm[2] ? workflowDefs().map((w) => ({ _id: w.id, name: w.name, description: '', enabled: true, associated_app_slugs: ['jira'] })) : project());
+        return send(200, pm[2] ? [...workflowDefs(), ...RUN_WORKFLOWS.filter((w) => !f.opts.omitWorkflows.includes(w.name))].map((w) => ({ _id: w.id, name: w.name, description: '', enabled: true, associated_app_slugs: ['jira'] })) : project());
+      }
+      const em = p.match(/^\/api\/v2\/public\/workflow\/([^/]+)\/execute$/);
+      if (em && s.method === 'POST') {
+        const wf = RUN_WORKFLOWS.find((w) => w.id === em[1]);
+        if (!wf || s.headers.project_id !== PROJECT_ID) return send(404, { message: 'Workflow not found' });
+        const b = s.body ?? {};
+        const output = wf.id === RUN_WORKFLOW_IDS.spaces ? FAKE_SPACES
+          : wf.id === RUN_WORKFLOW_IDS.work_types ? { space_id: b.space_id, work_types: FAKE_WORK_TYPES[b.space_id] ?? [] }
+          : { ...(f.opts.validate ?? { valid: true, errors: [] }), structure: { project: b.project, phase: b.phase, task: b.task, subtask: b.subtask } };
+        const id = `exec-${++seq}`;
+        runs.set(id, { polls: 0, workflow: wf.name, output, failed: f.opts.failRun.includes(wf.name) });
+        return send(200, f.opts.syncReturn ? { execution_id: id, return_value: output, errored: false } : { execution_id: id });
+      }
+      const xm = p.match(/^\/api\/v2\/public\/execution\/([^/]+)$/);
+      if (xm && s.method === 'GET') {
+        const r = runs.get(xm[1]); if (!r) return send(404, { message: 'Execution not found', error_code: 'INVALID_INSTANCE_ID' });
+        r.polls += 1;
+        if (r.polls <= f.opts.runningPolls) return send(200, { status: 'RUNNING', nodes: [{ node_type: 'start', node_status: 'Success' }] });
+        if (r.failed) return send(200, { status: 'FAILED', nodes: [{ node_type: 'start', node_status: 'Success' }, { node_type: 'jira', node_name: 'Get work types', node_status: 'Errored', latest_output: { message: 'Jira said no' } }] });
+        return send(200, { status: 'COMPLETED', nodes: [{ node_type: 'start', node_status: 'Success', latest_output: { status: 'initialized' } }, { node_type: 'response', node_name: 'Return', node_status: 'Success', latest_output: r.output }] });
       }
       const wm = p.match(/^\/api\/v2\/workflow-service\/public\/projects\/([^/]+)\/(configs|config(?:\/([^/]+)(?:\/workflows\/([^/]+))?)?)$/);
       if (wm) {

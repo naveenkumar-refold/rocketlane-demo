@@ -126,6 +126,10 @@ export interface PutProjectConfigRequest {
   connections?: Record<string, string | null>;
 }
 export interface ConfigOpts { connectionId?: string }
+/** POST /api/v2/public/workflow/{id}/execute. `returnValue` is set only when Refold ran it synchronously. */
+export interface WorkflowRun { executionId: string; returnValue?: unknown; errored?: boolean; error?: unknown }
+/** GET /api/v2/public/execution/{id}, the parts used here. The workflow's output is the last (response) node's `latest_output`. */
+export interface ExecutionDoc { status: string; nodes: Array<{ node_type?: string; node_name?: string; node_status?: string; current_status?: string; latest_output?: unknown }> }
 export interface ExecutionItem { _id?: string; status?: string; workflow_name?: string; config_id?: string; slug?: string; created_at?: string; [k: string]: unknown }
 
 /** The operations this app uses; served by the live HTTP client or by the in-process mock. */
@@ -157,4 +161,8 @@ export interface RefoldBackend {
   putProjectConfig(accountId: string, req: PutProjectConfigRequest): Promise<ProjectConfig>;
   setProjectWorkflowEnabled(accountId: string, projectId: string, configId: string, workflowId: string, enabled: boolean): Promise<void>;
   listExecutions(accountId: string, q?: { slug?: string; limit?: number }): Promise<ExecutionItem[]>;
+
+  // ---- project workflows run on demand (Jira spaces, work types, structure validation)
+  executeWorkflow(accountId: string, projectId: string, workflowId: string, payload: Record<string, unknown>): Promise<WorkflowRun>;
+  getExecution(accountId: string, executionId: string): Promise<ExecutionDoc>;
 }

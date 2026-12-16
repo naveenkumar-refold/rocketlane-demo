@@ -1,100 +1,251 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, ArrowRight } from 'lucide-react';
+import {
+  STRUCTURE_DEFAULTS, STRUCTURE_ROWS, resolveStructure, sortWorkTypes, structureBlockers, workTypeLabel,
+  type JiraWorkType, type StructureRow, type StructureRowState, type StructureSelection,
+} from '@rl/shared';
 import { api } from '../../api';
 import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
+import { Select, type SelectOption } from '../../ui/Select';
 import { Skeleton } from '../../ui/Skeleton';
 import { useToast } from '../../ui/Toast';
-import { ProjectFieldControl, same } from './ProjectFieldControl';
-import { saveProjectConfig, type ProjectField, type RefoldProjectView } from './refoldProject';
-
-/** GET /app/refold/jira/mapping-config: the Refold config used for "One space for all projects" (stored, existing or newly created). */
-export interface MappingConfigView extends RefoldProjectView { resolvedBy: 'stored' | 'existing' | 'created' }
-export const MAPPING_CONFIG_KEY = ['refold', 'jira-mapping-config'] as const;
-export const useMappingConfig = () => useQuery({ queryKey: MAPPING_CONFIG_KEY, queryFn: () => api<MappingConfigView>('/app/refold/jira/mapping-config'), retry: false });
-
-const RESOLVED: Record<MappingConfigView['resolvedBy'], string> = {
-  created: 'Created in Refold for this workspace',
-  existing: 'Existing config in Refold',
-  stored: 'Config in Refold',
-};
 
 /**
- * Tab "Mappings" (One space for all projects): the config fields bundled in the workspace's Refold config. The server resolves the config
- * (the one stored earlier, else an existing one for the project, else a new one) and keeps using it; fields save straight to it.
+ * Tab "Mappings" (One space for all projects): Jira Space and Structure.
+ *
+ * Everything comes from the Refold project through the server: the spaces and a space's work types from the project's workflows (run on
+ * demand), the saved values from the five config fields of the workspace's Refold config (stored, existing or created; see
+ * /app/refold/jira/mapping-config). Save validates with the "Jira Structure Validate API" workflow and only then writes the five values.
  */
+type Resolved = 'stored' | 'existing' | 'created';
+interface StructureView { configId: string; resolvedBy: Resolved; projectName: string | null; saved: { space: string } & StructureSelection; missing: string[] }
+type SaveResult = { valid: false; errors: string[] } | ({ valid: true } & StructureView);
+
+export const STRUCTURE_KEY = ['refold', 'jira-structure'] as const;
+const useStructure = () => useQuery({ queryKey: STRUCTURE_KEY, queryFn: () => api<StructureView>('/app/refold/jira/structure'), retry: false, refetchOnWindowFocus: false, staleTime: Infinity });
+const useSpaces = () => useQuery({ queryKey: ['refold', 'jira-spaces'], queryFn: () => api<{ data: Array<{ name: string; value: string }> }>('/app/refold/jira/spaces').then((r) => r.data), retry: false, staleTime: 60_000 });
+const useWorkTypes = (space: string | null) => useQuery({
+  queryKey: ['refold', 'jira-work-types', space], enabled: !!space, retry: false, staleTime: 30_000,
+  queryFn: () => api<{ spaceId: string; workTypes: JiraWorkType[] }>(`/app/refold/jira/work-types?space_id=${encodeURIComponent(space!)}`).then((r) => r.workTypes),
+});
+
+const RESOLVED: Record<Resolved, string> = { created: 'Created in Refold for this workspace', existing: 'Existing config in Refold', stored: 'Config in Refold' };
+const ROW_NAME: Record<StructureRow, string> = { project: 'Project', phase: 'Phase', task: 'Task', subtask: 'Subtask' };
+const withDefaults = (s: StructureSelection): StructureSelection => ({ project: s.project, phase: s.phase || STRUCTURE_DEFAULTS.phase, task: s.task, subtask: s.subtask || STRUCTURE_DEFAULTS.subtask });
+const sameSel = (a: StructureSelection, b: StructureSelection) => STRUCTURE_ROWS.every((r) => a[r] === b[r]);
+
+function hint(r: StructureRowState, types: JiraWorkType[]): string {
+  const t = types.find((x) => x.id === r.value);
+  if (r.row === 'project') return r.value === 'no_work_item' ? 'Projects don’t become a Jira work item.' : t ? `One ${t.name} per project.` : '';
+  if (r.row === 'phase') return r.value === 'stays_phase' ? 'Tasks sit directly under the project.' : t ? `One ${t.name} per phase.` : '';
+  if (r.row === 'task') return t ? `Each task becomes a ${t.name}.` : '';
+  return r.value === 'dont_sync' ? 'Subtasks stay in Rocketlane.' : t ? `Each subtask becomes a ${t.name}.` : '';
+}
+
 export function MappingsTab() {
-  const q = useMappingConfig();
+  const sq = useStructure();
+  const spacesQ = useSpaces();
   const qc = useQueryClient();
   const toast = useToast();
-  const [drafts, setDrafts] = useState<Record<string, unknown>>({});
-  const [bad, setBad] = useState<Set<string>>(new Set());
-  const [formKey, setFormKey] = useState(0);
-  const [saving, setSaving] = useState(false);
-  const v = q.data;
+  const v = sq.data;
 
-  const fields: ProjectField[] = useMemo(() => (v?.fields ?? []).filter((f) => !f.hidden).map((f) => ({ ...f, managedBy: undefined })), [v]);
-  const changed = useMemo(() => {
-    const out: Record<string, unknown> = {};
-    for (const f of fields) if (f.id in drafts && !same(drafts[f.id], f.value)) out[f.id] = drafts[f.id];
-    return out;
-  }, [fields, drafts]);
-  const dirty = Object.keys(changed).length > 0;
-  const discard = () => { setDrafts({}); setBad(new Set()); setFormKey((k) => k + 1); };
-  const setValid = (id: string, ok: boolean) => setBad((s) => { if (ok === !s.has(id)) return s; const n = new Set(s); if (ok) n.delete(id); else n.add(id); return n; });
+  // The form: the space and the four rows, starting from the saved values (re-applied after every load or save).
+  const [space, setSpace] = useState<string | null>(null);
+  const [sel, setSel] = useState<StructureSelection>(STRUCTURE_DEFAULTS);
+  const [reselect, setReselect] = useState<Set<StructureRow>>(new Set());
+  const [errors, setErrors] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (!v) return;
+    setSpace(v.saved.space || null);
+    setSel(withDefaults(v.saved));
+    setReselect(new Set());
+    setErrors([]);
+  }, [v]);
+
+  const wq = useWorkTypes(space);
+  const types = wq.data;
+
+  // Recompute the rows whenever the work types or a row change; a choice that is no longer allowed is cleared and flagged.
+  const resolved = useMemo(() => (types ? resolveStructure(types, sel) : null), [types, sel]);
+  useEffect(() => {
+    if (!resolved || sameSel(resolved.selection, sel)) return;
+    setReselect((f) => { const n = new Set(f); for (const r of resolved.rows) if (r.reselect) n.add(r.row); return n; });
+    setSel(resolved.selection);
+  }, [resolved, sel]);
+
+  const changeSpace = (next: string) => {
+    if (next === space) return;
+    setSpace(next);
+    setSel(STRUCTURE_DEFAULTS);       // the Structure reloads for the new space and starts over
+    setReselect(new Set());
+    setErrors([]);
+  };
+  const changeRow = (row: StructureRow, value: string) => {
+    setSel((s) => ({ ...s, [row]: value }));
+    setReselect((f) => { if (!f.has(row)) return f; const n = new Set(f); n.delete(row); return n; });
+    setErrors([]);
+  };
+
+  if (sq.isLoading) return <div className="jr-proto" data-testid="jira-mappings-loading"><Skeleton h={22} w={220} /><Skeleton h={40} w={460} r={8} /><Skeleton h={160} r={10} /></div>;
+  if (sq.isError || !v) {
+    return (
+      <div className="jr-proto" data-testid="jira-mappings-error">
+        <Banner tone="danger" icon={<AlertCircle size={16} />}>Could not load the mapping from Refold. {(sq.error as Error | null)?.message}</Banner>
+        <div><Button variant="secondary" loading={sq.isFetching} onClick={() => void sq.refetch()}>Try again</Button></div>
+      </div>
+    );
+  }
+
+  const rows = resolved?.rows ?? null;
+  const blockers = rows ? structureBlockers(rows) : [];
+  const noTask = rows?.find((r) => r.row === 'task')?.allowed.length === 0;
+  const savedSel = withDefaults(v.saved);
+  const dirty = (space ?? '') !== v.saved.space || !sameSel(sel, savedSel);
+  const canSave = !!space && !!types && !wq.isError && blockers.length === 0 && v.missing.length === 0 && dirty && !saving;
+  const spaceName = spacesQ.data?.find((x) => x.value === space)?.name ?? space ?? '';
 
   const save = async () => {
-    if (!v) return;
+    if (!space) return;
     setSaving(true);
+    setErrors([]);
     try {
-      const next = await saveProjectConfig({ configId: v.configId, fields: changed });
-      qc.setQueryData(MAPPING_CONFIG_KEY, { ...next, resolvedBy: 'stored' });
-      discard();
-      toast.show('Mapping saved.', 'success');
+      const r = await api<SaveResult>('/app/refold/jira/structure', { method: 'POST', json: { space_id: space, ...sel } });
+      if (!r.valid) setErrors(r.errors);
+      else {
+        const { valid: _v, ...view } = r;
+        qc.setQueryData(STRUCTURE_KEY, view);         // re-applies the saved values to the form
+        toast.show('Jira space and structure saved.', 'success');
+      }
     } catch (e) { toast.show((e as Error).message, 'error'); }
     setSaving(false);
   };
+  const discard = () => { setSpace(v.saved.space || null); setSel(savedSel); setReselect(new Set()); setErrors([]); };
 
-  if (q.isLoading) return <div className="jr-proto" data-testid="jira-mappings-loading"><Skeleton h={22} w={220} /><Skeleton h={64} r={10} /><Skeleton h={64} r={10} /></div>;
-  if (q.isError || !v) {
-    return (
-      <div className="jr-proto" data-testid="jira-mappings-error">
-        <Banner tone="danger" icon={<AlertCircle size={16} />}>Could not load the mapping config from Refold. {(q.error as Error | null)?.message}</Banner>
-        <div><Button variant="secondary" loading={q.isFetching} onClick={() => void q.refetch()}>Try again</Button></div>
-      </div>
-    );
-  }
-  if (v.error || !v.found) {
-    return (
-      <div className="jr-proto" data-testid="jira-mappings-error">
-        <Banner tone="warning" icon={<AlertCircle size={16} />}>{v.error?.message ?? `Refold has no project named "${v.lookup.projectName}".`}</Banner>
-      </div>
-    );
-  }
+  const spaceOptions: SelectOption[] = (spacesQ.data ?? []).map((x) => ({ value: x.value, label: x.name }));
+  if (space && spacesQ.data && !spaceOptions.some((o) => o.value === space)) spaceOptions.unshift({ value: space, label: `Space ${space}`, description: 'Saved; not in the list from Jira' });
 
   return (
     <div className="jr-proto" data-testid="jira-mappings">
       <div className="jr-sec">
         <h2>Mappings</h2>
-        <p className="jr-lead">Every linked project uses this mapping. The fields come from the Refold project <b>{v.project?.name}</b>.</p>
+        <p className="jr-lead">How every project maps to Jira: the space and the structure. Saved in the Refold project <b>{v.projectName}</b>.</p>
         <p className="jr-cfg-line" data-testid="jira-mapping-config-id">
           <span className="jr-cfg-tag" data-resolved={v.resolvedBy}>{RESOLVED[v.resolvedBy]}</span>
           <span className="jr-muted">Config ID</span> <code>{v.configId}</code>
         </p>
+        {v.missing.length > 0 && (
+          <Banner tone="warning" icon={<AlertCircle size={16} />}>
+            The Refold project is missing {v.missing.join(', ')}. Add {v.missing.length === 1 ? 'it' : 'them'} in Refold to save this mapping.
+          </Banner>
+        )}
       </div>
-      <div className="jr-sec" key={formKey}>
-        {fields.length === 0
-          ? <p className="jr-muted" data-testid="jira-mappings-empty">This config has no fields yet. Fields added to the project in Refold show up here.</p>
-          : <div className="jr-pf-list">{fields.map((f) => (
-            <ProjectFieldControl key={f.id} field={f} scope="mapping" value={f.id in drafts ? drafts[f.id] : f.value}
-              onChange={(val) => setDrafts((d) => ({ ...d, [f.id]: val }))} onValid={(ok) => setValid(f.id, ok)} />
-          ))}</div>}
+
+      {/* Section 1: Jira space */}
+      <div className="jr-sec" data-testid="jira-space-section">
+        <h3 className="jr-h3">Jira space</h3>
+        <p className="jr-lead">Every linked project writes to this space.</p>
+        {spacesQ.isError
+          ? <Banner tone="danger" icon={<AlertCircle size={16} />}>Could not load the Jira spaces. {(spacesQ.error as Error).message} <button type="button" className="jr-link" onClick={() => void spacesQ.refetch()}>Try again</button></Banner>
+          : (
+            <div className="jr-mp-space">
+              <Select aria-label="Jira space" value={space} options={spaceOptions} onChange={changeSpace} searchable={spaceOptions.length > 8}
+                placeholder={spacesQ.isLoading ? 'Loading spaces…' : 'Choose a space'} disabled={spacesQ.isLoading || saving} />
+            </div>
+          )}
+        {space && (
+          <div className="jr-mp-types" data-testid="jira-work-types">
+            {wq.isLoading && <div data-testid="jira-work-types-loading"><p className="jr-muted jr-mp-types-cap">Loading work types from Jira…</p><Skeleton h={18} w={260} /></div>}
+            {wq.isError && (
+              <div data-testid="jira-work-types-error">
+                <Banner tone="danger" icon={<AlertCircle size={16} />}>Could not load the work types of this space. {(wq.error as Error).message}</Banner>
+                <div style={{ marginTop: 8 }}><Button variant="secondary" size="sm" loading={wq.isFetching} onClick={() => void wq.refetch()}>Try again</Button></div>
+              </div>
+            )}
+            {types && <WorkTypeLevels spaceName={spaceName} types={types} />}
+          </div>
+        )}
       </div>
+
+      <div className="jr-divider" role="separator" />
+
+      {/* Section 2: Structure */}
+      <div className="jr-sec" data-testid="jira-structure-section">
+        <h3 className="jr-h3">Project, phase, task and subtask</h3>
+        {!space && <p className="jr-muted">Choose a Jira space first.</p>}
+        {space && wq.isLoading && <div className="jr-mp-loading"><Skeleton h={40} r={8} /><Skeleton h={40} r={8} /><Skeleton h={40} r={8} /><Skeleton h={40} r={8} /></div>}
+        {space && rows && types && (
+          <>
+            <table className="jr-mp-table" data-testid="jira-structure">
+              <thead><tr><th>Rocketlane</th><th aria-hidden /><th>Jira</th><th aria-hidden /></tr></thead>
+              <tbody>
+                {rows.map((r) => (
+                  <StructureRowView key={r.row} r={r} types={types} reselect={reselect.has(r.row)} onChange={(val) => changeRow(r.row, val)} disabled={saving} />
+                ))}
+              </tbody>
+            </table>
+            <p className="jr-help">Only Jira types exactly one level below the row above are listed. A type used by one row is greyed out in the others.</p>
+          </>
+        )}
+        {errors.length > 0 && (
+          <div className="jr-mp-errors" data-testid="jira-structure-errors" role="alert">
+            <Banner tone="danger" icon={<AlertCircle size={16} />}>
+              Refold rejected this structure, so nothing was saved:
+              <ul className="jr-errors">{errors.map((e) => <li key={e}>{e}</li>)}</ul>
+            </Banner>
+          </div>
+        )}
+      </div>
+
+      {/* Section 3: Save */}
       <div className="jr-proto-actions">
-        <Button variant="primary" disabled={!dirty || bad.size > 0} loading={saving} onClick={() => void save()} data-testid="jira-mappings-save">Save changes</Button>
+        <Button variant="primary" disabled={!canSave} loading={saving} onClick={() => void save()} data-testid="jira-mappings-save">Save changes</Button>
         {dirty && <Button variant="secondary" disabled={saving} onClick={discard}>Discard</Button>}
+        {dirty && rows && blockers.length > 0 && !noTask && <span className="jr-muted jr-mp-why">{blockers[0]}.</span>}
       </div>
     </div>
+  );
+}
+
+function WorkTypeLevels({ spaceName, types }: { spaceName: string; types: JiraWorkType[] }) {
+  if (!types.length) return <p className="jr-muted">This space has no work types.</p>;
+  const sorted = sortWorkTypes(types);
+  const levels = [...new Set(sorted.map((t) => t.level))];
+  return (
+    <>
+      <p className="jr-muted jr-mp-types-cap">Work types in {spaceName}, read live from Jira</p>
+      {levels.map((l) => (
+        <div className="jr-mp-level" key={l}>
+          <span className="jr-muted">Level {l}</span>
+          <span className="jr-mp-chips">{sorted.filter((t) => t.level === l).map((t) => <span className="jr-mp-chip" key={t.id}>{t.name}</span>)}</span>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function StructureRowView({ r, types, reselect, onChange, disabled }: { r: StructureRowState; types: JiraWorkType[]; reselect: boolean; onChange: (v: string) => void; disabled: boolean }) {
+  const noTask = r.row === 'task' && r.allowed.length === 0;
+  const options: SelectOption[] = [
+    ...(r.special ? [{ value: r.special.value, label: r.special.label }] : []),
+    ...r.allowed.map((t) => ({
+      value: t.id, label: workTypeLabel(t),
+      ...(r.usedBy[t.id] ? { disabled: true, disabledReason: `Used by ${ROW_NAME[r.usedBy[t.id]!]}` } : {}),
+    })),
+  ];
+  return (
+    <tr data-testid={`jira-structure-${r.row}`}>
+      <td className="jr-mp-fn">{ROW_NAME[r.row]}</td>
+      <td className="jr-muted" aria-hidden><ArrowRight size={14} /></td>
+      <td className="jr-mp-dd">
+        <Select aria-label={`${ROW_NAME[r.row]} work type`} value={r.value || null} options={options} onChange={onChange}
+          disabled={disabled || noTask} invalid={reselect || noTask} placeholder={noTask ? 'No valid work type for this structure' : 'Select…'} />
+        {reselect && <div className="jr-err" data-testid={`jira-reselect-${r.row}`}>Please re-select</div>}
+        {noTask && <div className="jr-err" data-testid="jira-no-task-type">No valid work type for this structure</div>}
+      </td>
+      <td className="jr-mp-nt">{hint(r, types)}</td>
+    </tr>
   );
 }
