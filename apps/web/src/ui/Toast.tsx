@@ -9,14 +9,16 @@ interface ToastApi { show: (message: ReactNode, kind?: ToastKind) => void }
 const Ctx = createContext<ToastApi>({ show: () => {} });
 export const useToast = () => useContext(Ctx);
 
-export function ToastProvider({ children }: { children: ReactNode }) {
+/** `notify`, when given, takes plain-text toasts instead (e.g. the host app's own notifications); other toasts render here. */
+export function ToastProvider({ children, notify }: { children: ReactNode; notify?: (kind: ToastKind, message: string) => void }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const dismiss = useCallback((id: number) => setItems((l) => l.filter((t) => t.id !== id)), []);
   const show = useCallback((message: ReactNode, kind: ToastKind = 'info') => {
+    if (notify && typeof message === 'string') { try { notify(kind, message); return; } catch { /* fall back to the in-page toast */ } }
     const id = Date.now() + Math.random();
     setItems((l) => [...l, { id, kind, message }]);
     setTimeout(() => dismiss(id), 4000);
-  }, [dismiss]);
+  }, [dismiss, notify]);
   const api = useMemo(() => ({ show }), [show]);
   return (
     <Ctx.Provider value={api}>

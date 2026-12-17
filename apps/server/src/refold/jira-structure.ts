@@ -1,8 +1,7 @@
 import { badRequest } from '../lib/errors.js';
-import type { DB } from '../db/client.js';
 import type { JiraWorkType, StructureSelection } from '@rl/shared';
 import { RefoldError } from './errors.js';
-import { refoldClient } from './jira-connection.js';
+import type { RefoldEnv } from './env.js';
 import { resolveMappingConfig } from './mapping-config.js';
 import { lookupProject, updateProjectConfig } from './project.js';
 import { normName } from './project-model.js';
@@ -65,8 +64,9 @@ export type WorkflowRef = { id: string; name: string };
 export interface WorkflowContext { client: RefoldBackend; acct: string; projectId: string; find: (name: string) => WorkflowRef | null }
 
 /** Shared by the Mappings tab's steps: the project's workflows, looked up by name (normalised), so no org's ids are needed. */
-export async function workflowContext(db: DB, s: RefoldSettings): Promise<WorkflowContext> {
-  const client = refoldClient(s, db);
+export async function workflowContext(env: RefoldEnv): Promise<WorkflowContext> {
+  const s = env.settings;
+  const client = env.client();
   if (!client) throw new RefoldError(401, 'REFOLD_NOT_CONFIGURED', 'Live mode needs a Refold Org API key. Open Configure and add one.');
   const project = await lookupProject(s, client);
   const defs = await client.listProjectWorkflows(s.linkedAccountId, project._id);
@@ -84,8 +84,8 @@ export const badWorkflowOutput = (name: string, why: string) => new RefoldError(
 
 interface Ctx extends WorkflowContext { workflows: Record<keyof typeof STRUCTURE_WORKFLOWS, WorkflowRef | null> }
 
-async function context(db: DB, s: RefoldSettings): Promise<Ctx> {
-  const ctx = await workflowContext(db, s);
+async function context(env: RefoldEnv): Promise<Ctx> {
+  const ctx = await workflowContext(env);
   return { ...ctx, workflows: { spaces: ctx.find(STRUCTURE_WORKFLOWS.spaces), workTypes: ctx.find(STRUCTURE_WORKFLOWS.workTypes), validate: ctx.find(STRUCTURE_WORKFLOWS.validate) } };
 }
 const need = (ctx: Ctx, k: keyof typeof STRUCTURE_WORKFLOWS) => needWorkflow(ctx, STRUCTURE_WORKFLOWS[k]);
@@ -95,8 +95,8 @@ const bad = badWorkflowOutput;
 export interface JiraSpaceOption { name: string; value: string }
 
 /** Section 1: the Jira spaces ("Jira Spaces Data Source", payload {}). */
-export async function listJiraSpaces(db: DB, s: RefoldSettings): Promise<{ data: JiraSpaceOption[] }> {
-  const ctx = await context(db, s);
+export async function listJiraSpaces(env: RefoldEnv): Promise<{ data: JiraSpaceOption[] }> {
+  const ctx = await context(env);
   const w = need(ctx, 'spaces');
   const out = await callRefoldWorkflow(ctx.client, ctx.acct, ctx.projectId, w, {});
   if (!Array.isArray(out)) throw bad(w.name, 'no list of spaces');
@@ -104,9 +104,9 @@ export async function listJiraSpaces(db: DB, s: RefoldSettings): Promise<{ data:
 }
 
 /** Section 2a: a space's work types ("Jira Work Types API", payload {space_id}). */
-export async function listJiraWorkTypes(db: DB, s: RefoldSettings, spaceId: unknown): Promise<{ spaceId: string; workTypes: JiraWorkType[] }> {
+export async function listJiraWorkTypes(env: RefoldEnv, spaceId: unknown): Promise<{ spaceId: string; workTypes: JiraWorkType[] }> {
   if (typeof spaceId !== 'string' || !spaceId.trim()) throw badRequest('space_id is required', 'space_id');
-  return runWorkTypes(await workflowContext(db, s), spaceId.trim());
+  return runWorkTypes(await workflowContext(env), spaceId.trim());
 }
 /** Runs "Jira Work Types API" for a space with an existing context. */
 export async function runWorkTypes(ctx: WorkflowContext, spaceId: string): Promise<{ spaceId: string; workTypes: JiraWorkType[] }> {
@@ -131,8 +131,8 @@ export interface StructureView {
  * Config fields of the Mappings tab's config, found by name: each key's field id (null when the project lacks it) and its value as text
  * ('' when unset; objects, which text fields holding JSON decode to, are stringified back).
  */
-export async function configFieldsByName<K extends string>(db: DB, s: RefoldSettings, names: Record<K, string>) {
-  const v = await resolveMappingConfig(db, s);
+export async function configFieldsByName<K extends string>(env: RefoldEnv, names: Record<K, string>) {
+  const v = await resolveMappingConfig(env);
   if (v.error) throw new RefoldError(502, v.error.code as never, v.error.message);
   const ids = {} as Record<K, string | null>;
   const saved = {} as Record<K, string>;
@@ -143,11 +143,11 @@ export async function configFieldsByName<K extends string>(db: DB, s: RefoldSett
   }
   return { v, ids, saved };
 }
-const configFields = (db: DB, s: RefoldSettings) => configFieldsByName<FieldKey>(db, s, STRUCTURE_FIELDS);
+const configFields = (env: RefoldEnv) => configFieldsByName<FieldKey>(env, STRUCTURE_FIELDS);
 
 /** The screen's starting point: the config in use and the five saved values. */
-export async function getStructure(db: DB, s: RefoldSettings): Promise<StructureView> {
-  const [{ v, ids, saved }, ctx] = await Promise.all([configFields(db, s), context(db, s)]);
+export async function getStructure(env: RefoldEnv): Promise<StructureView> {
+  const [{ v, ids, saved }, ctx] = await Promise.all([configFields(env), context(env)]);
   const missing = [
     ...(Object.entries(ids) as Array<[FieldKey, string | null]>).filter(([, id]) => !id).map(([k]) => `config field "${STRUCTURE_FIELDS[k]}"`),
     ...(Object.entries(ctx.workflows) as Array<[keyof typeof STRUCTURE_WORKFLOWS, unknown]>).filter(([, w]) => !w).map(([k]) => `workflow "${STRUCTURE_WORKFLOWS[k]}"`),
@@ -159,20 +159,20 @@ export async function getStructure(db: DB, s: RefoldSettings): Promise<Structure
 export type SaveStructureResult = { valid: false; errors: string[] } | ({ valid: true } & StructureView);
 
 /** Section 3: validate with "Jira Structure Validate API"; only when valid, write the five values (as text) to the config. */
-export async function saveStructure(db: DB, s: RefoldSettings, body: unknown): Promise<SaveStructureResult> {
+export async function saveStructure(env: RefoldEnv, body: unknown): Promise<SaveStructureResult> {
   const b = (body ?? {}) as Record<string, unknown>;
   const str = (k: string) => { const x = b[k]; if (typeof x !== 'string' || !x.trim()) throw badRequest(`${k} is required`, k); return x.trim(); };
   const payload = { space_id: str('space_id'), project: str('project'), phase: str('phase'), task: str('task'), subtask: str('subtask') };
-  const ctx = await context(db, s);
+  const ctx = await context(env);
   const w = need(ctx, 'validate');
   const out = await callRefoldWorkflow(ctx.client, ctx.acct, ctx.projectId, w, payload) as { valid?: unknown; errors?: unknown } | null;
   if (!out || typeof out.valid !== 'boolean') throw bad(w.name, 'no validation result');
   if (!out.valid) return { valid: false, errors: Array.isArray(out.errors) && out.errors.length ? out.errors.map(String) : ['The structure is not valid'] };
 
-  const { v, ids } = await configFields(db, s);
+  const { v, ids } = await configFields(env);
   const missing = (Object.entries(ids) as Array<[FieldKey, string | null]>).filter(([, id]) => !id).map(([k]) => STRUCTURE_FIELDS[k]);
   if (missing.length) throw new RefoldError(400, 'REFOLD_BAD_REQUEST', `The Refold project has no config field ${missing.map((m) => `"${m}"`).join(', ')}`);
   const value: Record<FieldKey, string> = { space: payload.space_id, project: payload.project, phase: payload.phase, task: payload.task, subtask: payload.subtask };
-  await updateProjectConfig(db, s, { configId: v.configId, fields: Object.fromEntries((Object.keys(value) as FieldKey[]).map((k) => [ids[k]!, value[k]])) });
-  return { valid: true, ...(await getStructure(db, s)) };
+  await updateProjectConfig(env, { configId: v.configId, fields: Object.fromEntries((Object.keys(value) as FieldKey[]).map((k) => [ids[k]!, value[k]])) });
+  return { valid: true, ...(await getStructure(env)) };
 }

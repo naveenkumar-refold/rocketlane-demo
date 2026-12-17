@@ -1,0 +1,139 @@
+import { badRequest, notFound, RlError, serverError } from '../lib/errors.js';
+import { connectApplication, deleteConnection, getApplicationView, getConnectFormView, listApplicationsView } from '../refold/applications.js';
+import type { RefoldEnv } from '../refold/env.js';
+import { RefoldError } from '../refold/errors.js';
+import { clearJiraCaches } from '../refold/jira-actions.js';
+import { deriveJiraConnection, liveSiteOf, mockSiteOf } from '../refold/jira-connection-state.js';
+import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping } from '../refold/jira-field-mapping.js';
+import { getStructure, listJiraSpaces, listJiraWorkTypes, saveStructure } from '../refold/jira-structure.js';
+import { resolveMappingConfig } from '../refold/mapping-config.js';
+import { envFrom, KV, kvGet, kvSet, log, type EnvOptions } from './env.js';
+import type { ConnectionView, JiraApiRequest, JiraApiResponse, RliArgs, RliCore, SetupMode } from './types.js';
+
+/**
+ * The `jiraApi` server action: one request of the Jira settings page, routed to the same code as the Fastify routes
+ * (/app/refold/jira/*, /app/refold/applications*) plus two app-only routes (/app/rl/*). Never throws for expected errors: they come
+ * back as `{ status, body }` with the Fastify app's error envelope `{ errors: [{ errorCode, errorMessage, field? }] }`.
+ */
+
+type Query = Record<string, string>;
+interface Req { env: () => Promise<RefoldEnv>; r: RliCore; args: RliArgs | undefined; params: Record<string, string>; query: Query; body: unknown; onJiraChanged: () => Promise<void> }
+interface Route { method: string; pattern: RegExp; keys: string[]; run: (q: Req) => Promise<unknown> }
+
+const routes: Route[] = [];
+/** `:name` segments and an optional trailing `:name?`, as in Fastify. */
+function route(method: string, path: string, run: Route['run']) {
+  const keys: string[] = [];
+  const src = path.replace(/\/:([A-Za-z]+)(\?)?/g, (_m, k: string, opt: string | undefined) => { keys.push(k); return opt ? '(?:/([^/]+))?' : '/([^/]+)'; });
+  routes.push({ method, pattern: new RegExp(`^${src}/?$`), keys, run });
+}
+
+const SETUPS: SetupMode[] = ['single', 'per_project'];
+
+// ---- the Mappings tab (same handlers as apps/server/src/refold/routes.ts)
+route('GET', '/app/refold/jira/mapping-config', async (q) => resolveMappingConfig(await q.env()));
+route('GET', '/app/refold/jira/structure', async (q) => getStructure(await q.env()));
+route('GET', '/app/refold/jira/spaces', async (q) => listJiraSpaces(await q.env()));
+route('GET', '/app/refold/jira/work-types', async (q) => listJiraWorkTypes(await q.env(), q.query.space_id));
+route('POST', '/app/refold/jira/structure', async (q) => saveStructure(await q.env(), q.body));
+route('GET', '/app/refold/jira/field-mapping', async (q) => getFieldMappingView(await q.env()));
+route('GET', '/app/refold/jira/field-mapping/options', async (q) => getFieldMappingOptions(await q.env(), q.query));
+route('POST', '/app/refold/jira/field-mapping', async (q) => saveFieldMapping(await q.env(), q.body));
+// ---- Refold applications (connect / disconnect Jira)
+route('GET', '/app/refold/applications', async (q) => listApplicationsView(await q.env()));
+route('GET', '/app/refold/applications/:slug', async (q) => getApplicationView(await q.env(), q.params.slug));
+route('GET', '/app/refold/applications/:slug/connect-form', async (q) => getConnectFormView(await q.env(), q.params.slug, q.query.authType || undefined));
+route('POST', '/app/refold/applications/:slug/connect', async (q) =>
+  connectApplication(await q.env(), q.params.slug, (q.body && typeof q.body === 'object' ? q.body : undefined) as Record<string, unknown> | undefined, q.onJiraChanged));
+route('DELETE', '/app/refold/applications/:slug/connections/:connectionId?', async (q) => deleteConnection(await q.env(), q.params.slug, q.params.connectionId, q.onJiraChanged));
+// ---- app only
+route('GET', '/app/rl/connection', async (q) => connectionView(q));
+route('PUT', '/app/rl/setup', async (q) => {
+  const setup = (q.body as { setup?: unknown } | null)?.setup;
+  if (typeof setup !== 'string' || !SETUPS.includes(setup as SetupMode)) throw badRequest('setup must be "single" or "per_project"', 'setup');
+  await kvSet(q.r, KV.setup, setup);
+  return connectionView(q);
+});
+
+/** The linked account, whether Refold is usable, the Jira connection Refold holds for it, and the chosen setup. */
+async function connectionView(q: Req): Promise<ConnectionView> {
+  const env = await q.env();
+  const s = env.settings;
+  const stored = await kvGet<unknown>(q.r, KV.setup);
+  const view: ConnectionView = {
+    linkedAccountId: s.linkedAccountId,
+    refold: { configured: false, error: null },
+    jira: { status: 'not_connected', site: null, account: null, connectionId: null },
+    setup: SETUPS.includes(stored as SetupMode) ? (stored as SetupMode) : null,
+  };
+  const client = env.client();
+  if (!client) return view;
+  view.refold.configured = true;
+  try {
+    const c = await deriveJiraConnection(s, client, async (a) => (s.mode === 'mock' ? mockSiteOf(a.site_name) : liveSiteOf(client, s, a.connection_id)));
+    if (c) view.jira = { status: c.status === 'connected' ? 'connected' : 'disconnected', site: c.site || null, account: c.identifier || null, connectionId: c.connectionId };
+  } catch (e) {
+    if (!(e instanceof RefoldError)) throw e;
+    view.refold.error = e.message;
+  }
+  return view;
+}
+
+/** An error as the Fastify error handler would answer it. */
+export function errorResponse(r: RliCore, e: unknown): JiraApiResponse {
+  let err: RlError;
+  if (e instanceof RlError) err = e;
+  else if ((e as { statusCode?: number })?.statusCode === 400) err = badRequest((e as Error).message);
+  else {
+    log(r, `jiraApi: unexpected error: ${(e as Error)?.message ?? String(e)}`);
+    err = serverError();
+  }
+  return { status: err.statusCode, body: err.toBody() };
+}
+
+export interface JiraApiOptions extends EnvOptions {
+  /** Runs after the Jira connection changed (connect finished, deleted). Default: clear the Jira caches. */
+  onJiraChanged?: () => Promise<void>;
+}
+
+/** The server action. `opts` is for the local dev route only. */
+export async function jiraApi(r: RliCore, args?: RliArgs, opts: JiraApiOptions = {}): Promise<JiraApiResponse> {
+  const raw = (args && typeof args === 'object' && 'payload' in args ? args.payload : args) as Partial<JiraApiRequest> | undefined;
+  const method = typeof raw?.method === 'string' ? raw.method.toUpperCase() : '';
+  const path = typeof raw?.path === 'string' ? raw.path : '';
+  if (!method || !path.startsWith('/')) return errorResponse(r, badRequest('payload needs a method and a path', !method ? 'method' : 'path'));
+
+  const url = new URL(path, 'http://app.invalid');
+  const query: Query = {};
+  url.searchParams.forEach((v, k) => { if (!(k in query)) query[k] = v; });
+
+  let match: { route: Route; params: Record<string, string> } | null = null;
+  for (const rt of routes) {
+    if (rt.method !== method) continue;
+    const m = rt.pattern.exec(url.pathname);
+    if (!m) continue;
+    const params: Record<string, string> = {};
+    rt.keys.forEach((k, i) => { if (m[i + 1] !== undefined) params[k] = decodeURIComponent(m[i + 1]!); });
+    match = { route: rt, params };
+    break;
+  }
+  if (!match) {
+    log(r, `jiraApi ${method} ${url.pathname} -> 404`);
+    return { status: 404, body: notFound().toBody() };
+  }
+
+  let env: Promise<RefoldEnv> | null = null;
+  const q: Req = {
+    env: () => (env ??= envFrom(r, args, opts)), r, args, params: match.params, query, body: raw?.body,
+    onJiraChanged: opts.onJiraChanged ?? (async () => clearJiraCaches()),
+  };
+  try {
+    const body = await match.route.run(q);
+    log(r, `jiraApi ${method} ${url.pathname} -> 200`);
+    return { status: 200, body: body ?? null };
+  } catch (e) {
+    const res = errorResponse(r, e);
+    log(r, `jiraApi ${method} ${url.pathname} -> ${res.status}`);
+    return res;
+  }
+}

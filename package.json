@@ -13,7 +13,8 @@
     "test:e2e": "playwright test",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "db:reset": "npm run db:reset -w apps/server",
-    "gen:types": "npm run gen:types -w packages/shared"
+    "gen:types": "npm run gen:types -w packages/shared",
+    "build:rl-app": "npm run build:rl-app -w apps/server && npm run build:rl-app -w apps/web --if-present"
   },
   "devDependencies": {
     "@playwright/test": "^1.49.0",

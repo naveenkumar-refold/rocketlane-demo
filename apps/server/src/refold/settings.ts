@@ -1,13 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { schema, type DB } from '../db/client.js';
+import { DEFAULT_BASE_URL, DEFAULT_PROJECT_NAME } from './settings-defaults.js';
 import type { RefoldSettings, RefoldSettingsView } from './types.js';
 
 /** Anything with a database: a Fastify instance, or `{ db }`. */
 export interface HasDb { db: DB }
 
 export const SETTINGS_KEY = 'refold';
-export const DEFAULT_BASE_URL = 'https://rocketlane.refold.ai';
-export const DEFAULT_PROJECT_NAME = 'Rocketlane - Jira Integration';
+export { DEFAULT_BASE_URL, DEFAULT_PROJECT_NAME };
 
 export const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 

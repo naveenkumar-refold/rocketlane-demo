@@ -134,7 +134,8 @@ export interface ExecutionItem { _id?: string; status?: string; workflow_name?: 
 
 /** The operations this app uses; served by the live HTTP client or by the in-process mock. */
 export interface RefoldBackend {
-  upsertLinkedAccount(accountId: string, name: string): Promise<LinkedAccount>;
+  /** `udf`: user-defined fields stored on the linked account (e.g. the Rocketlane account id). */
+  upsertLinkedAccount(accountId: string, name: string, opts?: { udf?: Record<string, string> }): Promise<LinkedAccount>;
   getLinkedAccount(accountId: string): Promise<LinkedAccount>;
   listApplications(accountId: string): Promise<ApplicationItem[]>;
   getApplication(accountId: string, slug: string): Promise<ApplicationItem>;

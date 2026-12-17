@@ -74,8 +74,8 @@ export class LiveRefoldClient implements RefoldBackend {
   }
 
   /** PUT /api/v2/public/linked-account (Org API key). */
-  upsertLinkedAccount(accountId: string, name: string) {
-    return this.request<LinkedAccount>('PUT', '/api/v2/public/linked-account', { headers: this.orgKey(), body: { account_id: accountId, name } });
+  upsertLinkedAccount(accountId: string, name: string, opts: { udf?: Record<string, string> } = {}) {
+    return this.request<LinkedAccount>('PUT', '/api/v2/public/linked-account', { headers: this.orgKey(), body: { account_id: accountId, name, ...(opts.udf ? { udf: opts.udf } : {}) } });
   }
 
   /** GET /api/v2/public/linked-account/{linked_account_id} (Org API key). */

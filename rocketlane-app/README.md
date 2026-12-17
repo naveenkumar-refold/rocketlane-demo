@@ -1,0 +1,175 @@
+# Rocketlane Jira app
+
+This folder packages the repo's Jira settings page as a Rocketlane Marketplace (custom) app, built and deployed with Rocketlane's
+CLI `rli` (`@rocketlane/rli`). It is not an npm workspace of the repo: it has its own `package.json` and `node_modules`.
+
+| Part | Source | Built into |
+| --- | --- | --- |
+| Manifest | `index.js` | `rli-dist/rli-server.js` (by `rli build`) |
+| Server action `jiraApi`, `onAppInstall`, `onAppUninstall` | `apps/server/src/rl-app/` | `server-actions/lib/jira-server.cjs` (by `npm run build:rl-app`) |
+| Widget `jira-settings` (left nav, "Jira") | `widgets/src/` and `apps/web` | `dist/` (by `rli build`) |
+
+`server-actions/lib/` and `widgets/src/generated/` are generated and git-ignored.
+
+## Build and run
+
+From the repo root:
+
+```sh
+npm run build:rl-app        # server bundle (apps/server) + widget bundle (apps/web)
+cd rocketlane-app
+npm install                 # once
+npm run dev                 # rli dev: local runtime with .rli/installation.json and .rli/kv.json
+npm run build               # rli build
+npm run deploy              # rli deploy (needs a Rocketlane developer login)
+```
+
+`.rli/installation.json` holds placeholder installation values for `rli dev` only. Put your own test key in it locally and never commit it.
+
+## Installation fields
+
+| Name | Type | Required | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `refoldApiKey` | TEXT, secure | yes | | Refold Org API key (`pk...` production, `tk...` test) |
+| `refoldBaseUrl` | TEXT | no | `https://app.refold.ai` | Refold API base URL |
+| `refoldProject` | TEXT | no | `Rocketlane - Jira Integration` | Refold project id (24 hex characters) or name |
+| `refoldLinkedAccountId` | TEXT | no | | Refold linked account to use. Empty: `rl-<Rocketlane account id>` |
+
+A secure value may reach the action as a string or as `{ key, value }`; both are read.
+
+## Server side
+
+`apps/server/src/rl-app/` is TypeScript in the server workspace, bundled with esbuild (platform node, CommonJS, target node18) into one
+file that `server-actions/jira-api.js` requires. The bundle contains the same Refold settings code the web app's Fastify routes use
+(`apps/server/src/refold/`), through a small runtime interface (`RefoldEnv`: settings, Refold client, key/value store) instead of the
+database. The build fails if the bundle pulls in the database (`@libsql`, `drizzle`).
+
+### `jiraApi` server action
+
+The widget calls `client.data.invoke('jiraApi', { method, path, body? })`. `path` may carry a query string. The action answers
+`{ status, body }` with the status and JSON body the Fastify route would send; expected errors are not thrown but come back as
+`{ errors: [{ errorCode, errorMessage, field? }] }` with their status (400, 401, 404, 429, 502, 503...). An unknown route is a 404.
+The platform wraps the result as `{ response, success, errors }`.
+
+| Method | Path | As in the web app |
+| --- | --- | --- |
+| GET | `/app/refold/jira/mapping-config` | yes |
+| GET | `/app/refold/jira/structure` | yes |
+| GET | `/app/refold/jira/spaces` | yes |
+| GET | `/app/refold/jira/work-types?space_id=` | yes |
+| POST | `/app/refold/jira/structure` | yes |
+| GET | `/app/refold/jira/field-mapping` | yes |
+| GET | `/app/refold/jira/field-mapping/options?level=&space_id=&work_type_id=` | yes |
+| POST | `/app/refold/jira/field-mapping` | yes |
+| GET | `/app/refold/applications` | yes |
+| GET | `/app/refold/applications/:slug` | yes |
+| GET | `/app/refold/applications/:slug/connect-form?authType=` | yes |
+| POST | `/app/refold/applications/:slug/connect` | yes |
+| DELETE | `/app/refold/applications/:slug/connections/:connectionId?` | yes |
+| GET | `/app/rl/connection` | app only |
+| PUT | `/app/rl/setup` body `{ setup: 'single' \| 'per_project' }` | app only (400 on another value) |
+
+`/app/rl/connection` (and `PUT /app/rl/setup`) answer:
+
+```ts
+{
+  linkedAccountId: string;
+  refold: { configured: boolean; error: string | null };   // configured: an API key is set; error: Refold could not be asked
+  jira: { status: 'connected' | 'disconnected' | 'not_connected'; site: string | null; account: string | null; connectionId: string | null };
+  setup: 'single' | 'per_project' | null;
+}
+```
+
+`disconnected` means Refold holds a Jira connection that needs reconnecting; `not_connected` means it holds none.
+
+### Linked account
+
+Each Rocketlane workspace uses one Refold linked account. It is, first match wins:
+
+1. the `refoldLinkedAccountId` installation field;
+2. kv `refold.linkedAccountId` (written by `onAppInstall`);
+3. `rl-<Rocketlane account id>`, the account id read from the action context
+   (`context.installation.productAccountId`, else `context.account.accountId`, else `context.account.id`).
+
+With none of them the action answers 400 "This installation has no Refold linked account yet; reinstall the app or set Refold linked
+account ID".
+
+### Lifecycle
+
+- `onAppInstall`: without `refoldLinkedAccountId`, upserts the Refold linked account `rl-<account id>` (`PUT /api/v2/public/linked-account`,
+  `udf.rocketlane_account_id`) and stores its id in kv `refold.linkedAccountId` (set only if absent). Once stored, a reinstall does
+  nothing. Problems are logged and returned, never thrown, so the install itself does not fail.
+- `onAppUninstall`: clears the app's kv keys (`refold.linkedAccountId`, `jira.setup`, `jira.refold-jira-mapping-config`). The Refold
+  linked account, its Jira connection and its project config are kept: whether an uninstall should remove them is a product decision
+  for later.
+
+### Key/value store
+
+| Key | Value |
+| --- | --- |
+| `refold.linkedAccountId` | the linked account created on install |
+| `jira.setup` | `single` or `per_project` |
+| `jira.refold-jira-mapping-config` | the Refold config id the Mappings tab uses (and the base URL / account / project it belongs to) |
+
+The API key is never logged, stored in kv or returned.
+
+### Local testing without Rocketlane
+
+The repo's server (`npm run dev` at the root, not in production) exposes `POST /app/rl-app/invoke` with body
+`{ action: 'jiraApi', payload: { method, path, body? } }`. It runs the same `jiraApi` with an installation made from the local Refold
+settings (Settings > Integrations > Configure Refold: key, base URL, project, linked account), a kv stored in the `settings` table
+(keys `rl-app:<key>`), and answers 200 with `{ status, body }`. In mock mode it uses the in-process mock Refold.
+
+Tests: `apps/server/test/rl-app.test.ts` (`cd apps/server && npx vitest run test/rl-app.test.ts`).
+
+## Widget
+
+The screens are the web app's own components (`apps/web/src/integrations/jira/`: Mappings, Field mapping, the Jira connect flow),
+mounted by `apps/web/src/rl-app/` with three tabs: **Connection**, **Mappings** and **Field mapping** (the last two once "One space for
+all projects" is saved). There is no Logs tab: the sync does not run in the app.
+
+To avoid two copies of React and differences between Vite and the webpack setup `rli build` uses, the UI is pre-built:
+
+1. `npm run build:rl-app -w apps/web` (part of the root `npm run build:rl-app`) builds `apps/web/src/rl-app/main.tsx` with Vite into
+   `widgets/src/generated/jira-settings.js` (an ES module with React inside, about 450 KB), `jira-settings.css` and `jira-settings.d.ts`.
+2. `widgets/src/index.tsx` is the entry `rli build` compiles. It waits for `window.rliSdk`, initialises it, and calls
+   `mount(rootElement, { invoke, notify })`:
+   - `invoke(req)` = `client.data.invoke('jiraApi', req, { async: true })` (async, because Mappings calls run Refold workflows that can
+     take up to about 45 s); `success: false` or a reply without `{ status, body }` becomes an error;
+   - `notify(type, message)` = `client.interface.show('notification', { type, message })`, so toasts look native.
+3. `widgets/public/index.html` loads Rocketlane's SDK (`https://rli-sdk.s3.us-east-1.amazonaws.com/index.js`).
+
+Inside the bundle, `api()` (`apps/web/src/api.ts`) sends every request through the transport set by `mount`, so the screens behave
+exactly as in the web app.
+
+### Check the widget in a normal browser
+
+```sh
+npm run dev                                                   # repo root: server on :4000, web on :5173
+API_TARGET=http://localhost:4000 npm run dev:rl-app -w apps/web   # harness on :5215
+open http://localhost:5215/rl-app.html
+```
+
+The harness mounts the same bundle source with a transport that posts to `POST /app/rl-app/invoke` (above). Its e2e test runs only
+when pointed at a running harness: `RL_APP_HARNESS_URL=http://localhost:5215 npx playwright test e2e/rl-app-harness.spec.ts`.
+
+## Making the custom app, step by step
+
+1. `npm run build:rl-app` at the repo root.
+2. `cd rocketlane-app && npm install`.
+3. `npm run build` (`rli build`). It validates the manifest, widget, server action, installation fields and event handlers, and writes
+   `dist/`, `rli-dist/` and `app.zip`.
+4. Log the CLI in (`npx rli login`, if your rli version has it, or as your Rocketlane partner contact tells you) and `npm run deploy`.
+5. In Rocketlane, install the app and fill in the installation fields: your Refold API key, and the Refold linked account ID if this
+   workspace should use an existing linked account (otherwise `rl-<account id>` is created).
+6. To see it before publishing: in the Rocketlane browser tab run `localStorage.setItem('rl-dev-mode', 'true')`, reload, run
+   `npm run dev` here, and open the **Jira** item in the left navigation.
+
+## Known limits of this version
+
+- Per-project set-up ("Each project connects to its own space") is saved, but the per-project Jira tab (a `project_tab` widget) is not
+  part of this version.
+- No sync log in the app; the sync itself runs in Refold workflows, driven by events.
+- The Refold Org API key is an installation field of each installation. For a Marketplace listing it should become an app-level secret
+  instead, once Rocketlane supports app-level secrets.
+- `rli` is a beta (`1.7.0-beta.29`); its template reads the SDK result as `resp.response ?? resp`, and so do we.

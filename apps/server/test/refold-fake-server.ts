@@ -79,6 +79,8 @@ export const ACTION_SCHEMAS: Record<string, [string[], string[]]> = {
 
 export interface FakeRefold {
   base: string; seen: Seen[]; issues: Map<string, JiraIssue>;
+  /** Linked accounts upserted with PUT /api/v2/public/linked-account, by id. */
+  linkedAccounts: Map<string, { name?: string; udf?: Record<string, string> }>;
   /** Project config store: key = configId. Values by field id. */
   configs: Map<string, { fields: Record<string, unknown>; workflows: Record<string, { enabled: boolean; fields: Record<string, unknown> }>; connections: Record<string, string | null> }>;
   /** `omitFields`: names the project does not declare; `omitWorkflows`: workflow names not declared; `noProject`: the project list is empty; `projectAccess`: 403 on config POST. */
@@ -95,11 +97,11 @@ export interface FakeRefold {
 export async function startFakeRefold(): Promise<FakeRefold> {
   let seq = 0;
   const f = {} as FakeRefold;
-  f.seen = []; f.issues = new Map(); f.configs = new Map();
+  f.seen = []; f.issues = new Map(); f.configs = new Map(); f.linkedAccounts = new Map();
   f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null };
   const runs = new Map<string, { polls: number; workflow: string; output: unknown; failed: boolean }>();
   f.stamp = (n) => new Date(Date.UTC(2026, 11, 10, 10, 0, 0) + n * 60_000).toISOString().replace('Z', '+0000');
-  f.reset = () => { f.seen.length = 0; f.issues.clear(); f.configs.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null }; runs.clear(); };
+  f.reset = () => { f.seen.length = 0; f.issues.clear(); f.configs.clear(); f.linkedAccounts.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null }; runs.clear(); };
 
   const issueJson = (i: JiraIssue) => ({
     id: i.id, key: i.key, self: `https://api.atlassian.com/ex/jira/cloud-test/rest/api/3/issue/${i.id}`,
@@ -122,7 +124,21 @@ export async function startFakeRefold(): Promise<FakeRefold> {
       const action = (data: unknown, http_status = 200) => send(200, { node_status: http_status >= 400 ? 'Errored' : 'Success', http_status, data });
       const p = s.path;
 
-      if (p === '/api/v2/public/linked-account' && s.method === 'PUT') return send(200, { account_id: s.body.account_id, name: s.body.name, new_account: true });
+      if (p === '/api/v2/public/linked-account' && s.method === 'PUT') {
+        const id = s.body.account_id ?? s.body.linked_account_id;
+        const isNew = !f.linkedAccounts.has(id);
+        f.linkedAccounts.set(id, { name: s.body.name, ...(s.body.udf ? { udf: s.body.udf } : {}) });
+        return send(200, { account_id: id, name: s.body.name, ...(s.body.udf ? { udf: s.body.udf } : {}), new_account: isNew });
+      }
+      // connect / disconnect (Jira only: an OAuth form with a site name)
+      if (p === '/api/v2/public/auth-schema/jira' && s.method === 'GET') {
+        return send(200, { name: 'Jira', supported_auth_types: ['oauth2'], auth_types: { oauth2: { grant_type: 'authorization_code', connection_fields: [{ name: 'site_name', label: 'Site Name', type: 'text', required: true }] } } });
+      }
+      if (p.startsWith('/api/v2/public/auth-schema/') && s.method === 'GET') return send(404, { message: 'auth schema not found' });
+      if (p === '/api/v2/public/auth-profile' && s.method === 'GET') return send(200, { docs: [{ _id: 'prof_jira_shared', name: 'Shared', linked_account_id: null, auth_type: 'oauth2', is_default: true }] });
+      if (p === '/api/v2/public/session-token' && s.method === 'POST') return send(200, { token: `fake-session-${s.body?.linked_account_id}`, expires_in: 3600 });
+      if (p === '/api/v1/jira/integrate' && s.method === 'POST') return send(200, { auth_url: `https://auth.fake-refold.test/authorize?state=${++seq}` });
+      if (p === '/api/v2/public/linked-account/integration/jira' && s.method === 'DELETE') { f.opts.connected = false; return send(200, { account_id: s.query.linked_account_id, integrations: [] }); }
       if (p === '/api/v2/public/application') {
         const jira = { slug: 'jira', name: 'Jira', auth_type: 'oauth2', connected: f.opts.connected, connected_accounts: f.opts.connected ? [{ connection_id: CONNECTION, identifier: 'fake-admin@acme-test.example', auth_profile_name: 'Shared', status: 'active', connectedAt: '2026-12-01T10:00:00.000Z' }] : [] };
         if (s.query.slug === 'rock-3233') return send(200, { slug: 'rock-3233', name: 'Rocketlane', auth_type: 'keybased', connected: false, connected_accounts: [] });

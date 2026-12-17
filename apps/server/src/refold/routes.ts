@@ -1,7 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { sessionAuth } from '../app-api/session.js';
-import { badRequest, RlError } from '../lib/errors.js';
+import { badRequest } from '../lib/errors.js';
 import { LiveRefoldClient } from './client.js';
+import { envFromDb } from './db-env.js';
+import { checkSlug, connectApplication, deleteConnection, getApplicationView, getConnectFormView, listApplicationsView } from './applications.js';
 import { RefoldError } from './errors.js';
 import { connectedPage, consentPage, deniedPage, expiredPage, finishOAuthSession, MockRefold, openOAuthCode } from './mock.js';
 import { jiraRefoldRoutes } from './jira-routes.js';
@@ -11,37 +13,14 @@ import { resolveMappingConfig } from './mapping-config.js';
 import { getStructure, listJiraSpaces, listJiraWorkTypes, saveStructure } from './jira-structure.js';
 import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping } from './jira-field-mapping.js';
 import { loadSettings, loadStoredSettings, saveSettings, toView, withEnv } from './settings.js';
-import type { ConnectForm, RefoldBackend, RefoldSettings } from './types.js';
+import type { RefoldBackend, RefoldSettings } from './types.js';
 
-const SLUG = /^[A-Za-z0-9._-]{1,80}$/;
 const ACCOUNT_ID = /^[A-Za-z0-9._:@-]{1,120}$/;
 
 function backendFor(s: RefoldSettings, req: FastifyRequest): RefoldBackend {
   if (s.mode === 'mock') return new MockRefold(req.server);
   if (!s.apiKey) throw new RefoldError(401, 'REFOLD_NOT_CONFIGURED', 'Live mode needs a Refold Org API key. Open Configure and add one.');
   return new LiveRefoldClient({ baseUrl: s.baseUrl, apiKey: s.apiKey });
-}
-
-const fieldError = (message: string, field: string) => new RlError(400, 'BAD_REQUEST', message, field);
-
-/** Checks a connect request against the app's own form. Messages name fields, never their values (they can be secrets). */
-function checkConnect(form: ConnectForm, body: Record<string, unknown> | undefined) {
-  const raw = body?.fields ?? {};
-  if (typeof raw !== 'object' || Array.isArray(raw) || raw === null) throw badRequest('fields must be an object', 'fields');
-  const values: Record<string, string> = {};
-  for (const [k, v] of Object.entries(raw)) {
-    if (!form.fields.some((f) => f.name === k)) throw fieldError(`Unknown field "${k}"`, `fields.${k}`);
-    if (typeof v !== 'string') throw fieldError(`${k} must be text`, `fields.${k}`);
-    if (v.trim()) values[k] = v.trim();
-  }
-  for (const f of form.fields) {
-    if (f.required && !values[f.name]) throw fieldError(`${f.label} is required`, `fields.${f.name}`);
-    if (f.type === 'select' && values[f.name] && !f.options?.some((o) => o.value === values[f.name])) throw fieldError(`${f.label} has an unknown option`, `fields.${f.name}`);
-  }
-  const optional = (k: string) => { const v = body?.[k]; if (v == null || v === '') return undefined; if (typeof v !== 'string') throw badRequest(`${k} must be text`, k); return v.trim() || undefined; };
-  const authProfileId = optional('authProfileId');
-  if (authProfileId && !form.profiles.some((p) => p.id === authProfileId)) throw badRequest('authProfileId is not available for this application', 'authProfileId');
-  return { fields: values, authProfileId, connectionId: optional('connectionId') };
 }
 
 function validate(s: RefoldSettings) {
@@ -80,6 +59,7 @@ const errorBody = (e: unknown) => (e instanceof RefoldError ? e.toBody().errors[
 export async function refoldPlugin(app: FastifyInstance) {
   // The mock consent page posts a plain HTML form (this plugin's scope only).
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => done(null, body));
+  const dbEnv = async () => envFromDb(app.db, await loadSettings(app));
   await app.register(async (r) => {
     r.addHook('preHandler', sessionAuth(app));
 
@@ -107,68 +87,40 @@ export async function refoldPlugin(app: FastifyInstance) {
       }
     });
 
-    r.get('/app/refold/applications', async (req) => {
-      const s = await loadSettings(app);
-      const apps = await backendFor(s, req).listApplications(s.linkedAccountId);
-      return { mode: s.mode, linkedAccountId: s.linkedAccountId, data: apps };
-    });
-
-    const slugOf = (req: FastifyRequest) => {
-      const { slug } = req.params as { slug: string };
-      if (!SLUG.test(slug)) throw badRequest('invalid application slug', 'slug');
-      return slug;
-    };
-
-    r.get('/app/refold/applications/:slug', async (req) => {
-      const s = await loadSettings(app);
-      return backendFor(s, req).getApplication(s.linkedAccountId, slugOf(req));
-    });
-
-    r.get<{ Querystring: { authType?: string } }>('/app/refold/applications/:slug/connect-form', async (req) => {
-      const s = await loadSettings(app);
-      return backendFor(s, req).getConnectForm(s.linkedAccountId, slugOf(req), req.query.authType || undefined);
-    });
-
+    r.get('/app/refold/applications', async () => listApplicationsView(await dbEnv()));
+    r.get<{ Params: { slug: string } }>('/app/refold/applications/:slug', async (req) => getApplicationView(await dbEnv(), req.params.slug));
+    r.get<{ Params: { slug: string }; Querystring: { authType?: string } }>('/app/refold/applications/:slug/connect-form', async (req) =>
+      getConnectFormView(await dbEnv(), req.params.slug, req.query.authType || undefined));
     /** Starts a connection: `{authUrl}` to open in a popup, or `{connected}` when Refold saved it directly. */
-    r.post<{ Body: Record<string, unknown> | undefined }>('/app/refold/applications/:slug/connect', async (req) => {
-      const slug = slugOf(req);
-      const authType = typeof req.body?.authType === 'string' && req.body.authType ? req.body.authType : undefined;
-      const s = await loadSettings(app);
-      const backend = backendFor(s, req);
-      const form = await backend.getConnectForm(s.linkedAccountId, slug, authType);
-      const result = await backend.connect(s.linkedAccountId, form, checkConnect(form, req.body));
-      if (slug === 'jira' && 'connected' in result) await onJiraConnectionChanged(app.db);
-      return result;
+    r.post<{ Params: { slug: string }; Body: Record<string, unknown> | undefined }>('/app/refold/applications/:slug/connect', async (req) => {
+      checkSlug(req.params.slug);
+      return connectApplication(await dbEnv(), req.params.slug, req.body, () => onJiraConnectionChanged(app.db));
     });
-
     r.delete<{ Params: { slug: string; connectionId?: string } }>('/app/refold/applications/:slug/connections/:connectionId?', async (req) => {
-      if (!SLUG.test(req.params.slug)) throw badRequest('invalid application slug', 'slug');
-      const s = await loadSettings(app);
-      await backendFor(s, req).deleteIntegration(s.linkedAccountId, req.params.slug, { connectionId: req.params.connectionId });
-      if (req.params.slug === 'jira') await onJiraConnectionChanged(app.db);
-      return { ok: true };
+      checkSlug(req.params.slug);
+      return deleteConnection(await dbEnv(), req.params.slug, req.params.connectionId, () => onJiraConnectionChanged(app.db));
     });
 
     // ---- the Refold project behind the Jira block
-    r.get<{ Querystring: { search?: string } }>('/app/refold/projects', async (req) => listProjectsView(app.db, await loadSettings(app), req.query.search));
-    r.get<{ Querystring: { configId?: string } }>('/app/refold/project', async (req) => buildProjectView(app.db, await loadSettings(app), req.query.configId || undefined));
-    r.put<{ Body: Record<string, unknown> | undefined }>('/app/refold/project/config', async (req) => updateProjectConfig(app.db, await loadSettings(app), req.body));
+    r.get<{ Querystring: { search?: string } }>('/app/refold/projects', async (req) => listProjectsView(await dbEnv(), req.query.search));
+    r.get<{ Querystring: { configId?: string } }>('/app/refold/project', async (req) => buildProjectView(await dbEnv(), req.query.configId || undefined));
+    r.put<{ Body: Record<string, unknown> | undefined }>('/app/refold/project/config', async (req) => updateProjectConfig(await dbEnv(), req.body));
     r.patch<{ Params: { workflowId: string }; Body: Record<string, unknown> | undefined }>('/app/refold/project/workflows/:workflowId', async (req) => {
       const configId = typeof req.body?.configId === 'string' ? req.body.configId.trim() || undefined : undefined;
-      return setWorkflowEnabled(app.db, await loadSettings(app), req.params.workflowId, req.body?.enabled, configId);
+      return setWorkflowEnabled(await dbEnv(), req.params.workflowId, req.body?.enabled, configId);
     });
 
     /** The Jira page's Mappings tab: the stored / existing / newly created project config, with its fields. */
-    r.get('/app/refold/jira/mapping-config', async () => resolveMappingConfig(app.db, await loadSettings(app)));
+    r.get('/app/refold/jira/mapping-config', async () => resolveMappingConfig(await dbEnv()));
     // Mappings tab, Jira Space + Structure: Refold workflows run on demand; Save validates, then writes five config fields.
-    r.get('/app/refold/jira/structure', async () => getStructure(app.db, await loadSettings(app)));
-    r.get('/app/refold/jira/spaces', async () => listJiraSpaces(app.db, await loadSettings(app)));
-    r.get('/app/refold/jira/work-types', async (req: FastifyRequest<{ Querystring: { space_id?: string } }>) => listJiraWorkTypes(app.db, await loadSettings(app), req.query.space_id));
-    r.post('/app/refold/jira/structure', async (req) => saveStructure(app.db, await loadSettings(app), req.body));
+    r.get('/app/refold/jira/structure', async () => getStructure(await dbEnv()));
+    r.get('/app/refold/jira/spaces', async () => listJiraSpaces(await dbEnv()));
+    r.get('/app/refold/jira/work-types', async (req: FastifyRequest<{ Querystring: { space_id?: string } }>) => listJiraWorkTypes(await dbEnv(), req.query.space_id));
+    r.post('/app/refold/jira/structure', async (req) => saveStructure(await dbEnv(), req.body));
     // Mappings tab, Field Mapping: one tab per level mapped to a Jira work type; Save validates, then writes "<Level> Field Mapping".
-    r.get('/app/refold/jira/field-mapping', async () => getFieldMappingView(app.db, await loadSettings(app)));
-    r.get('/app/refold/jira/field-mapping/options', async (req) => getFieldMappingOptions(app.db, await loadSettings(app), req.query));
-    r.post('/app/refold/jira/field-mapping', async (req) => saveFieldMapping(app.db, await loadSettings(app), req.body));
+    r.get('/app/refold/jira/field-mapping', async () => getFieldMappingView(await dbEnv()));
+    r.get('/app/refold/jira/field-mapping/options', async (req) => getFieldMappingOptions(await dbEnv(), req.query));
+    r.post('/app/refold/jira/field-mapping', async (req) => saveFieldMapping(await dbEnv(), req.body));
 
     await jiraRefoldRoutes(r);
   });

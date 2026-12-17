@@ -15,9 +15,24 @@ import { jira } from './rpc';
 const FALLBACK_APP: RefoldApp = { slug: 'jira', name: 'Jira', connected: false, connected_accounts: [] };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** The Jira connection as Refold sees it, plus the Connect / Reconnect / Disconnect flows (ConnectAppModal, confirm dialog). */
-export function useJiraRefold() {
+export interface JiraRefoldOptions {
+  /** Whether Rocketlane already sees the Jira connection; polled for ~5 s after a Refold connect. Default: the sync engine's getConnection. */
+  isConnected?: () => Promise<boolean>;
+  /** Query keys to refresh once a connect or disconnect settles. Default: every 'jira' query. */
+  refreshKeys?: unknown[][];
+}
+
+const defaultIsConnected = async () => (await jira('getConnection'))?.status === 'connected';
+
+/**
+ * The Jira connection as Refold sees it, plus the Connect / Reconnect / Disconnect flows (ConnectAppModal, confirm dialog).
+ * Only `/app/refold/applications*` is called, apart from `opts.isConnected` and the local `disconnect(…, false)` path.
+ */
+export function useJiraRefold(opts: JiraRefoldOptions = {}) {
+  const isConnected = opts.isConnected ?? defaultIsConnected;
+  const refreshKeys = opts.refreshKeys ?? [['jira']];
   const qc = useQueryClient();
+  const refreshAll = () => Promise.all(refreshKeys.map((queryKey) => qc.invalidateQueries({ queryKey })));
   const toast = useToast();
   const run = useRun();
   const apps = useRefoldApps();
@@ -27,14 +42,14 @@ export function useJiraRefold() {
   const [leaving, setLeaving] = useState<{ connection?: ConnectedAccount; refold: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  /** After a Refold connect, the server derives the Jira connection: refresh and poll getConnection for up to ~5 s. */
+  /** After a Refold connect, the server derives the Jira connection: refresh and poll `isConnected` for up to ~5 s. */
   const afterConnect = async () => {
     await qc.invalidateQueries({ queryKey: ['refold'] });
     for (let i = 0; i < 5; i++) {
-      try { if ((await jira('getConnection'))?.status === 'connected') break; } catch { /* keep polling */ }
+      try { if (await isConnected()) break; } catch { /* keep polling */ }
       await wait(1000);
     }
-    await qc.invalidateQueries({ queryKey: ['jira'] });
+    await refreshAll();
   };
 
   const confirmDisconnect = async () => {
@@ -42,7 +57,7 @@ export function useJiraRefold() {
     setBusy(true);
     if (leaving.refold) {
       const ok = await run(() => disconnectApp('jira', leaving.connection?.connection_id), { success: 'Jira disconnected. Sync is paused and project links no longer resolve.' });
-      if (ok) await qc.invalidateQueries({ queryKey: ['jira'] });
+      if (ok) await refreshAll();
     } else {
       try { await jira('disconnect'); await qc.invalidateQueries({ queryKey: ['jira'] }); toast.show('Jira disconnected. Mappings and project links are kept; syncing is paused.', 'info'); } catch (e) { toast.show((e as Error).message, 'error'); }
     }
