@@ -50,8 +50,8 @@ const FIELD_DEFS: Array<{ _id: string; name: string; type: string }> = [
   { _id: FIELD_IDS.sync_comments, name: 'Sync comments', type: 'boolean' },
   { _id: STRUCTURE_FIELD_IDS.project, name: 'Project Work Type', type: 'text' }, { _id: STRUCTURE_FIELD_IDS.phase, name: 'Phase Work Type', type: 'text' },
   { _id: STRUCTURE_FIELD_IDS.task, name: 'Task Work Type', type: 'text' }, { _id: STRUCTURE_FIELD_IDS.subtask, name: 'Subtask Work Type', type: 'text' },
-  { _id: FIELD_MAPPING_FIELD_IDS.project, name: 'Project Field Mapping', type: 'text' }, { _id: FIELD_MAPPING_FIELD_IDS.phase, name: 'Phase Field Mapping', type: 'text' },
-  { _id: FIELD_MAPPING_FIELD_IDS.task, name: 'Task Field Mapping', type: 'text' }, { _id: FIELD_MAPPING_FIELD_IDS.subtask, name: 'Subtask Field Mapping', type: 'text' },
+  { _id: FIELD_MAPPING_FIELD_IDS.project, name: 'Project Field Mapping', type: 'json' }, { _id: FIELD_MAPPING_FIELD_IDS.phase, name: 'Phase Field Mapping', type: 'json' },
+  { _id: FIELD_MAPPING_FIELD_IDS.task, name: 'Task Field Mapping', type: 'json' }, { _id: FIELD_MAPPING_FIELD_IDS.subtask, name: 'Subtask Field Mapping', type: 'json' },
 ];
 const WORKFLOW_DEFS = [
   { id: WORKFLOW_IDS_FAKE.rocketlane_to_jira, name: 'Rocketlane to Jira', rules: RULES_FIELD_IDS.rocketlane_to_jira }, { id: WORKFLOW_IDS_FAKE.jira_to_rocketlane, name: 'Jira to Rocketlane', rules: RULES_FIELD_IDS.jira_to_rocketlane },

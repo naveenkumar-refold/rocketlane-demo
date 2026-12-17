@@ -138,7 +138,7 @@ workflow (`GET /app/refold/jira/field-mapping/options?level=&space_id=&work_type
 read-only Jira field can only be read, required Jira fields need a row or a default value, and "Map values" is offered when both
 fields have values (a yes/no field has Yes/No; not for Status). **Save** (`POST /app/refold/jira/field-mapping`) runs "Jira Field
 Mapping Validate API"; errors are shown and nothing is written; warnings are shown with **Save anyway** (re-posts with `force: true`);
-otherwise `{"version":1, ...payload}` is written as JSON text to the level's "Project / Phase / Task / Subtask Field Mapping" config
+otherwise `{"version":1, ...payload}` is written as a JSON object to the level's "Project / Phase / Task / Subtask Field Mapping" config
 field. In mock mode the workflows answer with realistic fields and live-style validation messages (`apps/server/src/refold/mock-field-mapping.ts`).
 
 Connecting happens **in the app**, not on Refold's hosted portal. **Connect** opens a modal with the app's connection fields

@@ -15,7 +15,7 @@ import type { RefoldSettings } from './types.js';
 /**
  * Field Mapping on the Jira page's Mappings tab (after Jira Space + Structure): one tab per Rocketlane level mapped to a real Jira work
  * type. Options come from "Jira Field Mapping Options API" ({level, space_id, work_type_id}); Save runs "Jira Field Mapping Validate API"
- * with the payload and, when valid (and either without warnings or forced), writes `{version: 1, ...payload}` as a JSON string into the
+ * with the payload and, when valid (and either without warnings or forced), writes `{version: 1, ...payload}` as a JSON object into the
  * level's "<Level> Field Mapping" config field. Workflows and fields are found by name.
  */
 export const FIELD_MAPPING_WORKFLOWS = { options: 'Jira Field Mapping Options API', validate: 'Jira Field Mapping Validate API' } as const;
@@ -186,6 +186,6 @@ export async function saveFieldMapping(db: DB, s: RefoldSettings, body: unknown)
   const fieldId = ids[payload.level];
   if (!fieldId) throw new RefoldError(400, 'REFOLD_BAD_REQUEST', `The Refold project has no config field "${FIELD_MAPPING_FIELDS[payload.level]}"`);
   const value: SavedFieldMapping = { version: 1, ...payload };
-  await updateProjectConfig(db, s, { configId: v.configId, fields: { [fieldId]: JSON.stringify(value) } });
+  await updateProjectConfig(db, s, { configId: v.configId, fields: { [fieldId]: value } });
   return { valid: true, saved: true, errors: [], warnings, view: await getFieldMappingView(db, s) };
 }
