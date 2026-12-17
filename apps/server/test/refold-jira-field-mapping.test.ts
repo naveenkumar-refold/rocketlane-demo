@@ -142,7 +142,8 @@ describe('field mapping rules (shared)', () => {
 });
 
 // ---------------------------------------------------------------- endpoints, fake Refold
-const saved = (o: Record<string, unknown>) => JSON.stringify({ version: 1, level: 'task', space_id: '20001', work_type_id: '30009', mapping_direction: 'both', rows: [], defaults_for_unmapped: {}, ...o });
+/** A saved mapping as the json config field holds it (an object). */
+const saved = (o: Record<string, unknown>) => ({ version: 1, level: 'task', space_id: '20001', work_type_id: '30009', mapping_direction: 'both', rows: [], defaults_for_unmapped: {}, ...o });
 const structure = (extra: Record<string, unknown> = {}) => ({
   [FIELD_IDS.jira_space]: '20001', [STRUCTURE_FIELD_IDS.project]: '30006', [STRUCTURE_FIELD_IDS.phase]: 'stays_phase', [STRUCTURE_FIELD_IDS.task]: '30009', [STRUCTURE_FIELD_IDS.subtask]: '30007', ...extra,
 });
@@ -153,9 +154,9 @@ const PAYLOAD = {
 };
 
 describe('Field Mapping endpoints (live client, fake Refold)', () => {
-  it('GET view: tabs from the saved structure, saved mappings, the mapping direction of the first current tab', async () => {
+  it('GET view: tabs from the saved structure, saved mappings (objects, older JSON strings, {} = none), the direction of the first current tab', async () => {
     await live();
-    fake.configs.set(ACCOUNT, { fields: structure({ [FIELD_MAPPING_FIELD_IDS.phase]: saved({ level: 'phase', mapping_direction: 'jira_to_rl' }), [FIELD_MAPPING_FIELD_IDS.task]: saved({ mapping_direction: 'rl_to_jira' }) }), workflows: {}, connections: {} });
+    fake.configs.set(ACCOUNT, { fields: structure({ [FIELD_MAPPING_FIELD_IDS.project]: {}, [FIELD_MAPPING_FIELD_IDS.phase]: saved({ level: 'phase', mapping_direction: 'jira_to_rl' }), [FIELD_MAPPING_FIELD_IDS.task]: JSON.stringify(saved({ mapping_direction: 'rl_to_jira' })) }), workflows: {}, connections: {} });
     const v = (await j('GET', '/app/refold/jira/field-mapping')).body;
     expect(v).toMatchObject({ configId: ACCOUNT, spaceId: '20001', structure: { project: '30006', phase: 'stays_phase', task: '30009', subtask: '30007' }, workTypesError: null, mappingDirection: 'rl_to_jira', missing: [] });
     expect(v.tabs.map((t: any) => t.label)).toEqual(['Project ⇄ Epic', 'Task ⇄ Task', 'Subtask ⇄ Subtask']);
@@ -267,21 +268,20 @@ describe('Field Mapping endpoints (live client, fake Refold)', () => {
     expect(puts()).toHaveLength(1);
   });
 
-  it('POST: valid writes {version: 1, ...payload} as JSON text to the level field, keeping the other values; the view reflects it', async () => {
+  it('POST: valid writes {version: 1, ...payload} as a JSON object to the level\'s json field, keeping the other values; the view reflects it', async () => {
     await live();
     fake.configs.set(ACCOUNT, { fields: structure({ [FIELD_IDS.sync_comments]: true }), workflows: {}, connections: {} });
     const { level, space_id, work_type_id, mapping_direction, rows, defaults_for_unmapped } = PAYLOAD;
     const r = (await j('POST', '/app/refold/jira/field-mapping', { rows, defaults_for_unmapped, mapping_direction, work_type_id, space_id: ` ${space_id} `, level })).body;
-    const text = JSON.stringify({ version: 1, ...PAYLOAD });
     expect(puts()).toHaveLength(1);
-    expect(puts()[0].body.fields).toEqual({ ...structure({ [FIELD_IDS.sync_comments]: true }), [FIELD_MAPPING_FIELD_IDS.task]: text });
+    expect(puts()[0].body.fields).toEqual({ ...structure({ [FIELD_IDS.sync_comments]: true }), [FIELD_MAPPING_FIELD_IDS.task]: { version: 1, ...PAYLOAD } });
     expect(r).toMatchObject({ valid: true, saved: true, errors: [], warnings: [] });
     expect(r.view.saved.task).toEqual({ version: 1, ...PAYLOAD });
     expect(r.view.mappingDirection).toBe('both');
     expect((await j('GET', '/app/refold/jira/field-mapping')).body.saved.task).toEqual({ version: 1, ...PAYLOAD });
     // defaults_for_unmapped may be left out
     await j('POST', '/app/refold/jira/field-mapping', { level: 'project', space_id, work_type_id: '30006', mapping_direction: 'rl_to_jira', rows: [] });
-    expect(JSON.parse(puts()[1].body.fields[FIELD_MAPPING_FIELD_IDS.project])).toEqual({ version: 1, level: 'project', space_id, work_type_id: '30006', mapping_direction: 'rl_to_jira', rows: [], defaults_for_unmapped: {} });
+    expect(puts()[1].body.fields[FIELD_MAPPING_FIELD_IDS.project]).toEqual({ version: 1, level: 'project', space_id, work_type_id: '30006', mapping_direction: 'rl_to_jira', rows: [], defaults_for_unmapped: {} });
   });
 
   it('POST: a missing level field is a 400 naming it; bad shapes are 400s before any workflow runs', async () => {

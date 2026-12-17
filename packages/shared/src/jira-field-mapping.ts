@@ -2,7 +2,7 @@
  * Field mapping on the Jira page ("One space for all projects"): one tab per Rocketlane level whose Work Type is a real Jira work type.
  *
  * A tab's options come from the Refold workflow "Jira Field Mapping Options API" ({level, space_id, work_type_id}); Save validates with
- * "Jira Field Mapping Validate API" and writes the payload plus `version: 1` as a JSON string into the level's "<Level> Field Mapping"
+ * "Jira Field Mapping Validate API" and writes the payload plus `version: 1` as a JSON object into the level's "<Level> Field Mapping"
  * config field. Everything here is the UI's live logic (pure functions, no I/O); the server's Validate call is the final check.
  */
 import { DONT_SYNC, NO_WORK_ITEM, STAYS_PHASE, type JiraWorkType, type StructureRow, type StructureSelection } from './jira-structure.js';
