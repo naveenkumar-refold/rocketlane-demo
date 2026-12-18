@@ -23,6 +23,8 @@ export interface MountOptions {
   account?: unknown;
 }
 export declare function mount(el: HTMLElement, opts: MountOptions): () => void;
+/** Sets window.React / window.ReactDOM for Rocketlane's rl-ui.js; call before rliSdk.init(). */
+export declare function shareReact(): void;
 `;
 const emitTypes = (): Plugin => ({
   name: 'rl-app-dts',

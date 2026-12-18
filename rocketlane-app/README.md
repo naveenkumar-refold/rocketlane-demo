@@ -159,11 +159,31 @@ when pointed at a running harness: `RL_APP_HARNESS_URL=http://localhost:5215 npx
 2. `cd rocketlane-app && npm install`.
 3. `npm run build` (`rli build`). It validates the manifest, widget, server action, installation fields and event handlers, and writes
    `dist/`, `rli-dist/` and `app.zip`.
-4. Log the CLI in (`npx rli login`, if your rli version has it, or as your Rocketlane partner contact tells you) and `npm run deploy`.
+4. Upload `app.zip`. In `@rocketlane/rli` 1.7.0-beta.29 the `login`, `deploy` and `list` commands are switched off, so send
+   `app.zip` to your Rocketlane partner contact, or use a CLI version they give you where `npx rli login -t <token>` works (the
+   token goes to the OS keychain, service `rli`, never into this folder) and then `npm run deploy`, which uploads `app.zip` to an
+   app already registered to your developer account.
+   **`app.zip` includes `.rli/installation.json`.** Put the placeholder key back in it before building a zip to upload.
 5. In Rocketlane, install the app and fill in the installation fields: your Refold API key, and the Refold linked account ID if this
    workspace should use an existing linked account (otherwise `rl-<account id>` is created).
 6. To see it before publishing: in the Rocketlane browser tab run `localStorage.setItem('rl-dev-mode', 'true')`, reload, run
    `npm run dev` here, and open the **Jira** item in the left navigation.
+
+## If the widget is blank or shows an error
+
+The widget logs every start-up step to the browser console with the prefix `[Jira app]`, and shows any error in the page instead of
+going blank. The widget runs in an iframe on `s3.us-east-1.amazonaws.com`, so in Chrome DevTools choose that frame in the console's
+context menu (it says `top` by default), or type `Jira app` in the console filter.
+
+| Last `[Jira app]` line | Meaning |
+| --- | --- |
+| none | The widget's script did not run: check the Network tab for `main.*.js` and the SDK `index.js` |
+| `SDK found; calling init()` | The SDK could not register the widget with the Rocketlane page (after 15 s the widget says so) |
+| `mounted`, then `jiraApi ... failed` / `unexpected reply` | The `jiraApi` server action failed; the logged reply shows why |
+| `The screen crashed:` | A bug in the screen; the stack is shown in the page |
+
+Warnings on the Rocketlane page such as `Invalid origin 'https://s3.us-east-1.amazonaws.com' for comlink proxy` come from the host
+page, not from this app.
 
 ## Known limits of this version
 
