@@ -181,6 +181,7 @@ context menu (it says `top` by default), or type `Jira app` in the console filte
 | `SDK found; calling init()` | The SDK could not register the widget with the Rocketlane page (after 15 s the widget says so) |
 | `mounted`, then `jiraApi ... failed` / `unexpected reply` | The `jiraApi` server action failed; the logged reply shows why |
 | `The screen crashed:` | A bug in the screen; the stack is shown in the page |
+| `first jiraApi reply, as received:` | Shows the exact shape Rocketlane hands back for a server action (the widget peels `{ response }`, `{ status \| statusCode, body }` and JSON-string layers) |
 
 Warnings on the Rocketlane page such as `Invalid origin 'https://s3.us-east-1.amazonaws.com' for comlink proxy` come from the host
 page, not from this app.

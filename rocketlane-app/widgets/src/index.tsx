@@ -64,6 +64,36 @@ async function readContext(client: RliClient, key: string): Promise<unknown> {
   } catch { return undefined; }
 }
 
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const parsed = (v: unknown): unknown => {
+  if (typeof v !== 'string') return v;
+  try { return JSON.parse(v); } catch { return v; }
+};
+const statusOf = (v: Record<string, unknown>): number | undefined =>
+  typeof v.status === 'number' ? v.status : typeof v.statusCode === 'number' ? v.statusCode : undefined;
+
+/**
+ * The reply of jiraApi as the SDK hands it over can carry extra layers, depending on the runtime: the platform's
+ * { response, success, errors }, an HTTP-like { status | statusCode, body } around our own { status, body }, or a JSON string.
+ * Peel them until our { status, body } is left, and parse a string body.
+ */
+function unwrapReply(raw: unknown): { status: number; body: unknown } | null {
+  let v = parsed(raw);
+  for (let i = 0; i < 6 && isObj(v); i++) {
+    const status = statusOf(v);
+    if (status === undefined) {
+      if ('response' in v) { v = parsed(v.response); continue; }
+      return null;
+    }
+    const body = parsed(v.body);
+    // Another envelope inside the body: keep peeling.
+    if (isObj(body) && (statusOf(body) !== undefined && 'body' in body || ('response' in body && 'success' in body))) { v = body; continue; }
+    return { status, body };
+  }
+  return null;
+}
+let loggedShape = false;
+
 const messageOf = (e: unknown): string => {
   if (!e) return 'The jiraApi server action failed.';
   if (typeof e === 'string') return e;
@@ -107,9 +137,12 @@ async function start() {
       }
       const platformError = () => messageOf(resp?.errors?.[0]?.message ?? resp?.error);
       if (resp && resp.success === false) throw new Error(platformError());
-      // Some SDK builds answer the raw result on the async path instead of { response, success }.
-      const out = (resp && typeof resp === 'object' && 'response' in resp ? resp.response : resp) as ApiResponse | null;
-      if (!out || typeof out !== 'object' || typeof out.status !== 'number' || !('body' in out)) {
+      if (!loggedShape) {
+        loggedShape = true;
+        log('first jiraApi reply, as received:', JSON.stringify(resp)?.slice(0, 600));
+      }
+      const out = unwrapReply(resp) as ApiResponse | null;
+      if (!out) {
         console.error('[Jira app] jiraApi', req.method, req.path, 'unexpected reply', resp);
         throw new Error(resp?.errors?.length || resp?.error ? platformError() : 'The jiraApi server action returned an unexpected response.');
       }
