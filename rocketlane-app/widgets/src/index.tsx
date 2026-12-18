@@ -1,7 +1,7 @@
 // Rocketlane app widget: Jira settings. The screen itself is pre-bundled by apps/web (npm run build:rl-app) into
 // ./generated/jira-settings.{js,css} with its own React; this entry only waits for the Rocketlane SDK and mounts it.
 import './generated/jira-settings.css';
-import { mount, type ApiRequest, type ApiResponse, type NotifyType } from './generated/jira-settings.js';
+import { mount, shareReact, type ApiRequest, type ApiResponse, type NotifyType } from './generated/jira-settings.js';
 
 interface InvokeResult { response?: unknown; success?: boolean; error?: unknown; errors?: Array<{ message?: string }> }
 interface RliClient {
@@ -16,6 +16,18 @@ interface RliSdkGlobal { init: (options: Record<string, never>) => Promise<RliCl
 
 const INIT_TIMEOUT_MS = 15_000;
 const root = document.getElementById('root') as HTMLElement;
+const log = (...a: unknown[]) => console.info('[Jira app]', ...a);
+let mounted = false;
+
+// Anything that escapes (a script error, a rejected promise) is shown in the page and logged, so the widget is never just blank.
+function showFatal(where: string, e: unknown) {
+  console.error('[Jira app]', where, e);
+  if (mounted && root.querySelector('[data-testid="rl-app-crash"]')) return;
+  if (mounted && root.childElementCount > 0) return;  // the screen is up; the error was logged only
+  showState(`The Jira app stopped (${where}): ${messageOf(e)}`, true);
+}
+window.addEventListener('error', (ev) => showFatal('script error', ev.error ?? ev.message));
+window.addEventListener('unhandledrejection', (ev) => showFatal('unhandled promise', ev.reason));
 
 function showState(text: string, error = false) {
   root.innerHTML = '';
@@ -61,30 +73,44 @@ const messageOf = (e: unknown): string => {
 
 async function start() {
   showState('Loading…');
+  log('starting; page', window.location.origin, window.location.pathname);
+  shareReact();  // before init(): Rocketlane's rl-ui.js uses window.React / window.ReactDOM (as in Rocketlane's app template)
   const deadline = Date.now() + INIT_TIMEOUT_MS;
   let client: RliClient;
   try {
     const s = await waitForSdk(deadline);
+    log('SDK found; calling init()');
     client = await withTimeout(s.init({}), deadline - Date.now(), 'The Rocketlane SDK did not initialise in time.');
+    log('SDK initialised');
   } catch (e) {
+    console.error('[Jira app] SDK start failed', e);
     showState(`Could not start the Jira app: ${messageOf(e)} Reload the page to try again.`, true);
     return;
   }
   const userKey = client.data.dataIdentifiers?.GET_USER_DATA ?? 'user';
   const [user, account] = await Promise.all([readContext(client, userKey), readContext(client, 'account')]);
 
+  log('context read; mounting', { user: user !== undefined, account: account !== undefined });
   root.innerHTML = '';
+  mounted = true;
   mount(root, {
     user,
     account,
     invoke: async (req: ApiRequest): Promise<ApiResponse> => {
       // async: the Mappings / Field mapping calls run Refold workflows that can take up to ~45 s; the SDK polls for the result.
-      const resp = (await client.data.invoke('jiraApi', req, { async: true })) as InvokeResult | null;
+      let resp: InvokeResult | null;
+      try {
+        resp = (await client.data.invoke('jiraApi', req, { async: true })) as InvokeResult | null;
+      } catch (e) {
+        console.error('[Jira app] jiraApi', req.method, req.path, 'failed', e);
+        throw new Error(messageOf(e));
+      }
       const platformError = () => messageOf(resp?.errors?.[0]?.message ?? resp?.error);
       if (resp && resp.success === false) throw new Error(platformError());
       // Some SDK builds answer the raw result on the async path instead of { response, success }.
       const out = (resp && typeof resp === 'object' && 'response' in resp ? resp.response : resp) as ApiResponse | null;
       if (!out || typeof out !== 'object' || typeof out.status !== 'number' || !('body' in out)) {
+        console.error('[Jira app] jiraApi', req.method, req.path, 'unexpected reply', resp);
         throw new Error(resp?.errors?.length || resp?.error ? platformError() : 'The jiraApi server action returned an unexpected response.');
       }
       return out;
@@ -94,6 +120,13 @@ async function start() {
       void client.interface.show('notification', { type, message }).catch(() => undefined);
     },
   });
+  log('mounted');
+  // If nothing is on screen shortly after mounting, say so instead of leaving a blank widget.
+  setTimeout(() => {
+    if (root.childElementCount === 0 || !root.textContent?.trim()) {
+      showFatal('render', new Error('The screen did not render. Open the browser console (frame: this widget) for "[Jira app]" messages.'));
+    }
+  }, 4000);
 }
 
-void start();
+void start().catch((e) => showFatal('start', e));
