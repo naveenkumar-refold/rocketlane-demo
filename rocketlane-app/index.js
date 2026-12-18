@@ -1,0 +1,71 @@
+// Rocketlane Marketplace app manifest (CommonJS; `rli build` bundles it with webpack into rli-dist/rli-server.js).
+// The server code is apps/server/src/rl-app, prebuilt by `npm run build:rl-app` (repo root) into server-actions/lib/jira-server.cjs.
+const { jiraApi, onAppInstall, onAppUninstall } = require("./server-actions/jira-api");
+
+const widgets = [
+  {
+    location: ["left_nav"],
+    identifier: "jira-settings",
+    name: "Jira",
+    description: "Connect Jira and set up how projects, phases, tasks and fields sync",
+    icon: "widgets/public/icon.svg",
+    entrypoint: { html: "dist/index.html" },
+  },
+];
+
+const serverActions = [
+  {
+    name: "jiraApi",
+    description:
+      "The Jira settings API: payload { method, path, body? } for /app/refold/jira/*, /app/refold/applications* and /app/rl/*; returns { status, body }.",
+    run: jiraApi,
+  },
+];
+
+const eventHandlers = {
+  onAppInstall: { run: onAppInstall },
+  onAppUninstall: { run: onAppUninstall },
+};
+
+const installationFields = [
+  {
+    name: "refoldApiKey",
+    label: "Refold API key",
+    description: "Org API key of your Refold workspace (starts with pk for production or tk for test). Stored securely.",
+    type: "TEXT",
+    required: true,
+    secure: true,
+  },
+  {
+    name: "refoldBaseUrl",
+    label: "Refold base URL",
+    description: "Base URL of the Refold API.",
+    type: "TEXT",
+    required: false,
+    defaultValue: "https://app.refold.ai",
+  },
+  {
+    name: "refoldProject",
+    label: "Refold project",
+    description: "ID or name of the Refold project that holds the Jira integration's config fields and workflows.",
+    type: "TEXT",
+    required: false,
+    defaultValue: "Rocketlane - Jira Integration",
+  },
+  {
+    name: "refoldLinkedAccountId",
+    label: "Refold linked account ID",
+    description:
+      "Optional. The Refold linked account that holds this workspace's Jira connection. Leave empty to use rl-<your Rocketlane account id>, created on install.",
+    type: "TEXT",
+    required: false,
+  },
+];
+
+module.exports = {
+  version: "0.1.0",
+  widgets,
+  serverActions,
+  eventHandlers,
+  installationFields,
+};

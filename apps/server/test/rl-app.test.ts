@@ -1,0 +1,294 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { FastifyInstance } from 'fastify';
+import { testApp } from './helpers.js';
+import { clearJiraCaches } from '../src/refold/jira-actions.js';
+import { clearSessionTokenCache } from '../src/refold/client.js';
+import { jiraApi, onAppInstall, onAppUninstall } from '../src/rl-app/index.js';
+import { NO_LINKED_ACCOUNT } from '../src/rl-app/env.js';
+import type { RliArgs, RliCore } from '../src/rl-app/types.js';
+import { ACCOUNT, CONNECTION, FAKE_SPACES, KEY, PROJECT_ID, SITE_URL, STRUCTURE_FIELD_IDS, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
+
+/**
+ * The Rocketlane app's server side (src/rl-app): the jiraApi dispatcher with a fake runtime `r` (in-memory kv, installation params)
+ * against the fake Refold server, the lifecycle handlers, the local dev route, and the esbuild bundle.
+ */
+let fake: FakeRefold;
+beforeAll(async () => { fake = await startFakeRefold(); });
+afterAll(async () => { await fake.close(); });
+beforeEach(() => { fake.reset(); clearJiraCaches(); clearSessionTokenCache(); });
+
+interface FakeRt { r: RliCore; kv: Map<string, unknown>; logs: string[] }
+function fakeR(params: Record<string, unknown>, kvInit: Record<string, unknown> = {}): FakeRt {
+  const kv = new Map(Object.entries(kvInit));
+  const logs: string[] = [];
+  const r: RliCore = {
+    installationParams: params,
+    logger: { log: (...a: unknown[]) => logs.push(a.map(String).join(' ')) },
+    kv: {
+      getAppValue: async (key) => (kv.has(key) ? { key, value: kv.get(key) } : null),
+      setAppValue: async ({ key, value, setIf }) => { if (setIf === 'not_exist' && kv.has(key)) return; if (setIf === 'exist' && !kv.has(key)) return; kv.set(key, value); },
+      deleteAppValue: async (key) => { kv.delete(key); },
+    },
+  };
+  return { r, kv, logs };
+}
+/** Installation params as the platform passes them: the secure key as `{ key, value }`. */
+const params = (o: Record<string, unknown> = {}) => ({ refoldApiKey: { key: 'refoldApiKey', value: KEY }, refoldBaseUrl: fake.base, refoldLinkedAccountId: ACCOUNT, ...o });
+const ctx = (accountId?: string | number) => (accountId === undefined ? {} : { installation: { productAccountId: accountId } });
+const call = (rt: FakeRt, method: string, p: string, body?: unknown, context: unknown = ctx('42')) =>
+  jiraApi(rt.r, { payload: { method, path: p, ...(body !== undefined ? { body } : {}) }, context } as RliArgs) as Promise<{ status: number; body: any }>;
+const errorOf = (res: { body: any }) => res.body.errors[0];
+
+describe('jiraApi: the Mappings tab routes', () => {
+  it('GET mapping-config creates the config, stores its id in kv (jira.*) and reuses it', async () => {
+    const rt = fakeR(params());
+    const a = await call(rt, 'GET', '/app/refold/jira/mapping-config');
+    expect(a.status).toBe(200);
+    expect(a.body).toMatchObject({ mode: 'live', found: true, configId: ACCOUNT, resolvedBy: 'created', project: { id: PROJECT_ID } });
+    expect(rt.kv.get('jira.refold-jira-mapping-config')).toMatchObject({ baseUrl: fake.base, linkedAccountId: ACCOUNT, projectId: PROJECT_ID, configId: ACCOUNT });
+    expect((await call(rt, 'GET', '/app/refold/jira/mapping-config')).body.resolvedBy).toBe('stored');
+  });
+
+  it('structure, spaces, work types; POST structure validates then saves', async () => {
+    const rt = fakeR(params());
+    const st = await call(rt, 'GET', '/app/refold/jira/structure');
+    expect(st.status).toBe(200);
+    expect(st.body).toMatchObject({ configId: ACCOUNT, saved: { space: '', project: '', phase: '', task: '', subtask: '' }, missing: [] });
+    expect(await call(rt, 'GET', '/app/refold/jira/spaces')).toEqual({ status: 200, body: { data: FAKE_SPACES } });
+    const wt = await call(rt, 'GET', '/app/refold/jira/work-types?space_id=20001');
+    expect(wt.status).toBe(200);
+    expect(wt.body.spaceId).toBe('20001');
+    expect(wt.body.workTypes.map((t: any) => t.id)).toEqual(['30006', '30008', '30009', '30007']);
+    const missing = await call(rt, 'GET', '/app/refold/jira/work-types');
+    expect(missing.status).toBe(400);
+    expect(missing.body).toEqual({ errors: [{ errorCode: 'BAD_REQUEST', errorMessage: 'Bad Request: space_id is required', field: 'space_id' }] });
+
+    const saved = await call(rt, 'POST', '/app/refold/jira/structure', { space_id: '20001', project: '30006', phase: '30008', task: '30009', subtask: '30007' });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ valid: true, saved: { space: '20001', project: '30006', phase: '30008', task: '30009', subtask: '30007' } });
+    expect(fake.configs.get(ACCOUNT)!.fields[STRUCTURE_FIELD_IDS.task]).toBe('30009');
+
+    fake.opts.validate = { valid: false, errors: ['Phase must be below Project'] };
+    expect((await call(rt, 'POST', '/app/refold/jira/structure', { space_id: '20001', project: '30006', phase: '30008', task: '30009', subtask: '30007' })).body)
+      .toEqual({ valid: false, errors: ['Phase must be below Project'] });
+    expect((await call(rt, 'POST', '/app/refold/jira/structure', { space_id: '20001' })).status).toBe(400);
+  });
+
+  it('field mapping: view, options, save', async () => {
+    const rt = fakeR(params());
+    const v = await call(rt, 'GET', '/app/refold/jira/field-mapping');
+    expect(v.status).toBe(200);
+    expect(v.body).toMatchObject({ configId: ACCOUNT, spaceId: '', tabs: [], mappingDirection: 'both' });
+    const o = await call(rt, 'GET', '/app/refold/jira/field-mapping/options?level=task&space_id=20001&work_type_id=30009');
+    expect(o.status).toBe(200);
+    expect(o.body).toMatchObject({ level: 'task', mapped: true, work_type_id: '30009' });
+    expect(errorOf(await call(rt, 'GET', '/app/refold/jira/field-mapping/options?level=nope&space_id=1&work_type_id=2'))).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'level' });
+    const s = await call(rt, 'POST', '/app/refold/jira/field-mapping', { level: 'task', space_id: '20001', work_type_id: '30009', mapping_direction: 'both', rows: [{ rl: 'taskName', jira: 'summary', direction: 'both' }] });
+    expect(s.status).toBe(200);
+    expect(s.body).toMatchObject({ valid: true, saved: true, errors: [], view: { saved: { task: { version: 1, level: 'task', work_type_id: '30009' } } } });
+  });
+});
+
+describe('jiraApi: Refold applications', () => {
+  it('list, one, connect form, connect (OAuth URL), delete', async () => {
+    const rt = fakeR(params());
+    const list = await call(rt, 'GET', '/app/refold/applications');
+    expect(list).toMatchObject({ status: 200, body: { mode: 'live', linkedAccountId: ACCOUNT, data: [{ slug: 'jira', connected: true }] } });
+    expect((await call(rt, 'GET', '/app/refold/applications/jira')).body).toMatchObject({ slug: 'jira', connected_accounts: [{ connection_id: CONNECTION }] });
+    const form = await call(rt, 'GET', '/app/refold/applications/jira/connect-form?authType=oauth2');
+    expect(form).toMatchObject({ status: 200, body: { slug: 'jira', flow: 'oauth', authType: 'oauth2', fields: [{ name: 'site_name', required: true }], profiles: [{ id: 'prof_jira_shared' }] } });
+
+    const c = await call(rt, 'POST', '/app/refold/applications/jira/connect', { fields: { site_name: 'acme' }, authProfileId: 'prof_jira_shared' });
+    expect(c.status).toBe(200);
+    expect(c.body.authUrl).toMatch(/^https:\/\/auth\.fake-refold\.test\/authorize/);
+    const integrate = fake.seen.find((x) => x.path === '/api/v1/jira/integrate')!;
+    expect(integrate.body).toEqual({ pre_requisite_fields: { site_name: 'acme' }, auth_profile_id: 'prof_jira_shared' });
+    const bad = await call(rt, 'POST', '/app/refold/applications/jira/connect', { fields: { site_name: ' ' } });
+    expect(bad.status).toBe(400);
+    expect(errorOf(bad)).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'fields.site_name' });
+
+    expect(await call(rt, 'DELETE', `/app/refold/applications/jira/connections/${CONNECTION}`)).toEqual({ status: 200, body: { ok: true } });
+    const del = fake.seen.find((x) => x.method === 'DELETE')!;
+    expect(del.query).toMatchObject({ linked_account_id: ACCOUNT, connection_id: CONNECTION });
+    expect(await call(rt, 'DELETE', '/app/refold/applications/jira/connections')).toEqual({ status: 200, body: { ok: true } });
+  });
+
+  it('error mapping: invalid slug 400, Refold 404, Refold 5xx, unknown route 404', async () => {
+    const rt = fakeR(params());
+    expect(await call(rt, 'GET', '/app/refold/applications/bad%20slug')).toEqual({ status: 400, body: { errors: [{ errorCode: 'BAD_REQUEST', errorMessage: 'Bad Request: invalid application slug', field: 'slug' }] } });
+    const nf = await call(rt, 'GET', '/app/refold/applications/nope');
+    expect(nf.status).toBe(404);
+    expect(errorOf(nf)).toMatchObject({ errorCode: 'REFOLD_NOT_FOUND' });
+    fake.opts.putStatus = 500;
+    const up = await call(rt, 'POST', '/app/refold/jira/structure', { space_id: '20001', project: '30006', phase: '30008', task: '30009', subtask: '30007' });
+    expect(up.status).toBe(502);
+    expect(errorOf(up)).toMatchObject({ errorCode: 'REFOLD_ERROR', errorMessage: expect.stringContaining('boom') });
+    const notFound = { status: 404, body: { errors: [{ errorCode: 'NOT_FOUND', errorMessage: 'Not Found: Resource not found for given ID' }] } };
+    expect(await call(rt, 'GET', '/app/refold/settings')).toEqual(notFound);
+    expect(await call(rt, 'DELETE', '/app/refold/jira/structure')).toEqual(notFound);
+    expect(await call(rt, 'GET', '/app/refold/project')).toEqual(notFound);
+    const noPath = await jiraApi(rt.r, { payload: { method: 'GET' } });
+    expect(noPath.status).toBe(400);
+  });
+
+  it('no API key: 401 REFOLD_NOT_CONFIGURED; never logs or returns the key', async () => {
+    const none = fakeR(params({ refoldApiKey: { key: 'refoldApiKey', value: '' } }));
+    const r = await call(none, 'GET', '/app/refold/applications');
+    expect(r.status).toBe(401);
+    expect(errorOf(r).errorCode).toBe('REFOLD_NOT_CONFIGURED');
+    const rt = fakeR(params());
+    await call(rt, 'GET', '/app/refold/jira/mapping-config');
+    await call(rt, 'GET', '/app/rl/connection');
+    expect(rt.logs.join('\n')).not.toContain(KEY);
+    expect(JSON.stringify(await call(rt, 'GET', '/app/rl/connection'))).not.toContain(KEY);
+  });
+});
+
+describe('installation params and the linked account', () => {
+  it('unwraps a secure {key, value} param and accepts a plain string; base URL and project id or name', async () => {
+    const plain = fakeR(params({ refoldApiKey: KEY, refoldProject: PROJECT_ID }));
+    expect((await call(plain, 'GET', '/app/refold/jira/mapping-config')).body).toMatchObject({ lookup: { projectId: PROJECT_ID }, found: true });
+    expect(fake.seen.some((s) => s.headers['x-api-key'] === KEY || s.headers['api-key'] === KEY || JSON.stringify(s.headers).includes(KEY))).toBe(true);
+    const byName = fakeR(params({ refoldProject: 'No Such Project' }));
+    const nf = await call(byName, 'GET', '/app/refold/jira/structure');
+    expect(nf.status).toBe(404);
+    expect(errorOf(nf)).toMatchObject({ errorCode: 'PROJECT_NOT_FOUND', errorMessage: expect.stringContaining('No Such Project') });
+  });
+
+  it('linked account: the param, else kv refold.linkedAccountId, else rl-<account id>; none is a 400', async () => {
+    const acct = async (rt: FakeRt, context: unknown) => (await call(rt, 'GET', '/app/refold/applications', undefined, context)).body.linkedAccountId;
+    expect(await acct(fakeR(params()), ctx('42'))).toBe(ACCOUNT);
+    expect(await acct(fakeR(params({ refoldLinkedAccountId: '' }), { 'refold.linkedAccountId': 'from-kv' }), ctx('42'))).toBe('from-kv');
+    expect(await acct(fakeR(params({ refoldLinkedAccountId: '' })), ctx(42))).toBe('rl-42');
+    expect(await acct(fakeR(params({ refoldLinkedAccountId: '' })), { account: { accountId: 'a7' } })).toBe('rl-a7');
+    expect(await acct(fakeR(params({ refoldLinkedAccountId: '' })), { account: { id: 9 } })).toBe('rl-9');
+    const none = await call(fakeR(params({ refoldLinkedAccountId: '' })), 'GET', '/app/refold/applications', undefined, {});
+    expect(none).toEqual({ status: 400, body: { errors: [{ errorCode: 'BAD_REQUEST', errorMessage: NO_LINKED_ACCOUNT }] } });
+    expect((await call(fakeR(params({ refoldLinkedAccountId: '' })), 'GET', '/app/rl/connection', undefined, {})).status).toBe(400);
+  });
+});
+
+describe('app-only routes', () => {
+  it('GET /app/rl/connection: linked account, Refold state, the Jira connection and the setup', async () => {
+    const rt = fakeR(params());
+    expect(await call(rt, 'GET', '/app/rl/connection')).toEqual({ status: 200, body: {
+      linkedAccountId: ACCOUNT, refold: { configured: true, error: null },
+      jira: { status: 'connected', site: new URL(SITE_URL).host, account: 'fake-admin@acme-test.example', connectionId: CONNECTION }, setup: null,
+    } });
+    fake.opts.connected = false;
+    clearJiraCaches();
+    expect((await call(rt, 'GET', '/app/rl/connection')).body.jira).toEqual({ status: 'not_connected', site: null, account: null, connectionId: null });
+
+    const noKey = fakeR(params({ refoldApiKey: '' }));
+    expect((await call(noKey, 'GET', '/app/rl/connection')).body).toMatchObject({ refold: { configured: false, error: null }, jira: { status: 'not_connected' } });
+    const down = fakeR(params({ refoldBaseUrl: 'http://127.0.0.1:9' }));
+    const d = await call(down, 'GET', '/app/rl/connection');
+    expect(d.status).toBe(200);
+    expect(d.body.refold.configured).toBe(true);
+    expect(d.body.refold.error).toEqual(expect.any(String));
+  });
+
+  it('PUT /app/rl/setup saves kv jira.setup and returns the connection view; 400 on a bad value', async () => {
+    const rt = fakeR(params());
+    const r = await call(rt, 'PUT', '/app/rl/setup', { setup: 'per_project' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ linkedAccountId: ACCOUNT, setup: 'per_project', jira: { status: 'connected' } });
+    expect(rt.kv.get('jira.setup')).toBe('per_project');
+    expect((await call(rt, 'GET', '/app/rl/connection')).body.setup).toBe('per_project');
+    expect(await call(rt, 'PUT', '/app/rl/setup', { setup: 'both' })).toEqual({ status: 400, body: { errors: [{ errorCode: 'BAD_REQUEST', errorMessage: 'Bad Request: setup must be "single" or "per_project"', field: 'setup' }] } });
+    expect((await call(rt, 'PUT', '/app/rl/setup')).status).toBe(400);
+    expect(rt.kv.get('jira.setup')).toBe('per_project');
+  });
+});
+
+describe('lifecycle', () => {
+  it('onAppInstall upserts rl-<account id> once (udf rocketlane_account_id) and stores it; idempotent', async () => {
+    const rt = fakeR(params({ refoldLinkedAccountId: '' }));
+    const args = { context: { installation: { productAccountId: 77 } } };
+    expect(await onAppInstall(rt.r, args)).toEqual({ linkedAccountId: 'rl-77', source: 'created' });
+    expect(rt.kv.get('refold.linkedAccountId')).toBe('rl-77');
+    expect(fake.linkedAccounts.get('rl-77')).toMatchObject({ udf: { rocketlane_account_id: '77' } });
+    const upserts = () => fake.seen.filter((s) => s.method === 'PUT' && s.path === '/api/v2/public/linked-account');
+    expect(upserts()).toHaveLength(1);
+    expect(upserts()[0]!.body).toMatchObject({ account_id: 'rl-77', udf: { rocketlane_account_id: '77' } });
+    expect(await onAppInstall(rt.r, args)).toEqual({ linkedAccountId: 'rl-77', source: 'kv' });
+    expect(upserts()).toHaveLength(1);
+    // The app then uses it.
+    expect((await call(rt, 'GET', '/app/refold/applications', undefined, {})).body.linkedAccountId).toBe('rl-77');
+  });
+
+  it('onAppInstall: the param wins (no upsert); problems are reported, never thrown', async () => {
+    const withParam = fakeR(params());
+    expect(await onAppInstall(withParam.r, { context: ctx('1') })).toEqual({ linkedAccountId: ACCOUNT, source: 'param' });
+    expect(fake.seen).toHaveLength(0);
+    const noCtx = fakeR(params({ refoldLinkedAccountId: '' }));
+    expect(await onAppInstall(noCtx.r, {})).toMatchObject({ linkedAccountId: null, source: 'none' });
+    const down = fakeR(params({ refoldLinkedAccountId: '', refoldBaseUrl: 'http://127.0.0.1:9' }));
+    const res = await onAppInstall(down.r, { context: ctx('5') });
+    expect(res).toMatchObject({ linkedAccountId: null, source: 'none', error: expect.any(String) });
+    expect(down.kv.has('refold.linkedAccountId')).toBe(false);
+    expect(JSON.stringify(res) + down.logs.join('\n')).not.toContain(KEY);
+  });
+
+  it('onAppUninstall clears the app kv keys', async () => {
+    const rt = fakeR(params(), { 'refold.linkedAccountId': 'rl-1', 'jira.setup': 'single', 'jira.refold-jira-mapping-config': { configId: 'x' }, other: 1 });
+    const res = await onAppUninstall(rt.r, {});
+    expect(res.cleared).toEqual(['refold.linkedAccountId', 'jira.setup', 'jira.refold-jira-mapping-config']);
+    expect([...rt.kv.keys()]).toEqual(['other']);
+  });
+});
+
+describe('dev route POST /app/rl-app/invoke', () => {
+  let app: FastifyInstance;
+  beforeEach(async () => { app = await testApp(); });
+  afterEach(async () => { await app.close(); });
+  const invoke = async (body: unknown) => {
+    const r = await app.inject({ method: 'POST', url: '/app/rl-app/invoke', headers: { 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+    return { status: r.statusCode, body: JSON.parse(r.body) };
+  };
+
+  it('mock mode: runs jiraApi against the in-process mock, kv in the settings table', async () => {
+    const apps = await invoke({ action: 'jiraApi', payload: { method: 'GET', path: '/app/refold/applications' } });
+    expect(apps.status).toBe(200);
+    expect(apps.body).toMatchObject({ status: 200, body: { mode: 'mock' } });
+    const setup = await invoke({ action: 'jiraApi', payload: { method: 'PUT', path: '/app/rl/setup', body: { setup: 'single' } } });
+    expect(setup.body).toMatchObject({ status: 200, body: { setup: 'single', refold: { configured: true } } });
+    const { eq } = await import('drizzle-orm');
+    const { schema } = await import('../src/db/client.js');
+    const row = await app.db.query.settings.findFirst({ where: eq(schema.settings.key, 'rl-app:jira.setup') });
+    expect(row?.value).toBe('single');
+    expect(await invoke({ action: 'jiraApi', payload: { method: 'GET', path: '/nope' } })).toEqual({ status: 200, body: { status: 404, body: { errors: [{ errorCode: 'NOT_FOUND', errorMessage: 'Not Found: Resource not found for given ID' }] } } });
+    expect((await invoke({ action: 'other' })).status).toBe(400);
+  });
+
+  it('live mode: the local Refold settings become the installation (linked account from the settings)', async () => {
+    await app.inject({ method: 'PUT', url: '/app/refold/settings', headers: { 'content-type': 'application/json' }, payload: JSON.stringify({ mode: 'live', baseUrl: fake.base, apiKey: KEY, environment: 'test', linkedAccountId: ACCOUNT, linkedAccountName: 'Acme' }) });
+    const r = await invoke({ action: 'jiraApi', payload: { method: 'GET', path: '/app/refold/jira/spaces' } });
+    expect(r).toEqual({ status: 200, body: { status: 200, body: { data: FAKE_SPACES } } });
+    const c = await invoke({ action: 'jiraApi', payload: { method: 'GET', path: '/app/rl/connection' } });
+    expect(c.body.body).toMatchObject({ linkedAccountId: ACCOUNT, jira: { status: 'connected', connectionId: CONNECTION } });
+    expect(JSON.stringify(c)).not.toContain(KEY);
+  });
+});
+
+describe('bundle', () => {
+  it('esbuild bundles src/rl-app without the database; it loads with require() in a fresh Node and exports the three functions', () => {
+    const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const out = path.resolve(serverRoot, '../../rocketlane-app/server-actions/lib/jira-server.cjs');
+    execFileSync(process.execPath, [path.join(serverRoot, 'scripts/build-rl-app.mjs')], { cwd: serverRoot, stdio: 'pipe' });
+    const text = fs.readFileSync(out, 'utf8');
+    expect(text).not.toMatch(/@libsql|drizzle/);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rl-app-'));
+    try {
+      const probe = `const l = require(${JSON.stringify(out)}); const w = require(${JSON.stringify(path.resolve(serverRoot, '../../rocketlane-app/server-actions/jira-api.js'))});
+        console.log(JSON.stringify([typeof l.jiraApi, typeof l.onAppInstall, typeof l.onAppUninstall, Object.keys(w).sort()]));`;
+      const res = execFileSync(process.execPath, ['-e', probe], { cwd: dir, encoding: 'utf8' });
+      expect(JSON.parse(res)).toEqual(['function', 'function', 'function', ['jiraApi', 'onAppInstall', 'onAppUninstall']]);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
+});

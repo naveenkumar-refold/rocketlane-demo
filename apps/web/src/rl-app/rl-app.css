@@ -1,0 +1,3 @@
+/* Rocketlane app frame: the widget's iframe is the whole page, so the Jira page scrolls on its own. */
+.rl-app { min-height: 100%; background: var(--bg); }
+.rl-app .jr-proto-head { padding-top: 24px; }

@@ -15,6 +15,7 @@ import { adminApi } from './admin/index.js';
 import { setupWebhooks, faultHook } from './webhooks/index.js';
 import { refoldPlugin } from './refold/index.js';
 import { createProvider, setupIntegrations } from './integrations/index.js';
+import { rlAppDevRoutes } from './rl-app/dev-route.js';
 
 export async function buildApp(overrides: Partial<Config> = {}): Promise<FastifyInstance> {
   const config = loadConfig(overrides);
@@ -60,6 +61,8 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<Fastify
   await app.register(appApi);
   await app.register(adminApi);
   await app.register(refoldPlugin);
+  // Local harness for the Rocketlane app's jiraApi action (rocketlane-app/): same code path as the app, never in production.
+  if (process.env.NODE_ENV !== 'production') await app.register(rlAppDevRoutes);
   await setupWebhooks(app);
   await setupIntegrations(app);
 

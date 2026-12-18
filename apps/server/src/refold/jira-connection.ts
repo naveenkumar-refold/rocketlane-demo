@@ -2,28 +2,19 @@ import { eq } from 'drizzle-orm';
 import { nextId, schema, type DB } from '../db/client.js';
 import { LiveRefoldClient } from './client.js';
 import { RefoldError } from './errors.js';
-import { cached, clearJiraCaches, JIRA_SLUG } from './jira-actions.js';
+import { cached, clearJiraCaches } from './jira-actions.js';
+import { deriveJiraConnection, mockSiteOf, type RefoldJiraConnection } from './jira-connection-state.js';
 import { MockRefold } from './mock.js';
 import { loadSettingsDb } from './settings.js';
 import type { RefoldBackend, RefoldSettings } from './types.js';
 
-/** The Refold Jira connection (the connection of the linked account), and how it is reflected in `jira_connections`. */
-export interface RefoldJiraConnection {
-  connectionId: string | null;
-  site: string;
-  identifier: string;
-  profileName: string | null;
-  status: 'connected' | 'token_error';
-  connectedAt: number;
-}
+export type { RefoldJiraConnection } from './jira-connection-state.js';
 
 export function refoldClient(s: RefoldSettings, db: DB): RefoldBackend | null {
   if (s.mode === 'mock') return new MockRefold({ db });
   if (!s.apiKey) return null;
   return new LiveRefoldClient({ baseUrl: s.baseUrl, apiKey: s.apiKey });
 }
-
-const siteOf = (name: string | undefined) => (name ? (name.includes('.') ? name : `${name}.atlassian.net`) : 'jira-mock.atlassian.net');
 
 /**
  * The linked account's Jira connection, or null when it has none. Mock: `<site_name>.atlassian.net` as captured at connect.
@@ -34,30 +25,11 @@ export async function refoldJiraConnection(db: DB, settings?: RefoldSettings): P
   const s = settings ?? (await loadSettingsDb(db));
   const client = refoldClient(s, db);
   if (!client) return null;
-  const load = async () => {
-    const app = await client.getApplication(s.linkedAccountId, JIRA_SLUG);
-    const accounts = app.connected_accounts ?? [];
-    // The project config's chosen Jira connection wins when it is set (and still exists).
-    let chosen: string | null = null;
-    try {
-      const { lookupProject, getConfigOrNull } = await import('./project.js');
-      const project = await lookupProject(s, client);
-      chosen = (await getConfigOrNull(client, s.linkedAccountId, project._id, s.linkedAccountId))?.connections?.[JIRA_SLUG] ?? null;
-    } catch { /* no project / not reachable: fall back to the first active connection */ }
-    const a = (chosen ? accounts.find((c) => c.connection_id === chosen) : undefined) ?? accounts.find((c) => (c.status ?? 'active') === 'active') ?? accounts[0];
-    if (!a) return null;
-    let site: string;
-    if (s.mode === 'mock') site = siteOf(a.site_name);
-    else {
-      const { RefoldJiraBackend } = await import('./jira-backend.js');
-      site = await (await RefoldJiraBackend.create(db, s, client)).siteUrl();
-    }
-    const t = a.connectedAt ? Date.parse(a.connectedAt) : NaN;
-    return {
-      connectionId: a.connection_id ?? null, site, identifier: a.identifier ?? '', profileName: a.auth_profile_name ?? null,
-      status: (a.status ?? 'active') === 'active' ? 'connected' : 'token_error', connectedAt: Number.isNaN(t) ? Date.now() : t,
-    } as RefoldJiraConnection;
-  };
+  const load = () => deriveJiraConnection(s, client, async (a) => {
+    if (s.mode === 'mock') return mockSiteOf(a.site_name);
+    const { RefoldJiraBackend } = await import('./jira-backend.js');
+    return (await RefoldJiraBackend.create(db, s, client)).siteUrl();
+  });
   return s.mode === 'mock' ? load() : cached(`${s.baseUrl}|${s.linkedAccountId}|conn-state`, 10_000, load);
 }
 

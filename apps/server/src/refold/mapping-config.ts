@@ -1,9 +1,6 @@
-import { eq } from 'drizzle-orm';
-import { schema, type DB } from '../db/client.js';
 import { RefoldError } from './errors.js';
-import { refoldClient } from './jira-connection.js';
+import type { RefoldEnv } from './env.js';
 import { buildProjectView, getConfigOrNull, lookupProject, type RefoldProjectView } from './project.js';
-import type { RefoldSettings } from './types.js';
 
 /**
  * The Refold config behind the Jira page's Mappings tab ("One space for all projects").
@@ -19,16 +16,10 @@ export const MAPPING_CONFIG_KEY = 'refold-jira-mapping-config';
 interface Stored { baseUrl: string; linkedAccountId: string; projectId: string; configId: string; createdAt?: string }
 export interface MappingConfigView extends RefoldProjectView { resolvedBy: 'stored' | 'existing' | 'created' }
 
-async function loadStored(db: DB): Promise<Stored | null> {
-  const row = await db.query.settings.findFirst({ where: eq(schema.settings.key, MAPPING_CONFIG_KEY) });
-  return (row?.value as Stored | undefined) ?? null;
-}
-async function saveStored(db: DB, v: Stored) {
-  await db.insert(schema.settings).values({ key: MAPPING_CONFIG_KEY, value: v }).onConflictDoUpdate({ target: schema.settings.key, set: { value: v } });
-}
 
-export async function resolveMappingConfig(db: DB, s: RefoldSettings): Promise<MappingConfigView> {
-  const client = refoldClient(s, db);
+export async function resolveMappingConfig(env: RefoldEnv): Promise<MappingConfigView> {
+  const s = env.settings;
+  const client = env.client();
   if (!client) throw new RefoldError(401, 'REFOLD_NOT_CONFIGURED', 'Live mode needs a Refold Org API key. Open Configure and add one.');
   const project = await lookupProject(s, client);
   const acct = s.linkedAccountId;
@@ -37,7 +28,7 @@ export async function resolveMappingConfig(db: DB, s: RefoldSettings): Promise<M
 
   let configId: string | null = null;
   let resolvedBy: MappingConfigView['resolvedBy'] = 'stored';
-  const stored = await loadStored(db);
+  const stored = await env.store.get<Stored>(MAPPING_CONFIG_KEY);
   if (same(stored) && (await getConfigOrNull(client, acct, project._id, stored.configId))) configId = stored.configId;
 
   if (!configId) {
@@ -48,6 +39,6 @@ export async function resolveMappingConfig(db: DB, s: RefoldSettings): Promise<M
     configId = (await client.getOrCreateProjectConfig(acct, project._id, { configId: acct })).config_id || acct;
     resolvedBy = 'created';
   }
-  if (!same(stored) || stored.configId !== configId) await saveStored(db, { ...scope, configId, ...(resolvedBy === 'created' ? { createdAt: new Date().toISOString() } : {}) });
-  return { ...(await buildProjectView(db, s, configId)), resolvedBy };
+  if (!same(stored) || stored.configId !== configId) await env.store.set(MAPPING_CONFIG_KEY, { ...scope, configId, ...(resolvedBy === 'created' ? { createdAt: new Date().toISOString() } : {}) });
+  return { ...(await buildProjectView(env, configId)), resolvedBy };
 }

@@ -1,0 +1,22 @@
+{
+  "appInstallationId": 1,
+  "appId": 1,
+  "versionId": 1,
+  "iparams": {
+    "refoldBaseUrl": "https://app.refold.ai",
+    "refoldProject": "Rocketlane - Jira Integration",
+    "refoldLinkedAccountId": ""
+  },
+  "secureParams": {
+    "refoldApiKey": {
+      "key": "refoldApiKey",
+      "value": "tk_replace_me"
+    }
+  },
+  "productIdentifier": "ROCKETLANE",
+  "productAccountId": 1,
+  "createdAt": 1,
+  "isDeleted": false,
+  "disabled": false,
+  "isLatest": true
+}

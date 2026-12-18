@@ -1,8 +1,7 @@
-import type { DB } from '../db/client.js';
 import { badRequest } from '../lib/errors.js';
 import { RefoldError } from './errors.js';
 import { cached } from './jira-actions.js';
-import { refoldClient } from './jira-connection.js';
+import { needClient, type RefoldEnv } from './env.js';
 import { decodeValue, encodeValue, normaliseField, normName } from './project-model.js';
 import type { ProjectConfig, ProjectConfigField, RefoldBackend, RefoldProject, RefoldSettings } from './types.js';
 
@@ -109,13 +108,14 @@ const toField = (f: ProjectConfigField, managedBy?: string): ProjectField => ({
 });
 const errorOf = (e: unknown) => (e instanceof RefoldError ? { code: e.refoldCode as string, message: e.message } : { code: 'SERVER_ERROR', message: (e as Error).message });
 
-export async function buildProjectView(db: DB, s: RefoldSettings, requestedConfigId?: string): Promise<RefoldProjectView> {
+export async function buildProjectView(env: RefoldEnv, requestedConfigId?: string): Promise<RefoldProjectView> {
+  const s = env.settings;
   const configId = requestedConfigId || s.linkedAccountId;
   const view: RefoldProjectView = {
     mode: s.mode, lookup: { projectId: s.projectId || null, projectName: s.projectName }, found: false, project: null, configId, configExists: false, configIds: [],
     apps: [], fields: [], workflows: [], bindings: bindConcepts([], []),
   };
-  const client = refoldClient(s, db);
+  const client = env.client();
   if (!client) return { ...view, error: { code: 'REFOLD_NOT_CONFIGURED', message: 'Live mode needs a Refold Org API key. Open Configure and add one.' } };
   try {
     const project = await lookupProject(s, client);
@@ -187,16 +187,11 @@ function parseUpdate(body: unknown): ProjectConfigUpdate {
   return { configId: (b.configId as string | undefined)?.trim() || undefined, fields: b.fields as Record<string, unknown> | undefined, workflows, connections: b.connections as Record<string, string | null> | undefined };
 }
 
-function needClient(s: RefoldSettings, db: DB): RefoldBackend {
-  const client = refoldClient(s, db);
-  if (!client) throw new RefoldError(401, 'REFOLD_NOT_CONFIGURED', 'Live mode needs a Refold Org API key. Open Configure and add one.');
-  return client;
-}
-
 /** Get-or-create the config, overlay the changes on its current values, PUT the full set, and return the fresh view. */
-export async function updateProjectConfig(db: DB, s: RefoldSettings, body: unknown): Promise<RefoldProjectView> {
+export async function updateProjectConfig(env: RefoldEnv, body: unknown): Promise<RefoldProjectView> {
+  const s = env.settings;
   const upd = parseUpdate(body);
-  const client = needClient(s, db);
+  const client = needClient(env);
   const project = await lookupProject(s, client);
   const configId = upd.configId ?? s.linkedAccountId;
   const cfg = await client.getOrCreateProjectConfig(s.linkedAccountId, project._id, { configId });
@@ -219,21 +214,23 @@ export async function updateProjectConfig(db: DB, s: RefoldSettings, body: unkno
   }
   const connections = { ...cfg.connections, ...(upd.connections ?? {}) };
   await client.putProjectConfig(s.linkedAccountId, { projectId: project._id, configId, fields: cur.fields, workflows: cur.workflows, ...(Object.keys(connections).length ? { connections } : {}) });
-  return buildProjectView(db, s, configId);
+  return buildProjectView(env, configId);
 }
 
-export async function setWorkflowEnabled(db: DB, s: RefoldSettings, workflowId: string, enabled: unknown, configId?: string): Promise<RefoldProjectView> {
+export async function setWorkflowEnabled(env: RefoldEnv, workflowId: string, enabled: unknown, configId?: string): Promise<RefoldProjectView> {
+  const s = env.settings;
   if (typeof enabled !== 'boolean') throw badRequest('enabled must be true or false', 'enabled');
-  const client = needClient(s, db);
+  const client = needClient(env);
   const project = await lookupProject(s, client);
   const cid = configId || s.linkedAccountId;
   await client.getOrCreateProjectConfig(s.linkedAccountId, project._id, { configId: cid });
   await client.setProjectWorkflowEnabled(s.linkedAccountId, project._id, cid, workflowId, enabled);
-  return buildProjectView(db, s, cid);
+  return buildProjectView(env, cid);
 }
 
-export async function listProjectsView(db: DB, s: RefoldSettings, search?: string) {
-  const client = needClient(s, db);
+export async function listProjectsView(env: RefoldEnv, search?: string) {
+  const s = env.settings;
+  const client = needClient(env);
   const docs = await client.listProjects(s.linkedAccountId, { search: search?.trim() || undefined });
   return { data: docs.map((p) => ({ id: p._id, name: p.project_name, slug: p.project_slug ?? '', environment: p.environment ?? '', accessType: p.access_type ?? '', apps: p.allowed_applications ?? [] })) };
 }
