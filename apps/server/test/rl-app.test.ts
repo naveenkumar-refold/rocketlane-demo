@@ -222,6 +222,20 @@ describe('lifecycle', () => {
     expect((await call(rt, 'GET', '/app/refold/applications', undefined, {})).body.linkedAccountId).toBe('rl-77');
   });
 
+  it('without onAppInstall, the first call creates rl-<account id> in Refold and stores it; later calls do not', async () => {
+    const rt = fakeR(params({ refoldLinkedAccountId: '' }));
+    const ctxArgs = { installation: { productAccountId: 88 } };
+    const upserts = () => fake.seen.filter((s) => s.method === 'PUT' && s.path === '/api/v2/public/linked-account');
+    const first = await call(rt, 'GET', '/app/refold/applications', undefined, ctxArgs);
+    expect(first.status).toBe(200);
+    expect(first.body.linkedAccountId).toBe('rl-88');
+    expect(fake.linkedAccounts.get('rl-88')).toMatchObject({ udf: { rocketlane_account_id: '88' } });
+    expect(rt.kv.get('refold.linkedAccountId')).toBe('rl-88');
+    expect(upserts()).toHaveLength(1);
+    await call(rt, 'GET', '/app/refold/applications', undefined, ctxArgs);
+    expect(upserts()).toHaveLength(1);
+  });
+
   it('onAppInstall: the param wins (no upsert); problems are reported, never thrown', async () => {
     const withParam = fakeR(params());
     expect(await onAppInstall(withParam.r, { context: ctx('1') })).toEqual({ linkedAccountId: ACCOUNT, source: 'param' });

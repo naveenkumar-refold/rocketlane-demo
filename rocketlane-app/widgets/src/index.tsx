@@ -74,7 +74,7 @@ const statusOf = (v: Record<string, unknown>): number | undefined =>
 
 /**
  * The reply of jiraApi as the SDK hands it over can carry extra layers, depending on the runtime: the platform's
- * { response, success, errors }, an HTTP-like { status | statusCode, body } around our own { status, body }, or a JSON string.
+ * { response, success, errors } or { success, result }, an HTTP-like { status | statusCode, body } around our own { status, body }, or a JSON string.
  * Peel them until our { status, body } is left, and parse a string body.
  */
 function unwrapReply(raw: unknown): { status: number; body: unknown } | null {
@@ -83,11 +83,12 @@ function unwrapReply(raw: unknown): { status: number; body: unknown } | null {
     const status = statusOf(v);
     if (status === undefined) {
       if ('response' in v) { v = parsed(v.response); continue; }
+      if ('result' in v) { v = parsed(v.result); continue; }  // Rocketlane's runtime: { success, result }
       return null;
     }
     const body = parsed(v.body);
     // Another envelope inside the body: keep peeling.
-    if (isObj(body) && (statusOf(body) !== undefined && 'body' in body || ('response' in body && 'success' in body))) { v = body; continue; }
+    if (isObj(body) && (statusOf(body) !== undefined && 'body' in body || ('success' in body && ('response' in body || 'result' in body)))) { v = body; continue; }
     return { status, body };
   }
   return null;

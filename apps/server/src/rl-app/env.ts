@@ -101,10 +101,35 @@ export interface EnvOptions {
 
 export const liveClient = (s: RefoldSettings): RefoldBackend | null => (s.apiKey ? new LiveRefoldClient({ baseUrl: s.baseUrl, apiKey: s.apiKey }) : null);
 
-/** The RefoldEnv of an installation. Throws 400 when no linked account can be found. */
+/**
+ * Creates (or updates: PUT is an upsert) the Refold linked account `rl-<Rocketlane account id>` with udf rocketlane_account_id, then
+ * stores its id in kv `refold.linkedAccountId` (only if not there yet). Used by onAppInstall, and by the server action when nothing is
+ * stored yet, e.g. because the install event never reached the app or failed. Throws the Refold error.
+ */
+export async function ensureLinkedAccount(r: RliCore, client: RefoldBackend, rocketlaneAccount: string, name?: string): Promise<string> {
+  const id = derivedLinkedAccountId(rocketlaneAccount);
+  await client.upsertLinkedAccount(id, name || `Rocketlane account ${rocketlaneAccount}`, { udf: { rocketlane_account_id: rocketlaneAccount } });
+  await kvSet(r, KV.linkedAccountId, id, 'not_exist');
+  log(r, `Refold linked account ${id} ready`);
+  return id;
+}
+
+/**
+ * The RefoldEnv of an installation. Throws 400 when no linked account can be found. With no linked account stored yet, it first
+ * makes sure `rl-<account id>` exists in Refold (see ensureLinkedAccount); if that fails the request goes on and Refold's own error
+ * (e.g. "could not find the resource: Linked Account") reaches the screen.
+ */
 export async function envFrom(r: RliCore, args: RliArgs | undefined, o: EnvOptions = {}): Promise<RefoldEnv> {
   const la = await resolveLinkedAccount(r, args);
   if (!la) throw new RlError(400, 'BAD_REQUEST', NO_LINKED_ACCOUNT);
   const settings = settingsFrom(r, la.id, o.mode);
-  return { settings, client: o.client ?? (() => liveClient(settings)), store: kvStore(r) };
+  const client = o.client ?? (() => liveClient(settings));
+  if (la.source === 'derived') {
+    const backend = client();
+    if (backend) {
+      try { await ensureLinkedAccount(r, backend, rocketlaneAccountId(args)); }
+      catch (e) { log(r, `Could not create the Refold linked account ${la.id}: ${(e as Error)?.message ?? String(e)}`); }
+    }
+  }
+  return { settings, client, store: kvStore(r) };
 }

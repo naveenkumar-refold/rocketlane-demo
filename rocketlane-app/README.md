@@ -99,6 +99,8 @@ account ID".
 - `onAppInstall`: without `refoldLinkedAccountId`, upserts the Refold linked account `rl-<account id>` (`PUT /api/v2/public/linked-account`,
   `udf.rocketlane_account_id`) and stores its id in kv `refold.linkedAccountId` (set only if absent). Once stored, a reinstall does
   nothing. Problems are logged and returned, never thrown, so the install itself does not fail.
+  If nothing is stored when the server action runs (the install event did not arrive, or failed), the action creates
+  `rl-<account id>` the same way on its first call.
 - `onAppUninstall`: clears the app's kv keys (`refold.linkedAccountId`, `jira.setup`, `jira.refold-jira-mapping-config`). The Refold
   linked account, its Jira connection and its project config are kept: whether an uninstall should remove them is a product decision
   for later.
@@ -181,7 +183,7 @@ context menu (it says `top` by default), or type `Jira app` in the console filte
 | `SDK found; calling init()` | The SDK could not register the widget with the Rocketlane page (after 15 s the widget says so) |
 | `mounted`, then `jiraApi ... failed` / `unexpected reply` | The `jiraApi` server action failed; the logged reply shows why |
 | `The screen crashed:` | A bug in the screen; the stack is shown in the page |
-| `first jiraApi reply, as received:` | Shows the exact shape Rocketlane hands back for a server action (the widget peels `{ response }`, `{ status \| statusCode, body }` and JSON-string layers) |
+| `first jiraApi reply, as received:` | Shows the exact shape Rocketlane hands back for a server action (the widget peels `{ response }`, `{ success, result }`, `{ status \| statusCode, body }` and JSON-string layers) |
 
 Warnings on the Rocketlane page such as `Invalid origin 'https://s3.us-east-1.amazonaws.com' for comlink proxy` come from the host
 page, not from this app.
