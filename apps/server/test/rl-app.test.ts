@@ -146,6 +146,25 @@ describe('jiraApi: the project tab (each project its own space)', () => {
     expect(fake.seen.filter((x) => /\/execute$/.test(x.path)).every((x) => x.headers.config_id === undefined)).toBe(true);
   });
 
+  it('the link is stored under a URL-safe kv key; a storage failure does not fail Link to Jira', async () => {
+    const rt = perProject();
+    expect((await call(rt, 'POST', q('/app/rl/project/link'))).status).toBe(200);
+    const keys = [...rt.kv.keys()];
+    expect(keys).toContain(`jira.project-link.${P}`);
+    expect(keys.every((k) => /^[A-Za-z0-9._-]+$/.test(k))).toBe(true);
+
+    const P2 = '777';
+    const broken = perProject();
+    broken.r.kv!.setAppValue = async () => { throw Object.assign(new Error('Request failed with status code 400'), { response: { status: 400 } }); };
+    const res = await call(broken, 'POST', `/app/rl/project/link?rl_project=${P2}`);
+    expect(res).toMatchObject({ status: 200, body: { rlProjectId: P2, linked: true, linkedAt: null } });
+    expect(fake.configs.has(`${ACCOUNT}-project-${P2}`)).toBe(true);
+    // Elsewhere a storage failure is a readable 502, not a bare 500.
+    const setup = await call(broken, 'PUT', '/app/rl/setup', { setup: 'single' });
+    expect(setup.status).toBe(502);
+    expect(errorOf(setup).errorMessage).toContain("Rocketlane's app storage could not save");
+  });
+
   it('per-project setup off: 409 PER_PROJECT_OFF; a bad project id: 400', async () => {
     const single = fakeR(params(), { 'jira.setup': 'single' });
     expect(errorOf(await call(single, 'POST', q('/app/rl/project/link')))).toMatchObject({ errorCode: 'PER_PROJECT_OFF' });

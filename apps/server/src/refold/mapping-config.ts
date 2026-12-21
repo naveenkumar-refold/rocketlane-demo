@@ -49,7 +49,8 @@ export async function resolveMappingConfig(env: RefoldEnv): Promise<MappingConfi
 
 /** Refold config id of a Rocketlane project: unique per linked account (so per Rocketlane workspace) and project. */
 export const projectConfigId = (linkedAccountId: string, rlProjectId: string) => `${linkedAccountId}-project-${rlProjectId}`;
-const projectKey = (rlProjectId: string) => `${MAPPING_CONFIG_KEY}:project:${rlProjectId}`;
+/** Short, URL-safe store key (the Rocketlane app's kv puts keys in URLs): `project-link.<id>` (kv `jira.project-link.<id>`). */
+export const projectLinkKey = (rlProjectId: string) => `project-link.${rlProjectId}`;
 interface StoredProjectLink extends Stored { rlProjectId: string; linkedAt: string }
 
 export interface ProjectLinkView {
@@ -71,7 +72,7 @@ export async function getProjectLink(env: RefoldEnv, rlProjectId: string): Promi
   const project = await lookupProject(s, client);
   const configId = projectConfigId(s.linkedAccountId, rlProjectId);
   const cfg = await getConfigOrNull(client, s.linkedAccountId, project._id, configId);
-  const stored = await env.store.get<StoredProjectLink>(projectKey(rlProjectId));
+  const stored = await env.store.get<StoredProjectLink>(projectLinkKey(rlProjectId));
   return { rlProjectId, configId, linked: cfg !== null, linkedAt: cfg && stored?.configId === configId ? stored.linkedAt : null };
 }
 
@@ -92,10 +93,16 @@ export async function linkProject(env: RefoldEnv, rlProjectId: string): Promise<
     const connections = Object.fromEntries(Object.entries(base?.connections ?? {}).filter(([, v]) => !!v));
     await client.getOrCreateProjectConfig(acct, project._id, { configId, ...(Object.keys(connections).length ? { connections } : {}) });
   }
-  const linkedAt = new Date().toISOString();
-  const prev = await env.store.get<StoredProjectLink>(projectKey(rlProjectId));
-  if (prev?.configId !== configId) await env.store.set(projectKey(rlProjectId), { baseUrl: s.baseUrl, linkedAccountId: acct, projectId: project._id, configId, rlProjectId, linkedAt });
-  return { rlProjectId, configId, linked: true, linkedAt: prev?.configId === configId ? prev.linkedAt : linkedAt };
+  // The config in Refold is what links the project; the store only remembers when. Never fail the link over it.
+  let linkedAt: string | null = new Date().toISOString();
+  try {
+    const prev = await env.store.get<StoredProjectLink>(projectLinkKey(rlProjectId));
+    if (prev?.configId === configId) linkedAt = prev.linkedAt;
+    else await env.store.set(projectLinkKey(rlProjectId), { baseUrl: s.baseUrl, linkedAccountId: acct, projectId: project._id, configId, rlProjectId, linkedAt });
+  } catch {
+    linkedAt = null;
+  }
+  return { rlProjectId, configId, linked: true, linkedAt };
 }
 
 /** The project's config, for the Mappings / Field mapping code. 409 PROJECT_NOT_LINKED until linkProject ran. */

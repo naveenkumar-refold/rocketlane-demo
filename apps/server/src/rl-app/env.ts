@@ -48,9 +48,20 @@ export async function kvGet<T>(r: RliCore, key: string): Promise<T | null> {
     return null;
   }
 }
+/** Rocketlane's kv client puts the key in request URLs unencoded: keep keys to letters, digits, '.', '_' and '-'. */
+export const KV_KEY = /^[A-Za-z0-9._-]{1,100}$/;
 export async function kvSet(r: RliCore, key: string, value: unknown, setIf?: 'not_exist'): Promise<void> {
   if (!r?.kv) throw new RlError(500, 'SERVER_ERROR', 'Server Error: the app has no key/value store');
-  await r.kv.setAppValue({ key, value, ...(setIf ? { setIf } : {}) });
+  if (!KV_KEY.test(key)) throw new RlError(500, 'SERVER_ERROR', `Server Error: invalid app storage key "${key}"`);
+  try {
+    await r.kv.setAppValue({ key, value, ...(setIf ? { setIf } : {}) });
+  } catch (err) {
+    // An HTTP error of the platform's storage API (axios): say so, with its status, instead of a bare 500.
+    const e = err as { message?: string; response?: { status?: number } };
+    const why = e.response?.status ? `HTTP ${e.response.status}` : e.message ?? String(err);
+    log(r, `kv set ${key} failed: ${why}`);
+    throw new RlError(502, 'UPSTREAM_ERROR', `Rocketlane's app storage could not save "${key}" (${why}).`);
+  }
 }
 export async function kvDelete(r: RliCore, key: string): Promise<void> {
   if (!r?.kv) return;
