@@ -10,6 +10,8 @@ import { SkeletonBlock } from '../../../ui/Skeleton';
 import { TextInput } from '../../../ui/TextInput';
 import { useToast } from '../../../ui/Toast';
 import { AppIcon } from './AppIcon';
+// The dialog's own styles (icon size, title, form), so it looks right wherever it is used, e.g. in the Rocketlane app.
+import '../integrations.css';
 import { fetchApp, submitConnect, useConnectForm, type ConnectedAccount, type RefoldApp } from './api';
 
 const POLL_MS = 3000;
