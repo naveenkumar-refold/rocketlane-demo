@@ -157,18 +157,20 @@ when pointed at a running harness: `RL_APP_HARNESS_URL=http://localhost:5215 npx
 
 ## Making the custom app, step by step
 
-1. `npm run build:rl-app` at the repo root.
-2. `cd rocketlane-app && npm install`.
-3. `npm run build` (`rli build`). It validates the manifest, widget, server action, installation fields and event handlers, and writes
+1. Raise `version` in `index.js` (and `package.json`): Rocketlane refuses an upload whose version is not greater than the last
+   uploaded one ("Version is not greater than last uploaded version").
+2. `npm run build:rl-app` at the repo root.
+3. `cd rocketlane-app && npm install`.
+4. `npm run build` (`rli build`). It validates the manifest, widget, server action, installation fields and event handlers, and writes
    `dist/`, `rli-dist/` and `app.zip`.
-4. Upload `app.zip`. In `@rocketlane/rli` 1.7.0-beta.29 the `login`, `deploy` and `list` commands are switched off, so send
+5. Upload `app.zip`. In `@rocketlane/rli` 1.7.0-beta.29 the `login`, `deploy` and `list` commands are switched off, so send
    `app.zip` to your Rocketlane partner contact, or use a CLI version they give you where `npx rli login -t <token>` works (the
    token goes to the OS keychain, service `rli`, never into this folder) and then `npm run deploy`, which uploads `app.zip` to an
    app already registered to your developer account.
    **`app.zip` includes `.rli/installation.json`.** Put the placeholder key back in it before building a zip to upload.
-5. In Rocketlane, install the app and fill in the installation fields: your Refold API key, and the Refold linked account ID if this
+6. In Rocketlane, install the app and fill in the installation fields: your Refold API key, and the Refold linked account ID if this
    workspace should use an existing linked account (otherwise `rl-<account id>` is created).
-6. To see it before publishing: in the Rocketlane browser tab run `localStorage.setItem('rl-dev-mode', 'true')`, reload, run
+7. To see it before publishing: in the Rocketlane browser tab run `localStorage.setItem('rl-dev-mode', 'true')`, reload, run
    `npm run dev` here, and open the **Jira** item in the left navigation.
 
 ## If the widget is blank or shows an error
