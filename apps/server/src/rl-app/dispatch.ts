@@ -6,7 +6,7 @@ import { clearJiraCaches } from '../refold/jira-actions.js';
 import { deriveJiraConnection, liveSiteOf, mockSiteOf } from '../refold/jira-connection-state.js';
 import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping } from '../refold/jira-field-mapping.js';
 import { getStructure, listJiraSpaces, listJiraWorkTypes, saveStructure } from '../refold/jira-structure.js';
-import { resolveMappingConfig } from '../refold/mapping-config.js';
+import { getProjectLink, linkProject, resolveMappingConfig } from '../refold/mapping-config.js';
 import { envFrom, KV, kvGet, kvSet, log, type EnvOptions } from './env.js';
 import type { ConnectionView, JiraApiRequest, JiraApiResponse, RliArgs, RliCore, SetupMode } from './types.js';
 
@@ -17,7 +17,7 @@ import type { ConnectionView, JiraApiRequest, JiraApiResponse, RliArgs, RliCore,
  */
 
 type Query = Record<string, string>;
-interface Req { env: () => Promise<RefoldEnv>; r: RliCore; args: RliArgs | undefined; params: Record<string, string>; query: Query; body: unknown; onJiraChanged: () => Promise<void> }
+interface Req { env: () => Promise<RefoldEnv>; /** The Rocketlane project of a project-tab request (query rl_project), else null. */ rlProject: string | null; r: RliCore; args: RliArgs | undefined; params: Record<string, string>; query: Query; body: unknown; onJiraChanged: () => Promise<void> }
 interface Route { method: string; pattern: RegExp; keys: string[]; run: (q: Req) => Promise<unknown> }
 
 const routes: Route[] = [];
@@ -48,12 +48,23 @@ route('POST', '/app/refold/applications/:slug/connect', async (q) =>
 route('DELETE', '/app/refold/applications/:slug/connections/:connectionId?', async (q) => deleteConnection(await q.env(), q.params.slug, q.params.connectionId, q.onJiraChanged));
 // ---- app only
 route('GET', '/app/rl/connection', async (q) => connectionView(q));
+// ---- the project tab ("Each project connects to its own space"): rl_project in the query names the Rocketlane project
+route('GET', '/app/rl/project', async (q) => getProjectLink(await q.env(), needProject(q)));
+route('POST', '/app/rl/project/link', async (q) => linkProject(await q.env(), needProject(q)));
 route('PUT', '/app/rl/setup', async (q) => {
   const setup = (q.body as { setup?: unknown } | null)?.setup;
   if (typeof setup !== 'string' || !SETUPS.includes(setup as SetupMode)) throw badRequest('setup must be "single" or "per_project"', 'setup');
   await kvSet(q.r, KV.setup, setup);
   return connectionView(q);
 });
+
+function needProject(q: Req): string {
+  if (!q.rlProject) throw badRequest('rl_project is required', 'rl_project');
+  return q.rlProject;
+}
+/** Rocketlane project ids are numbers; allow ids up to 64 letters, digits, - and _. */
+const RL_PROJECT = /^[A-Za-z0-9_-]{1,64}$/;
+export const PER_PROJECT_OFF = 'Jira is set up once for all projects in this workspace, so projects are not linked one by one.';
 
 /** The linked account, whether Refold is usable, the Jira connection Refold holds for it, and the chosen setup. */
 async function connectionView(q: Req): Promise<ConnectionView> {
@@ -122,9 +133,18 @@ export async function jiraApi(r: RliCore, args?: RliArgs, opts: JiraApiOptions =
     return { status: 404, body: notFound().toBody() };
   }
 
+  const rlProject = query.rl_project ?? null;
+  if (rlProject !== null && !RL_PROJECT.test(rlProject)) return errorResponse(r, badRequest('rl_project must be a Rocketlane project id', 'rl_project'));
   let env: Promise<RefoldEnv> | null = null;
+  // A project-tab request works on that project's own Refold config, and only while the workspace uses per-project setup.
+  const scopedEnv = async (): Promise<RefoldEnv> => {
+    const e = await envFrom(r, args, opts);
+    if (!rlProject) return e;
+    if ((await kvGet<unknown>(r, KV.setup)) !== 'per_project') throw new RlError(409, 'PER_PROJECT_OFF', PER_PROJECT_OFF);
+    return { ...e, scope: { kind: 'project', rlProjectId: rlProject } };
+  };
   const q: Req = {
-    env: () => (env ??= envFrom(r, args, opts)), r, args, params: match.params, query, body: raw?.body,
+    env: () => (env ??= scopedEnv()), rlProject, r, args, params: match.params, query, body: raw?.body,
     onJiraChanged: opts.onJiraChanged ?? (async () => clearJiraCaches()),
   };
   try {

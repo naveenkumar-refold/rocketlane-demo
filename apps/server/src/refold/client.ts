@@ -312,8 +312,9 @@ export class LiveRefoldClient implements RefoldBackend {
   }
 
   /** POST /api/v2/public/workflow/{id}/execute with the `project_id` header (a project workflow). Runs in the background: see getExecution. */
-  async executeWorkflow(accountId: string, projectId: string, workflowId: string, payload: Record<string, unknown>): Promise<WorkflowRun> {
-    const r = await this.request<Record<string, any>>('POST', `/api/v2/public/workflow/${this.pid(workflowId)}/execute`, { headers: { ...this.acctHeaders(accountId), project_id: projectId }, body: payload });
+  async executeWorkflow(accountId: string, projectId: string, workflowId: string, payload: Record<string, unknown>, opts: { configId?: string } = {}): Promise<WorkflowRun> {
+    const headers = { ...this.acctHeaders(accountId), project_id: projectId, ...(opts.configId ? { config_id: opts.configId } : {}) };
+    const r = await this.request<Record<string, any>>('POST', `/api/v2/public/workflow/${this.pid(workflowId)}/execute`, { headers, body: payload });
     if (!r.execution_id) throw new RefoldError(502, 'REFOLD_UNAVAILABLE', 'Refold did not return an execution id');
     return { executionId: String(r.execution_id), ...('return_value' in r ? { returnValue: r.return_value } : {}), ...(r.errored ? { errored: true, error: r.execution_error } : {}) };
   }

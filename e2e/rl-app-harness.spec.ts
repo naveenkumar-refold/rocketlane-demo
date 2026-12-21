@@ -11,6 +11,8 @@ import type { Page } from '@playwright/test';
 const HARNESS = process.env.RL_APP_HARNESS_URL;
 const SHOTS = process.env.RL_APP_SHOTS;
 test.skip(!HARNESS, 'Set RL_APP_HARNESS_URL to a running rl-app harness (npm run dev:rl-app -w apps/web)');
+// The project-tab test uses the Jira connection the first test makes.
+test.describe.configure({ mode: 'serial' });
 
 /** Toasts dismissed and the tab underline settled, so the picture shows the page. */
 const shot = async (page: Page, name: string) => {
@@ -88,4 +90,50 @@ test('Rocketlane app: log in to Jira, choose one space for all projects, map the
   await app.getByRole('tab', { name: 'Field mapping', exact: true }).click();
   await expect(page.getByTestId('jira-fm-table')).toBeVisible();
   await shot(page, '4-field-mapping');
+});
+
+test('Rocketlane app, project tab: each project links to its own space and has its own mapping', async ({ page }) => {
+  const P = String(Date.now());  // a project that has never been linked
+  const NAME = 'Globex Rollout';
+  const tab = `${HARNESS}/rl-app.html?project=${P}&projectName=${encodeURIComponent(NAME)}`;
+  const workspaceBefore = (await (await invoke(page, 'GET', '/app/refold/jira/structure')).json()).body;
+
+  // One space for all projects: nothing to set up in the project
+  expect((await (await invoke(page, 'PUT', '/app/rl/setup', { setup: 'single' })).json()).status).toBe(200);
+  await page.goto(tab);
+  const app = page.getByTestId('rl-app-project-jira');
+  await expect(app.getByRole('heading', { name: 'Jira', level: 1 })).toBeVisible();
+  await expect(page.getByTestId('rl-project-shared')).toContainText('one Jira space for all projects');
+  await shot(page, '5-project-shared');
+
+  // Each project its own space: Link to Jira, then its own Mappings
+  expect((await (await invoke(page, 'PUT', '/app/rl/setup', { setup: 'per_project' })).json()).status).toBe(200);
+  await page.reload();
+  const gate = page.getByTestId('rl-project-link');
+  await expect(gate).toContainText(`Link ${NAME} to Jira`);
+  await expect(gate).toContainText('acme.atlassian.net');
+  await shot(page, '6-project-link');
+  await gate.getByRole('button', { name: 'Link to Jira' }).click();
+
+  await expect(app.getByRole('tab')).toHaveText(['Jira link', 'Mappings', 'Field mapping']);
+  await expect(app.getByRole('tab', { name: 'Mappings' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('jira-mappings')).toContainText(`How ${NAME} maps to Jira`);
+  await expect(page.getByTestId('jira-mapping-config-id')).toContainText(`-project-${P}`);
+  await pick(page, 'Jira space', 'Hello RocketLane Jira Space (SCRUM)');
+  await pick(page, 'Task work type', 'Task (level 0)');
+  await page.getByTestId('jira-mappings-save').click();
+  await expect(page.getByText('Jira space and structure saved.')).toBeVisible();
+  await shot(page, '7-project-mappings');
+
+  await app.getByRole('tab', { name: 'Field mapping', exact: true }).click();
+  await expect(page.getByTestId('jira-fm-direction')).toContainText(NAME);
+  await shot(page, '8-project-field-mapping');
+
+  await app.getByRole('tab', { name: 'Jira link', exact: true }).click();
+  await expect(page.getByTestId('rl-project-link-card')).toContainText(`-project-${P}`);
+
+  // The workspace mapping is untouched
+  const workspaceAfter = (await (await invoke(page, 'GET', '/app/refold/jira/structure')).json()).body;
+  expect(workspaceAfter.configId).toBe(workspaceBefore.configId);
+  expect(workspaceAfter.saved).toEqual(workspaceBefore.saved);
 });

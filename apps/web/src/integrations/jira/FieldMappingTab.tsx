@@ -14,6 +14,7 @@ import { Select } from '../../ui/Select';
 import { Skeleton } from '../../ui/Skeleton';
 import { useSpaces } from './MappingsTab';
 import { FieldMappingPanel, type FieldMappingDraft, type FieldMappingView } from './FieldMappingPanel';
+import { useJiraScope } from './scope';
 
 /**
  * Tab "Field mapping" (One space for all projects): one pill per level whose Work Type is a real Jira work type. Each pill's options come
@@ -31,6 +32,7 @@ const DIRECTION_HELP: Record<SyncDirection, string> = {
 const GLYPH: Record<SyncDirection, string> = { both: '⇄', rl_to_jira: '→', jira_to_rl: '←' };
 
 export function FieldMappingTab() {
+  const scope = useJiraScope();
   const qc = useQueryClient();
   const vq = useQuery({ queryKey: FIELD_MAPPING_KEY, queryFn: () => api<FieldMappingView>('/app/refold/jira/field-mapping'), retry: false, refetchOnWindowFocus: false, staleTime: Infinity });
   const v = vq.data;
@@ -83,7 +85,7 @@ export function FieldMappingTab() {
       <div className="jr-sec" data-testid="jira-fm-direction">
         <h2>Sync direction</h2>
         <div className="jr-fm-bridge">
-          <div className="jr-fm-end"><span className="jr-fm-logo"><RocketlaneMark size={20} /></span><span><small>Rocketlane</small><strong>Every project</strong></span></div>
+          <div className="jr-fm-end"><span className="jr-fm-logo"><RocketlaneMark size={20} /></span><span><small>Rocketlane</small><strong>{scope.projectName ?? 'Every project'}</strong></span></div>
           <div className="jr-fm-mid">
             <span className="jr-fm-dash" />
             <Select aria-label="Sync direction" className="jr-fm-dirdd" value={direction} onChange={setDirOverride}
@@ -107,8 +109,8 @@ export function FieldMappingTab() {
         {visible.length === 0 ? (
           <div className="jr-fm-empty" data-testid="jira-fm-empty">
             {v.tabs.length === 0
-              ? <>Set up the Jira space and structure first: no Rocketlane level is mapped to a Jira work type yet. <Link to="/settings/integrations/jira/mappings">Go to Mappings</Link></>
-              : <>None of the mapped levels has fields to map. <Link to="/settings/integrations/jira/mappings">Check the structure on Mappings</Link></>}
+              ? <>Set up the Jira space and structure first: no Rocketlane level is mapped to a Jira work type yet. <Link to={scope.mappingsPath}>Go to Mappings</Link></>
+              : <>None of the mapped levels has fields to map. <Link to={scope.mappingsPath}>Check the structure on Mappings</Link></>}
           </div>
         ) : (
           <>

@@ -3,14 +3,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowRight } from 'lucide-react';
 import {
   STRUCTURE_DEFAULTS, STRUCTURE_ROWS, resolveStructure, sortWorkTypes, structureBlockers, workTypeLabel,
-  type JiraWorkType, type StructureRow, type StructureRowState, type StructureSelection,
-} from '@rl/shared';
+  type JiraWorkType, type StructureRow, type StructureRowState, type StructureSelection, NO_WORK_ITEM } from '@rl/shared';
 import { api } from '../../api';
 import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
 import { Select, type SelectOption } from '../../ui/Select';
 import { Skeleton } from '../../ui/Skeleton';
 import { useToast } from '../../ui/Toast';
+import { useJiraScope } from './scope';
 
 /**
  * Tab "Mappings" (One space for all projects): Jira Space and Structure.
@@ -33,7 +33,9 @@ const useWorkTypes = (space: string | null) => useQuery({
 
 const RESOLVED: Record<Resolved, string> = { created: 'Created in Refold for this workspace', existing: 'Existing config in Refold', stored: 'Config in Refold' };
 const ROW_NAME: Record<StructureRow, string> = { project: 'Project', phase: 'Phase', task: 'Task', subtask: 'Subtask' };
-const withDefaults = (s: StructureSelection): StructureSelection => ({ project: s.project, phase: s.phase || STRUCTURE_DEFAULTS.phase, task: s.task, subtask: s.subtask || STRUCTURE_DEFAULTS.subtask });
+/** `d`: the rows' defaults. A project's own space (project tab) starts the Project row at "No work item": the space stands for the project. */
+const withDefaults = (s: StructureSelection, d: StructureSelection = STRUCTURE_DEFAULTS): StructureSelection => ({ project: s.project || d.project, phase: s.phase || d.phase, task: s.task, subtask: s.subtask || d.subtask });
+const PROJECT_SPACE_DEFAULTS: StructureSelection = { ...STRUCTURE_DEFAULTS, project: NO_WORK_ITEM };
 const sameSel = (a: StructureSelection, b: StructureSelection) => STRUCTURE_ROWS.every((r) => a[r] === b[r]);
 
 function hint(r: StructureRowState, types: JiraWorkType[]): string {
@@ -45,6 +47,8 @@ function hint(r: StructureRowState, types: JiraWorkType[]): string {
 }
 
 export function MappingsTab() {
+  const scope = useJiraScope();
+  const defaults = scope.projectName ? PROJECT_SPACE_DEFAULTS : STRUCTURE_DEFAULTS;
   const sq = useStructure();
   const spacesQ = useSpaces();
   const qc = useQueryClient();
@@ -53,14 +57,14 @@ export function MappingsTab() {
 
   // The form: the space and the four rows, starting from the saved values (re-applied after every load or save).
   const [space, setSpace] = useState<string | null>(null);
-  const [sel, setSel] = useState<StructureSelection>(STRUCTURE_DEFAULTS);
+  const [sel, setSel] = useState<StructureSelection>(defaults);
   const [reselect, setReselect] = useState<Set<StructureRow>>(new Set());
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (!v) return;
     setSpace(v.saved.space || null);
-    setSel(withDefaults(v.saved));
+    setSel(withDefaults(v.saved, defaults));
     setReselect(new Set());
     setErrors([]);
   }, [v]);
@@ -79,7 +83,7 @@ export function MappingsTab() {
   const changeSpace = (next: string) => {
     if (next === space) return;
     setSpace(next);
-    setSel(STRUCTURE_DEFAULTS);       // the Structure reloads for the new space and starts over
+    setSel(defaults);       // the Structure reloads for the new space and starts over
     setReselect(new Set());
     setErrors([]);
   };
@@ -102,7 +106,7 @@ export function MappingsTab() {
   const rows = resolved?.rows ?? null;
   const blockers = rows ? structureBlockers(rows) : [];
   const noTask = rows?.find((r) => r.row === 'task')?.allowed.length === 0;
-  const savedSel = withDefaults(v.saved);
+  const savedSel = withDefaults(v.saved, defaults);
   const dirty = (space ?? '') !== v.saved.space || !sameSel(sel, savedSel);
   const canSave = !!space && !!types && !wq.isError && blockers.length === 0 && v.missing.length === 0 && dirty && !saving;
   const spaceName = spacesQ.data?.find((x) => x.value === space)?.name ?? space ?? '';
@@ -132,7 +136,10 @@ export function MappingsTab() {
     <div className="jr-proto" data-testid="jira-mappings">
       <div className="jr-sec">
         <h2>Mappings</h2>
-        <p className="jr-lead">How every project maps to Jira: the space and the structure. Saved in the Refold project <b>{v.projectName}</b>.</p>
+        <p className="jr-lead">
+          {scope.projectName ? <>How <b>{scope.projectName}</b> maps to Jira: its own space and structure.</> : 'How every project maps to Jira: the space and the structure.'}
+          {' '}Saved in the Refold project <b>{v.projectName}</b>.
+        </p>
         <p className="jr-cfg-line" data-testid="jira-mapping-config-id">
           <span className="jr-cfg-tag" data-resolved={v.resolvedBy}>{RESOLVED[v.resolvedBy]}</span>
           <span className="jr-muted">Config ID</span> <code>{v.configId}</code>
@@ -147,7 +154,7 @@ export function MappingsTab() {
       {/* Section 1: Jira space */}
       <div className="jr-sec" data-testid="jira-space-section">
         <h3 className="jr-h3">Jira space</h3>
-        <p className="jr-lead">Every linked project writes to this space.</p>
+        <p className="jr-lead">{scope.projectName ? `${scope.projectName}’s work is created and synced in this space.` : 'Every linked project writes to this space.'}</p>
         {spacesQ.isError
           ? <Banner tone="danger" icon={<AlertCircle size={16} />}>Could not load the Jira spaces. {(spacesQ.error as Error).message} <button type="button" className="jr-link" onClick={() => void spacesQ.refetch()}>Try again</button></Banner>
           : (

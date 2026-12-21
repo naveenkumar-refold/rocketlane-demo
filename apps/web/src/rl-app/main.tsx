@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { setApiTransport, type ApiRequest, type ApiResponse } from '../api';
 import { ToastProvider } from '../ui/Toast';
 import { BASE, JiraSettingsApp } from './JiraSettingsApp';
+import { PROJECT_BASE, ProjectJiraApp } from './ProjectJiraApp';
 import '../tokens.css';
 import '../screens/core.css';
 import '../integrations/jira/jira.css';
@@ -20,6 +21,18 @@ export interface MountOptions {
   notify?: (type: NotifyType, message: string) => void;
   user?: unknown;
   account?: unknown;
+  /** Set in the project tab: that project's own Jira link and mapping. Absent: the workspace Jira settings page (left nav). */
+  project?: { id: string; name?: string };
+}
+
+/** Project-scoped requests carry the Rocketlane project (rl_project); the connection and Refold application calls stay workspace-wide. */
+const PROJECT_SCOPED = /^\/app\/(refold\/jira\/|rl\/project(\/|\?|$))/;
+export function withProject(invoke: MountOptions['invoke'], projectId: string): MountOptions['invoke'] {
+  return (req) => {
+    if (!PROJECT_SCOPED.test(req.path)) return invoke(req);
+    const sep = req.path.includes('?') ? '&' : '?';
+    return invoke({ ...req, path: `${req.path}${sep}rl_project=${encodeURIComponent(projectId)}` });
+  };
 }
 
 /**
@@ -51,7 +64,8 @@ class CrashBoundary extends Component<{ children: ReactNode }, { error: Error | 
 
 /** Mount the Jira settings screen into `el`. Returns a function that unmounts it and clears the API transport. */
 export function mount(el: HTMLElement, opts: MountOptions): () => void {
-  setApiTransport(opts.invoke);
+  const project = opts.project;
+  setApiTransport(project ? withProject(opts.invoke, project.id) : opts.invoke);
   const qc = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false } } });
   const root = ReactDOM.createRoot(el);
   root.render(
@@ -59,8 +73,8 @@ export function mount(el: HTMLElement, opts: MountOptions): () => void {
       <CrashBoundary>
       <QueryClientProvider client={qc}>
         <ToastProvider notify={opts.notify}>
-          <MemoryRouter initialEntries={[BASE]}>
-            <JiraSettingsApp />
+          <MemoryRouter initialEntries={[project ? PROJECT_BASE : BASE]}>
+            {project ? <ProjectJiraApp projectName={project.name || `Project ${project.id}`} /> : <JiraSettingsApp />}
           </MemoryRouter>
         </ToastProvider>
       </QueryClientProvider>

@@ -70,7 +70,7 @@ function ConnectedSection({ view, rf, onSaved, banner }: { view: RlConnectionVie
       <SetupChoice value={setup} onChange={setSetup} />
       {setup === 'per_project' && (
         <Banner tone="info" icon={<span />}>
-          <span data-testid="rl-app-per-project-note">Each project sets up its own Jira space and mapping on that project’s Jira tab. That per-project set-up isn’t part of this version of the app yet.</span>
+          <span data-testid="rl-app-per-project-note">Each project sets up its own Jira space and mapping: open the project and use its <b>Jira</b> tab, then <b>Link to Jira</b>. Projects use this Jira connection.</span>
         </Banner>
       )}
       <div className="jr-divider" role="separator" />

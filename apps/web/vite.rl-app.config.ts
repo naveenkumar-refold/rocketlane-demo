@@ -21,6 +21,8 @@ export interface MountOptions {
   notify?: (type: NotifyType, message: string) => void;
   user?: unknown;
   account?: unknown;
+  /** The project tab: that project's own Jira link and mapping. */
+  project?: { id: string; name?: string };
 }
 export declare function mount(el: HTMLElement, opts: MountOptions): () => void;
 /** Sets window.React / window.ReactDOM for Rocketlane's rl-ui.js; call before rliSdk.init(). */
