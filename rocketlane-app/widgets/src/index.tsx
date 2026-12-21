@@ -12,7 +12,7 @@ interface RliClient {
   };
   interface?: { show: (element: string, options: Record<string, unknown>) => Promise<unknown> };
 }
-interface RliSdkGlobal { init: (options: Record<string, never>) => Promise<RliClient> }
+interface RliSdkGlobal { init: (options: { loadUiAssets?: boolean }) => Promise<RliClient> }
 
 const INIT_TIMEOUT_MS = 15_000;
 const root = document.getElementById('root') as HTMLElement;
@@ -26,6 +26,17 @@ function showFatal(where: string, e: unknown) {
   if (mounted && root.childElementCount > 0) return;  // the screen is up; the error was logged only
   showState(`The Jira app stopped (${where}): ${messageOf(e)}`, true);
 }
+// Backstop in case an SDK version loads rl-ui.js anyway: drop its global stylesheets (ids rl-ui-css, rl-ui-host-css) as they appear.
+const RL_UI_STYLES = ['rl-ui-css', 'rl-ui-host-css'];
+const dropRlUiStyles = () => {
+  for (const id of RL_UI_STYLES) {
+    const el = document.getElementById(id);
+    if (el) { el.remove(); log(`removed Rocketlane UI stylesheet #${id}`); }
+  }
+};
+dropRlUiStyles();
+new MutationObserver(dropRlUiStyles).observe(document.head, { childList: true });
+
 window.addEventListener('error', (ev) => showFatal('script error', ev.error ?? ev.message));
 window.addEventListener('unhandledrejection', (ev) => showFatal('unhandled promise', ev.reason));
 
@@ -64,6 +75,37 @@ async function readContext(client: RliClient, key: string): Promise<unknown> {
   } catch { return undefined; }
 }
 
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const parsed = (v: unknown): unknown => {
+  if (typeof v !== 'string') return v;
+  try { return JSON.parse(v); } catch { return v; }
+};
+const statusOf = (v: Record<string, unknown>): number | undefined =>
+  typeof v.status === 'number' ? v.status : typeof v.statusCode === 'number' ? v.statusCode : undefined;
+
+/**
+ * The reply of jiraApi as the SDK hands it over can carry extra layers, depending on the runtime: the platform's
+ * { response, success, errors } or { success, result }, an HTTP-like { status | statusCode, body } around our own { status, body }, or a JSON string.
+ * Peel them until our { status, body } is left, and parse a string body.
+ */
+function unwrapReply(raw: unknown): { status: number; body: unknown } | null {
+  let v = parsed(raw);
+  for (let i = 0; i < 6 && isObj(v); i++) {
+    const status = statusOf(v);
+    if (status === undefined) {
+      if ('response' in v) { v = parsed(v.response); continue; }
+      if ('result' in v) { v = parsed(v.result); continue; }  // Rocketlane's runtime: { success, result }
+      return null;
+    }
+    const body = parsed(v.body);
+    // Another envelope inside the body: keep peeling.
+    if (isObj(body) && (statusOf(body) !== undefined && 'body' in body || ('success' in body && ('response' in body || 'result' in body)))) { v = body; continue; }
+    return { status, body };
+  }
+  return null;
+}
+let loggedShape = false;
+
 const messageOf = (e: unknown): string => {
   if (!e) return 'The jiraApi server action failed.';
   if (typeof e === 'string') return e;
@@ -80,7 +122,9 @@ async function start() {
   try {
     const s = await waitForSdk(deadline);
     log('SDK found; calling init()');
-    client = await withTimeout(s.init({}), deadline - Date.now(), 'The Rocketlane SDK did not initialise in time.');
+    // loadUiAssets: false — this app does not use Rocketlane's UI kit (rl-ui.js). Loading it injects a global stylesheet whose
+    // reset overrides ours (transparent buttons, resized images). Notifications go to the host page and do not need it.
+    client = await withTimeout(s.init({ loadUiAssets: false }), deadline - Date.now(), 'The Rocketlane SDK did not initialise in time.');
     log('SDK initialised');
   } catch (e) {
     console.error('[Jira app] SDK start failed', e);
@@ -107,9 +151,12 @@ async function start() {
       }
       const platformError = () => messageOf(resp?.errors?.[0]?.message ?? resp?.error);
       if (resp && resp.success === false) throw new Error(platformError());
-      // Some SDK builds answer the raw result on the async path instead of { response, success }.
-      const out = (resp && typeof resp === 'object' && 'response' in resp ? resp.response : resp) as ApiResponse | null;
-      if (!out || typeof out !== 'object' || typeof out.status !== 'number' || !('body' in out)) {
+      if (!loggedShape) {
+        loggedShape = true;
+        log('first jiraApi reply, as received:', JSON.stringify(resp)?.slice(0, 600));
+      }
+      const out = unwrapReply(resp) as ApiResponse | null;
+      if (!out) {
         console.error('[Jira app] jiraApi', req.method, req.path, 'unexpected reply', resp);
         throw new Error(resp?.errors?.length || resp?.error ? platformError() : 'The jiraApi server action returned an unexpected response.');
       }

@@ -11,6 +11,15 @@ export interface RlConnectionView {
 }
 
 export const CONNECTION_KEY = ['rl-app', 'connection'];
-export const getConnection = () => api<RlConnectionView>('/app/rl/connection');
+/** The connection reply drives the whole app: check its shape, so an unexpected reply is a readable error, not a crash. */
+function checkView(v: unknown): RlConnectionView {
+  const o = v as Partial<RlConnectionView> | null;
+  if (!o || typeof o !== 'object' || !o.refold || typeof o.refold !== 'object' || !o.jira || typeof o.jira !== 'object') {
+    const shape = typeof v === 'string' ? `text "${v.slice(0, 120)}"` : JSON.stringify(v)?.slice(0, 200);
+    throw new Error(`The app's server action returned an unexpected connection reply: ${shape}`);
+  }
+  return o as RlConnectionView;
+}
+export const getConnection = async () => checkView(await api<unknown>('/app/rl/connection'));
 export const useRlConnection = () => useQuery({ queryKey: CONNECTION_KEY, queryFn: getConnection, retry: false });
-export const saveSetup = (setup: SetupMode) => api<RlConnectionView>('/app/rl/setup', { method: 'PUT', json: { setup } });
+export const saveSetup = async (setup: SetupMode) => checkView(await api<unknown>('/app/rl/setup', { method: 'PUT', json: { setup } }));

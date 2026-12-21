@@ -99,6 +99,8 @@ account ID".
 - `onAppInstall`: without `refoldLinkedAccountId`, upserts the Refold linked account `rl-<account id>` (`PUT /api/v2/public/linked-account`,
   `udf.rocketlane_account_id`) and stores its id in kv `refold.linkedAccountId` (set only if absent). Once stored, a reinstall does
   nothing. Problems are logged and returned, never thrown, so the install itself does not fail.
+  If nothing is stored when the server action runs (the install event did not arrive, or failed), the action creates
+  `rl-<account id>` the same way on its first call.
 - `onAppUninstall`: clears the app's kv keys (`refold.linkedAccountId`, `jira.setup`, `jira.refold-jira-mapping-config`). The Refold
   linked account, its Jira connection and its project config are kept: whether an uninstall should remove them is a product decision
   for later.
@@ -155,18 +157,20 @@ when pointed at a running harness: `RL_APP_HARNESS_URL=http://localhost:5215 npx
 
 ## Making the custom app, step by step
 
-1. `npm run build:rl-app` at the repo root.
-2. `cd rocketlane-app && npm install`.
-3. `npm run build` (`rli build`). It validates the manifest, widget, server action, installation fields and event handlers, and writes
+1. Raise `version` in `index.js` (and `package.json`): Rocketlane refuses an upload whose version is not greater than the last
+   uploaded one ("Version is not greater than last uploaded version").
+2. `npm run build:rl-app` at the repo root.
+3. `cd rocketlane-app && npm install`.
+4. `npm run build` (`rli build`). It validates the manifest, widget, server action, installation fields and event handlers, and writes
    `dist/`, `rli-dist/` and `app.zip`.
-4. Upload `app.zip`. In `@rocketlane/rli` 1.7.0-beta.29 the `login`, `deploy` and `list` commands are switched off, so send
+5. Upload `app.zip`. In `@rocketlane/rli` 1.7.0-beta.29 the `login`, `deploy` and `list` commands are switched off, so send
    `app.zip` to your Rocketlane partner contact, or use a CLI version they give you where `npx rli login -t <token>` works (the
    token goes to the OS keychain, service `rli`, never into this folder) and then `npm run deploy`, which uploads `app.zip` to an
    app already registered to your developer account.
    **`app.zip` includes `.rli/installation.json`.** Put the placeholder key back in it before building a zip to upload.
-5. In Rocketlane, install the app and fill in the installation fields: your Refold API key, and the Refold linked account ID if this
+6. In Rocketlane, install the app and fill in the installation fields: your Refold API key, and the Refold linked account ID if this
    workspace should use an existing linked account (otherwise `rl-<account id>` is created).
-6. To see it before publishing: in the Rocketlane browser tab run `localStorage.setItem('rl-dev-mode', 'true')`, reload, run
+7. To see it before publishing: in the Rocketlane browser tab run `localStorage.setItem('rl-dev-mode', 'true')`, reload, run
    `npm run dev` here, and open the **Jira** item in the left navigation.
 
 ## If the widget is blank or shows an error
@@ -181,6 +185,7 @@ context menu (it says `top` by default), or type `Jira app` in the console filte
 | `SDK found; calling init()` | The SDK could not register the widget with the Rocketlane page (after 15 s the widget says so) |
 | `mounted`, then `jiraApi ... failed` / `unexpected reply` | The `jiraApi` server action failed; the logged reply shows why |
 | `The screen crashed:` | A bug in the screen; the stack is shown in the page |
+| `first jiraApi reply, as received:` | Shows the exact shape Rocketlane hands back for a server action (the widget peels `{ response }`, `{ success, result }`, `{ status \| statusCode, body }` and JSON-string layers) |
 
 Warnings on the Rocketlane page such as `Invalid origin 'https://s3.us-east-1.amazonaws.com' for comlink proxy` come from the host
 page, not from this app.

@@ -1,3 +1,13 @@
 /* Rocketlane app frame: the widget's iframe is the whole page, so the Jira page scrolls on its own. */
 .rl-app { min-height: 100%; background: var(--bg); }
 .rl-app .jr-proto-head { padding-top: 24px; }
+
+/* Inside Rocketlane the page may get host stylesheets with a global reset (svg { height: auto; display: block } and the like).
+   Keep the brand marks at the size their width/height attributes give them. */
+.rl-app .jr-logo svg, .rl-app .jr-fm-logo svg { width: 20px; height: 20px; max-width: none; flex: none; display: block; }
+.rl-app .jr-hero-logo svg { width: 40px; height: 40px; max-width: none; flex: none; display: block; }
+
+/* Rocketlane's UI kit (rl-ui.js) declares --accent, --border, --primary and --secondary on :root as bare HSL triplets
+   ("210 40% 96.1%"), which are not colours here: with them, buttons that use var(--accent) went transparent. The app no longer
+   loads rl-ui.js, and :root:root keeps our values ahead of any host stylesheet that still declares them. */
+:root:root { --accent: #5b5bd6; --border: #e6e8ec; --primary: var(--accent); --secondary: #fff; }

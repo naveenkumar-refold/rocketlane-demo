@@ -1,6 +1,6 @@
 import { RefoldError } from '../refold/errors.js';
 import {
-  derivedLinkedAccountId, KV, kvDelete, kvGet, kvSet, liveClient, log, param, PARAMS, rocketlaneAccountId, settingsFrom, STORE_KEYS, STORE_PREFIX,
+  derivedLinkedAccountId, ensureLinkedAccount, KV, kvDelete, kvGet, liveClient, log, param, PARAMS, rocketlaneAccountId, settingsFrom, STORE_KEYS, STORE_PREFIX,
 } from './env.js';
 import type { RliArgs, RliCore } from './types.js';
 
@@ -26,9 +26,7 @@ export async function onAppInstall(r: RliCore, args?: RliArgs): Promise<InstallR
     const client = liveClient(s);
     if (!client) return { linkedAccountId: null, source: 'none', error: 'No Refold API key' };
     const name = String(args?.context?.account?.name ?? args?.context?.account?.accountName ?? `Rocketlane account ${acct}`);
-    await client.upsertLinkedAccount(id, name, { udf: { rocketlane_account_id: acct } });
-    await kvSet(r, KV.linkedAccountId, id, 'not_exist');
-    log(r, `onAppInstall: Refold linked account ${id} ready`);
+    await ensureLinkedAccount(r, client, acct, name);
     return { linkedAccountId: id, source: 'created' };
   } catch (e) {
     const msg = e instanceof RefoldError ? e.message : (e as Error)?.message ?? String(e);
