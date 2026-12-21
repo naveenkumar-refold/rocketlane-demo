@@ -51,6 +51,7 @@ export const MOCK_PROJECT_FIELDS = [
   fdef(7, 'Sync comments', 'boolean'),
   fdef(8, 'Project Work Type'), fdef(9, 'Phase Work Type'), fdef(10, 'Task Work Type'), fdef(11, 'Subtask Work Type'),
   fdef(12, 'Project Field Mapping', 'json'), fdef(13, 'Phase Field Mapping', 'json'), fdef(14, 'Task Field Mapping', 'json'), fdef(15, 'Subtask Field Mapping', 'json'),
+  fdef(16, 'Jira Setup', 'select', { possible_options: [{ value: 'one_space', label: 'One space for all projects' }, { value: 'per_project', label: 'Each project has its own space' }] }),
 ];
 export const MOCK_PROJECT_WORKFLOWS = [
   { id: '64dddddddddddddddddddd01', name: 'Rocketlane to Jira', description: 'Create and update Jira work items from Rocketlane', associated_app_slugs: ['rocketlane', 'jira'], fields: [fdef(21, 'Rules')] },

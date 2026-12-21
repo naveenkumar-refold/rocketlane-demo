@@ -11,7 +11,7 @@ import { clearSessionTokenCache } from '../src/refold/client.js';
 import { jiraApi, onAppInstall, onAppUninstall } from '../src/rl-app/index.js';
 import { NO_LINKED_ACCOUNT } from '../src/rl-app/env.js';
 import type { RliArgs, RliCore } from '../src/rl-app/types.js';
-import { ACCOUNT, CONNECTION, FAKE_SPACES, KEY, PROJECT_ID, SITE_URL, STRUCTURE_FIELD_IDS, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
+import { ACCOUNT, CONNECTION, FAKE_SPACES, JIRA_SETUP_FIELD_ID, KEY, PROJECT_ID, SITE_URL, STRUCTURE_FIELD_IDS, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
 
 /**
  * The Rocketlane app's server side (src/rl-app): the jiraApi dispatcher with a fake runtime `r` (in-memory kv, installation params)
@@ -165,6 +165,27 @@ describe('jiraApi: the project tab (each project its own space)', () => {
     expect(errorOf(setup).errorMessage).toContain("Rocketlane's app storage could not save");
   });
 
+  it('"Jira Setup" in Refold: Link to Jira sets per_project in the project config; an earlier link is repaired on open', async () => {
+    const rt = perProject();
+    await call(rt, 'POST', q('/app/rl/project/link'));
+    expect(fake.configs.get(PCFG)!.fields[JIRA_SETUP_FIELD_ID]).toBe('per_project');
+
+    const P3 = '888', C3 = `${ACCOUNT}-project-${P3}`;
+    await call(rt, 'POST', `/app/rl/project/link?rl_project=${P3}`);
+    fake.configs.get(C3)!.fields[JIRA_SETUP_FIELD_ID] = null;   // as linked by 0.3.1, before the field existed
+    expect((await call(rt, 'GET', `/app/rl/project?rl_project=${P3}`)).body.linked).toBe(true);
+    expect(fake.configs.get(C3)!.fields[JIRA_SETUP_FIELD_ID]).toBe('per_project');
+  });
+
+  it('the setup is read from Refold\'s "Jira Setup" (default config) before the app kv', async () => {
+    const rt = fakeR(params(), { 'jira.setup': 'single' });
+    await call(rt, 'GET', '/app/refold/jira/structure');   // creates the default config
+    fake.configs.get(ACCOUNT)!.fields[JIRA_SETUP_FIELD_ID] = 'per_project';   // changed in Refold
+    expect((await call(rt, 'GET', '/app/rl/connection')).body.setup).toBe('per_project');
+    expect(rt.kv.get('jira.setup')).toBe('per_project');
+    expect((await call(rt, 'GET', q('/app/rl/project'))).status).toBe(200);
+  });
+
   it('per-project setup off: 409 PER_PROJECT_OFF; a bad project id: 400', async () => {
     const single = fakeR(params(), { 'jira.setup': 'single' });
     expect(errorOf(await call(single, 'POST', q('/app/rl/project/link')))).toMatchObject({ errorCode: 'PER_PROJECT_OFF' });
@@ -280,7 +301,11 @@ describe('app-only routes', () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ linkedAccountId: ACCOUNT, setup: 'per_project', jira: { status: 'connected' } });
     expect(rt.kv.get('jira.setup')).toBe('per_project');
+    expect(fake.configs.get(ACCOUNT)!.fields[JIRA_SETUP_FIELD_ID]).toBe('per_project');   // Refold's "Jira Setup"
     expect((await call(rt, 'GET', '/app/rl/connection')).body.setup).toBe('per_project');
+    expect((await call(rt, 'PUT', '/app/rl/setup', { setup: 'single' })).body.setup).toBe('single');
+    expect(fake.configs.get(ACCOUNT)!.fields[JIRA_SETUP_FIELD_ID]).toBe('one_space');
+    await call(rt, 'PUT', '/app/rl/setup', { setup: 'per_project' });
     expect(await call(rt, 'PUT', '/app/rl/setup', { setup: 'both' })).toEqual({ status: 400, body: { errors: [{ errorCode: 'BAD_REQUEST', errorMessage: 'Bad Request: setup must be "single" or "per_project"', field: 'setup' }] } });
     expect((await call(rt, 'PUT', '/app/rl/setup')).status).toBe(400);
     expect(rt.kv.get('jira.setup')).toBe('per_project');

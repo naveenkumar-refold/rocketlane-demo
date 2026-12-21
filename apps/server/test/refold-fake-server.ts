@@ -19,6 +19,7 @@ export const PROJECT_ID = '64aaaaaaaaaaaaaaaaaaaaa1';
 export const PROJECT_NAME = 'Rocketlane - Jira Integration';
 export const FIELD_IDS = { setup_mode: '64cccccccccccccccccccc01', jira_space: '64cccccccccccccccccccc02', structure_mapping: '64cccccccccccccccccccc03', field_mappings: '64cccccccccccccccccccc04', value_mappings: '64cccccccccccccccccccc05', rocketlane_project_id: '64cccccccccccccccccccc06', sync_comments: '64cccccccccccccccccccc07' };
 export const STRUCTURE_FIELD_IDS = { project: '64cccccccccccccccccccc08', phase: '64cccccccccccccccccccc09', task: '64cccccccccccccccccccc10', subtask: '64cccccccccccccccccccc11' };
+export const JIRA_SETUP_FIELD_ID = '64cccccccccccccccccccc16';
 export const FIELD_MAPPING_FIELD_IDS = { project: '64cccccccccccccccccccc12', phase: '64cccccccccccccccccccc13', task: '64cccccccccccccccccccc14', subtask: '64cccccccccccccccccccc15' };
 /** Workflows run on demand (execute + poll the execution). */
 export const RUN_WORKFLOW_IDS = { spaces: '64dddddddddddddddddddd03', work_types: '64dddddddddddddddddddd04', validate: '64dddddddddddddddddddd05', field_options: '64dddddddddddddddddddd06', field_validate: '64dddddddddddddddddddd07' };
@@ -52,6 +53,7 @@ const FIELD_DEFS: Array<{ _id: string; name: string; type: string }> = [
   { _id: STRUCTURE_FIELD_IDS.task, name: 'Task Work Type', type: 'text' }, { _id: STRUCTURE_FIELD_IDS.subtask, name: 'Subtask Work Type', type: 'text' },
   { _id: FIELD_MAPPING_FIELD_IDS.project, name: 'Project Field Mapping', type: 'json' }, { _id: FIELD_MAPPING_FIELD_IDS.phase, name: 'Phase Field Mapping', type: 'json' },
   { _id: FIELD_MAPPING_FIELD_IDS.task, name: 'Task Field Mapping', type: 'json' }, { _id: FIELD_MAPPING_FIELD_IDS.subtask, name: 'Subtask Field Mapping', type: 'json' },
+  { _id: JIRA_SETUP_FIELD_ID, name: 'Jira Setup', type: 'select' },
 ];
 const WORKFLOW_DEFS = [
   { id: WORKFLOW_IDS_FAKE.rocketlane_to_jira, name: 'Rocketlane to Jira', rules: RULES_FIELD_IDS.rocketlane_to_jira }, { id: WORKFLOW_IDS_FAKE.jira_to_rocketlane, name: 'Jira to Rocketlane', rules: RULES_FIELD_IDS.jira_to_rocketlane },

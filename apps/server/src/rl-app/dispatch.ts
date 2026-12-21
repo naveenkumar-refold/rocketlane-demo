@@ -6,6 +6,7 @@ import { clearJiraCaches } from '../refold/jira-actions.js';
 import { deriveJiraConnection, liveSiteOf, mockSiteOf } from '../refold/jira-connection-state.js';
 import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping } from '../refold/jira-field-mapping.js';
 import { getStructure, listJiraSpaces, listJiraWorkTypes, saveStructure } from '../refold/jira-structure.js';
+import { readSetupField, writeSetupField } from '../refold/jira-setup.js';
 import { getProjectLink, linkProject, resolveMappingConfig } from '../refold/mapping-config.js';
 import { envFrom, KV, kvGet, kvSet, log, type EnvOptions } from './env.js';
 import type { ConnectionView, JiraApiRequest, JiraApiResponse, RliArgs, RliCore, SetupMode } from './types.js';
@@ -54,9 +55,33 @@ route('POST', '/app/rl/project/link', async (q) => linkProject(await q.env(), ne
 route('PUT', '/app/rl/setup', async (q) => {
   const setup = (q.body as { setup?: unknown } | null)?.setup;
   if (typeof setup !== 'string' || !SETUPS.includes(setup as SetupMode)) throw badRequest('setup must be "single" or "per_project"', 'setup');
+  // Refold's workflows read the choice from the config field "Jira Setup" (default config): save it there first, then in the app's kv.
+  const env = await q.env();
+  if (env.client() && !(await writeSetupField(env, setup as SetupMode))) log(q.r, `the Refold config has no "Jira Setup" field: the setup is kept in the app only`);
   await kvSet(q.r, KV.setup, setup);
   return connectionView(q);
 });
+
+/**
+ * The workspace's setup: the "Jira Setup" field of the linked account's default config in Refold when it holds a value (kept in kv
+ * too), else the app's kv. A kv value saved before the field existed is written to Refold. Refold being unreachable falls back to kv.
+ */
+async function currentSetup(r: RliCore, env: RefoldEnv): Promise<SetupMode | null> {
+  const stored = await kvGet<unknown>(r, KV.setup);
+  const kvMode = SETUPS.includes(stored as SetupMode) ? (stored as SetupMode) : null;
+  try {
+    const field = await readSetupField(env);
+    if (field?.value) {
+      if (field.value !== kvMode) await kvSet(r, KV.setup, field.value).catch(() => undefined);
+      return field.value;
+    }
+    if (field && kvMode) await writeSetupField(env, kvMode);
+  } catch (e) {
+    if (!(e instanceof RlError)) throw e;
+    log(r, `reading "Jira Setup" from Refold failed: ${e.message}`);
+  }
+  return kvMode;
+}
 
 function needProject(q: Req): string {
   if (!q.rlProject) throw badRequest('rl_project is required', 'rl_project');
@@ -70,12 +95,11 @@ export const PER_PROJECT_OFF = 'Jira is set up once for all projects in this wor
 async function connectionView(q: Req): Promise<ConnectionView> {
   const env = await q.env();
   const s = env.settings;
-  const stored = await kvGet<unknown>(q.r, KV.setup);
   const view: ConnectionView = {
     linkedAccountId: s.linkedAccountId,
     refold: { configured: false, error: null },
     jira: { status: 'not_connected', site: null, account: null, connectionId: null },
-    setup: SETUPS.includes(stored as SetupMode) ? (stored as SetupMode) : null,
+    setup: await currentSetup(q.r, env),
   };
   const client = env.client();
   if (!client) return view;
@@ -140,7 +164,7 @@ export async function jiraApi(r: RliCore, args?: RliArgs, opts: JiraApiOptions =
   const scopedEnv = async (): Promise<RefoldEnv> => {
     const e = await envFrom(r, args, opts);
     if (!rlProject) return e;
-    if ((await kvGet<unknown>(r, KV.setup)) !== 'per_project') throw new RlError(409, 'PER_PROJECT_OFF', PER_PROJECT_OFF);
+    if ((await currentSetup(r, e)) !== 'per_project') throw new RlError(409, 'PER_PROJECT_OFF', PER_PROJECT_OFF);
     return { ...e, scope: { kind: 'project', rlProjectId: rlProject } };
   };
   const q: Req = {

@@ -1,6 +1,7 @@
 import { RlError } from '../lib/errors.js';
 import { RefoldError } from './errors.js';
 import type { RefoldEnv } from './env.js';
+import { writeSetupField } from './jira-setup.js';
 import { buildProjectView, getConfigOrNull, lookupProject, type RefoldProjectView } from './project.js';
 
 /**
@@ -72,13 +73,16 @@ export async function getProjectLink(env: RefoldEnv, rlProjectId: string): Promi
   const project = await lookupProject(s, client);
   const configId = projectConfigId(s.linkedAccountId, rlProjectId);
   const cfg = await getConfigOrNull(client, s.linkedAccountId, project._id, configId);
+  // A project linked before its config carried "Jira Setup": set it now, so its workflow runs see per_project. Best effort on a read.
+  if (cfg) await writeSetupField(env, 'per_project', configId).catch(() => undefined);
   const stored = await env.store.get<StoredProjectLink>(projectLinkKey(rlProjectId));
   return { rlProjectId, configId, linked: cfg !== null, linkedAt: cfg && stored?.configId === configId ? stored.linkedAt : null };
 }
 
 /**
  * "Link to Jira" on a project: creates the project's own config in Refold (POST /api/v2/public/config with its config_id), carrying the
- * workspace's Jira connection over from the linked account's default config, so the project uses the connection the admin made.
+ * workspace's Jira connection over from the linked account's default config, so the project uses the connection the admin made, and
+ * sets its "Jira Setup" field to per_project.
  * Idempotent: an existing config is kept as it is.
  */
 export async function linkProject(env: RefoldEnv, rlProjectId: string): Promise<ProjectLinkView> {
@@ -93,6 +97,8 @@ export async function linkProject(env: RefoldEnv, rlProjectId: string): Promise<
     const connections = Object.fromEntries(Object.entries(base?.connections ?? {}).filter(([, v]) => !!v));
     await client.getOrCreateProjectConfig(acct, project._id, { configId, ...(Object.keys(connections).length ? { connections } : {}) });
   }
+  // Refold's workflows run with this config read "Jira Setup" from it.
+  await writeSetupField(env, 'per_project', configId);
   // The config in Refold is what links the project; the store only remembers when. Never fail the link over it.
   let linkedAt: string | null = new Date().toISOString();
   try {
