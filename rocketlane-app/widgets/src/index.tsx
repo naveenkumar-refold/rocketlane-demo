@@ -12,7 +12,7 @@ interface RliClient {
   };
   interface?: { show: (element: string, options: Record<string, unknown>) => Promise<unknown> };
 }
-interface RliSdkGlobal { init: (options: Record<string, never>) => Promise<RliClient> }
+interface RliSdkGlobal { init: (options: { loadUiAssets?: boolean }) => Promise<RliClient> }
 
 const INIT_TIMEOUT_MS = 15_000;
 const root = document.getElementById('root') as HTMLElement;
@@ -26,6 +26,17 @@ function showFatal(where: string, e: unknown) {
   if (mounted && root.childElementCount > 0) return;  // the screen is up; the error was logged only
   showState(`The Jira app stopped (${where}): ${messageOf(e)}`, true);
 }
+// Backstop in case an SDK version loads rl-ui.js anyway: drop its global stylesheets (ids rl-ui-css, rl-ui-host-css) as they appear.
+const RL_UI_STYLES = ['rl-ui-css', 'rl-ui-host-css'];
+const dropRlUiStyles = () => {
+  for (const id of RL_UI_STYLES) {
+    const el = document.getElementById(id);
+    if (el) { el.remove(); log(`removed Rocketlane UI stylesheet #${id}`); }
+  }
+};
+dropRlUiStyles();
+new MutationObserver(dropRlUiStyles).observe(document.head, { childList: true });
+
 window.addEventListener('error', (ev) => showFatal('script error', ev.error ?? ev.message));
 window.addEventListener('unhandledrejection', (ev) => showFatal('unhandled promise', ev.reason));
 
@@ -111,7 +122,9 @@ async function start() {
   try {
     const s = await waitForSdk(deadline);
     log('SDK found; calling init()');
-    client = await withTimeout(s.init({}), deadline - Date.now(), 'The Rocketlane SDK did not initialise in time.');
+    // loadUiAssets: false — this app does not use Rocketlane's UI kit (rl-ui.js). Loading it injects a global stylesheet whose
+    // reset overrides ours (transparent buttons, resized images). Notifications go to the host page and do not need it.
+    client = await withTimeout(s.init({ loadUiAssets: false }), deadline - Date.now(), 'The Rocketlane SDK did not initialise in time.');
     log('SDK initialised');
   } catch (e) {
     console.error('[Jira app] SDK start failed', e);
