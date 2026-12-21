@@ -94,6 +94,68 @@ describe('jiraApi: the Mappings tab routes', () => {
   });
 });
 
+describe('jiraApi: the project tab (each project its own space)', () => {
+  const P = '5000000291';
+  const PCFG = `${ACCOUNT}-project-${P}`;
+  const perProject = () => fakeR(params(), { 'jira.setup': 'per_project' });
+  const q = (path: string) => `${path}${path.includes('?') ? '&' : '?'}rl_project=${P}`;
+  const sel = { space_id: '20001', project: '30006', phase: '30008', task: '30009', subtask: '30007' };
+
+  it('not linked: the status says so and the Mappings routes answer 409 PROJECT_NOT_LINKED; nothing is created', async () => {
+    const rt = perProject();
+    expect(await call(rt, 'GET', q('/app/rl/project'))).toEqual({ status: 200, body: { rlProjectId: P, configId: PCFG, linked: false, linkedAt: null } });
+    const st = await call(rt, 'GET', q('/app/refold/jira/structure'));
+    expect(st.status).toBe(409);
+    expect(errorOf(st).errorCode).toBe('PROJECT_NOT_LINKED');
+    expect(fake.configs.has(PCFG)).toBe(false);
+  });
+
+  it('Link to Jira creates the project config with the workspace connection; its Mappings and Field mapping are its own', async () => {
+    const rt = perProject();
+    fake.configs.set(ACCOUNT, { fields: {}, workflows: {}, connections: { jira: CONNECTION } });
+    const linked = await call(rt, 'POST', q('/app/rl/project/link'));
+    expect(linked.status).toBe(200);
+    expect(linked.body).toMatchObject({ rlProjectId: P, configId: PCFG, linked: true, linkedAt: expect.any(String) });
+    expect(fake.configs.get(PCFG)!.connections).toEqual({ jira: CONNECTION });
+    expect((await call(rt, 'POST', q('/app/rl/project/link'))).body.linkedAt).toBe(linked.body.linkedAt);  // idempotent
+    expect((await call(rt, 'GET', q('/app/rl/project'))).body).toMatchObject({ linked: true, linkedAt: linked.body.linkedAt });
+
+    const st = await call(rt, 'GET', q('/app/refold/jira/structure'));
+    expect(st.status).toBe(200);
+    expect(st.body.configId).toBe(PCFG);
+    const saved = await call(rt, 'POST', q('/app/refold/jira/structure'), sel);
+    expect(saved.body).toMatchObject({ valid: true });
+    expect(fake.configs.get(PCFG)!.fields[STRUCTURE_FIELD_IDS.task]).toBe('30009');
+    expect(fake.configs.get(ACCOUNT)!.fields[STRUCTURE_FIELD_IDS.task]).toBeUndefined();  // the workspace config is untouched
+
+    // Its workflow runs use the project's config.
+    const runs = fake.seen.filter((x) => x.method === 'POST' && /\/workflow\/[^/]+\/execute$/.test(x.path));
+    expect(runs.length).toBeGreaterThan(0);
+    expect(runs.every((x) => x.headers.config_id === PCFG)).toBe(true);
+
+    const fm = await call(rt, 'GET', q('/app/refold/jira/field-mapping'));
+    expect(fm.body).toMatchObject({ configId: PCFG, spaceId: '20001' });
+    const fs2 = await call(rt, 'POST', q('/app/refold/jira/field-mapping'), { level: 'task', space_id: '20001', work_type_id: '30009', mapping_direction: 'both', rows: [{ rl: 'taskName', jira: 'summary', direction: 'both' }] });
+    expect(fs2.body).toMatchObject({ valid: true, saved: true, view: { configId: PCFG } });
+  });
+
+  it('workspace requests (no rl_project) still use the workspace config and send no config_id', async () => {
+    const rt = perProject();
+    expect((await call(rt, 'GET', '/app/refold/jira/structure')).body.configId).toBe(ACCOUNT);
+    await call(rt, 'GET', '/app/refold/jira/spaces');
+    expect(fake.seen.filter((x) => /\/execute$/.test(x.path)).every((x) => x.headers.config_id === undefined)).toBe(true);
+  });
+
+  it('per-project setup off: 409 PER_PROJECT_OFF; a bad project id: 400', async () => {
+    const single = fakeR(params(), { 'jira.setup': 'single' });
+    expect(errorOf(await call(single, 'POST', q('/app/rl/project/link')))).toMatchObject({ errorCode: 'PER_PROJECT_OFF' });
+    expect(errorOf(await call(fakeR(params()), 'GET', q('/app/rl/project')))).toMatchObject({ errorCode: 'PER_PROJECT_OFF' });
+    expect(fake.configs.has(PCFG)).toBe(false);
+    expect(errorOf(await call(perProject(), 'GET', '/app/rl/project?rl_project=../x'))).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'rl_project' });
+    expect(errorOf(await call(perProject(), 'GET', '/app/rl/project'))).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'rl_project' });
+  });
+});
+
 describe('jiraApi: Refold applications', () => {
   it('list, one, connect form, connect (OAuth URL), delete', async () => {
     const rt = fakeR(params());

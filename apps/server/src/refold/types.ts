@@ -164,6 +164,7 @@ export interface RefoldBackend {
   listExecutions(accountId: string, q?: { slug?: string; limit?: number }): Promise<ExecutionItem[]>;
 
   // ---- project workflows run on demand (Jira spaces, work types, structure validation)
-  executeWorkflow(accountId: string, projectId: string, workflowId: string, payload: Record<string, unknown>): Promise<WorkflowRun>;
+  /** `configId`: the config the run uses (`config_id` header); without it, Refold's default config of the linked account. */
+  executeWorkflow(accountId: string, projectId: string, workflowId: string, payload: Record<string, unknown>, opts?: { configId?: string }): Promise<WorkflowRun>;
   getExecution(accountId: string, executionId: string): Promise<ExecutionDoc>;
 }

@@ -113,6 +113,21 @@ const messageOf = (e: unknown): string => {
   return typeof m === 'string' && m ? m : JSON.stringify(e);
 };
 
+/** The widget this page is (index.js identifiers): the SDK puts it in the URL as widgetId. */
+const PROJECT_WIDGET = 'jira-project';
+const widgetId = () => new URLSearchParams(window.location.search).get('widgetId') ?? '';
+
+/** Rocketlane's project object (shape not documented): its id and name, whichever keys carry them. */
+function projectOf(raw: unknown): { id: string; name?: string } | null {
+  let v = parsed(raw);
+  for (let i = 0; i < 3 && isObj(v) && !('projectId' in v) && !('id' in v); i++) v = parsed(v.project ?? v.data ?? v.response);
+  if (!isObj(v)) return null;
+  const id = v.projectId ?? v.id;
+  const name = v.projectName ?? v.name;
+  if ((typeof id !== 'string' && typeof id !== 'number') || String(id).trim() === '') return null;
+  return { id: String(id), ...(typeof name === 'string' && name.trim() ? { name: name.trim() } : {}) };
+}
+
 async function start() {
   showState('Loading…');
   log('starting; page', window.location.origin, window.location.pathname);
@@ -134,12 +149,26 @@ async function start() {
   const userKey = client.data.dataIdentifiers?.GET_USER_DATA ?? 'user';
   const [user, account] = await Promise.all([readContext(client, userKey), readContext(client, 'account')]);
 
-  log('context read; mounting', { user: user !== undefined, account: account !== undefined });
+  let project: { id: string; name?: string } | undefined;
+  if (widgetId() === PROJECT_WIDGET) {
+    const ids = client.data.dataIdentifiers ?? {};
+    const raw = await readContext(client, ids.GET_PROJECT_DATA ?? ids.GET_PROJECT ?? 'project');
+    const p = projectOf(raw);
+    if (!p) {
+      log('project context as received:', JSON.stringify(raw)?.slice(0, 400));
+      showState('The Jira tab could not tell which project it is in. Reload the project page to try again.', true);
+      return;
+    }
+    project = p;
+  }
+
+  log('context read; mounting', { widget: widgetId() || '(none)', user: user !== undefined, account: account !== undefined, project: project?.id ?? null });
   root.innerHTML = '';
   mounted = true;
   mount(root, {
     user,
     account,
+    ...(project ? { project } : {}),
     invoke: async (req: ApiRequest): Promise<ApiResponse> => {
       // async: the Mappings / Field mapping calls run Refold workflows that can take up to ~45 s; the SDK polls for the result.
       let resp: InvokeResult | null;

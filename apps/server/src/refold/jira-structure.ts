@@ -2,7 +2,7 @@ import { badRequest } from '../lib/errors.js';
 import type { JiraWorkType, StructureSelection } from '@rl/shared';
 import { RefoldError } from './errors.js';
 import type { RefoldEnv } from './env.js';
-import { resolveMappingConfig } from './mapping-config.js';
+import { projectConfigId, resolveMappingConfig } from './mapping-config.js';
 import { lookupProject, updateProjectConfig } from './project.js';
 import { normName } from './project-model.js';
 import type { ExecutionDoc, RefoldBackend, RefoldSettings } from './types.js';
@@ -61,7 +61,7 @@ export async function callRefoldWorkflow(client: RefoldBackend, accountId: strin
 // ---------------------------------------------------------------- context
 export type WorkflowRef = { id: string; name: string };
 /** The Refold client, account and project, and the project's workflows (found by name with `find`). */
-export interface WorkflowContext { client: RefoldBackend; acct: string; projectId: string; find: (name: string) => WorkflowRef | null }
+export interface WorkflowContext { client: RefoldBackend; acct: string; projectId: string; find: (name: string) => WorkflowRef | null; configId?: string }
 
 /** Shared by the Mappings tab's steps: the project's workflows, looked up by name (normalised), so no org's ids are needed. */
 export async function workflowContext(env: RefoldEnv): Promise<WorkflowContext> {
@@ -71,7 +71,12 @@ export async function workflowContext(env: RefoldEnv): Promise<WorkflowContext> 
   const project = await lookupProject(s, client);
   const defs = await client.listProjectWorkflows(s.linkedAccountId, project._id);
   const find = (name: string) => { const w = defs.find((d) => normName(d.name) === normName(name)); return w ? { id: w.id, name: w.name } : null; };
-  return { client, acct: s.linkedAccountId, projectId: project._id, find };
+  if (!env.scope) return { client, acct: s.linkedAccountId, projectId: project._id, find };
+  // A Rocketlane project's own config: its workflow runs use that config (config_id header).
+  const configId = projectConfigId(s.linkedAccountId, env.scope.rlProjectId);
+  const scoped = Object.create(client) as RefoldBackend;
+  scoped.executeWorkflow = (a, p, w, payload, o) => client.executeWorkflow(a, p, w, payload, { ...o, configId });
+  return { client: scoped, acct: s.linkedAccountId, projectId: project._id, find, configId };
 }
 /** The named workflow, or 404 REFOLD_NOT_FOUND. */
 export function needWorkflow(ctx: WorkflowContext, name: string): WorkflowRef {

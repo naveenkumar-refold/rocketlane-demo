@@ -23,3 +23,9 @@ function checkView(v: unknown): RlConnectionView {
 export const getConnection = async () => checkView(await api<unknown>('/app/rl/connection'));
 export const useRlConnection = () => useQuery({ queryKey: CONNECTION_KEY, queryFn: getConnection, retry: false });
 export const saveSetup = async (setup: SetupMode) => checkView(await api<unknown>('/app/rl/setup', { method: 'PUT', json: { setup } }));
+
+/** GET /app/rl/project and POST /app/rl/project/link (project tab; the transport adds rl_project): the project's own Refold config. */
+export interface RlProjectLink { rlProjectId: string; configId: string; linked: boolean; linkedAt: string | null }
+export const PROJECT_LINK_KEY = ['rl-app', 'project-link'];
+export const getProjectLink = () => api<RlProjectLink>('/app/rl/project');
+export const linkProject = () => api<RlProjectLink>('/app/rl/project/link', { method: 'POST', json: {} });

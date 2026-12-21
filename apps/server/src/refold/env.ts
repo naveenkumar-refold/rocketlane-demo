@@ -17,7 +17,15 @@ export interface RefoldEnv {
   /** The Refold backend, or null when there is no API key (live mode). */
   client(): RefoldBackend | null;
   store: RefoldStore;
+  /**
+   * Whose Refold config the Mappings / Field mapping code reads and writes. Absent: the workspace-wide one ("One space for all
+   * projects"). `project`: the config of one Rocketlane project ("Each project connects to its own space"), see mapping-config.ts.
+   */
+  scope?: ConfigScope;
 }
+
+/** One Rocketlane project's own Refold config. */
+export interface ConfigScope { kind: 'project'; rlProjectId: string }
 
 export const notConfigured = () => new RefoldError(401, 'REFOLD_NOT_CONFIGURED', 'Live mode needs a Refold Org API key. Open Configure and add one.');
 

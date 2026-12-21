@@ -1,3 +1,4 @@
+import { RlError } from '../lib/errors.js';
 import { RefoldError } from './errors.js';
 import type { RefoldEnv } from './env.js';
 import { buildProjectView, getConfigOrNull, lookupProject, type RefoldProjectView } from './project.js';
@@ -18,6 +19,7 @@ export interface MappingConfigView extends RefoldProjectView { resolvedBy: 'stor
 
 
 export async function resolveMappingConfig(env: RefoldEnv): Promise<MappingConfigView> {
+  if (env.scope) return resolveProjectConfig(env, env.scope.rlProjectId);
   const s = env.settings;
   const client = env.client();
   if (!client) throw new RefoldError(401, 'REFOLD_NOT_CONFIGURED', 'Live mode needs a Refold Org API key. Open Configure and add one.');
@@ -41,4 +43,68 @@ export async function resolveMappingConfig(env: RefoldEnv): Promise<MappingConfi
   }
   if (!same(stored) || stored.configId !== configId) await env.store.set(MAPPING_CONFIG_KEY, { ...scope, configId, ...(resolvedBy === 'created' ? { createdAt: new Date().toISOString() } : {}) });
   return { ...(await buildProjectView(env, configId)), resolvedBy };
+}
+
+// ---------------------------------------------------------------- one Rocketlane project's own config ("Each project connects to its own space")
+
+/** Refold config id of a Rocketlane project: unique per linked account (so per Rocketlane workspace) and project. */
+export const projectConfigId = (linkedAccountId: string, rlProjectId: string) => `${linkedAccountId}-project-${rlProjectId}`;
+const projectKey = (rlProjectId: string) => `${MAPPING_CONFIG_KEY}:project:${rlProjectId}`;
+interface StoredProjectLink extends Stored { rlProjectId: string; linkedAt: string }
+
+export interface ProjectLinkView {
+  rlProjectId: string;
+  /** The project's Refold config id (whether or not it exists yet). */
+  configId: string;
+  /** Linked: the project's config exists in Refold. */
+  linked: boolean;
+  linkedAt: string | null;
+}
+
+export const PROJECT_NOT_LINKED = 'This project is not linked to Jira yet. Use Link to Jira first.';
+
+/** Whether the project has its own config in Refold yet. Reads only; never creates. */
+export async function getProjectLink(env: RefoldEnv, rlProjectId: string): Promise<ProjectLinkView> {
+  const s = env.settings;
+  const client = env.client();
+  if (!client) throw new RefoldError(401, 'REFOLD_NOT_CONFIGURED', 'This installation has no Refold API key.');
+  const project = await lookupProject(s, client);
+  const configId = projectConfigId(s.linkedAccountId, rlProjectId);
+  const cfg = await getConfigOrNull(client, s.linkedAccountId, project._id, configId);
+  const stored = await env.store.get<StoredProjectLink>(projectKey(rlProjectId));
+  return { rlProjectId, configId, linked: cfg !== null, linkedAt: cfg && stored?.configId === configId ? stored.linkedAt : null };
+}
+
+/**
+ * "Link to Jira" on a project: creates the project's own config in Refold (POST /api/v2/public/config with its config_id), carrying the
+ * workspace's Jira connection over from the linked account's default config, so the project uses the connection the admin made.
+ * Idempotent: an existing config is kept as it is.
+ */
+export async function linkProject(env: RefoldEnv, rlProjectId: string): Promise<ProjectLinkView> {
+  const s = env.settings;
+  const client = env.client();
+  if (!client) throw new RefoldError(401, 'REFOLD_NOT_CONFIGURED', 'This installation has no Refold API key.');
+  const project = await lookupProject(s, client);
+  const acct = s.linkedAccountId;
+  const configId = projectConfigId(acct, rlProjectId);
+  if (!(await getConfigOrNull(client, acct, project._id, configId))) {
+    const base = await getConfigOrNull(client, acct, project._id, acct);
+    const connections = Object.fromEntries(Object.entries(base?.connections ?? {}).filter(([, v]) => !!v));
+    await client.getOrCreateProjectConfig(acct, project._id, { configId, ...(Object.keys(connections).length ? { connections } : {}) });
+  }
+  const linkedAt = new Date().toISOString();
+  const prev = await env.store.get<StoredProjectLink>(projectKey(rlProjectId));
+  if (prev?.configId !== configId) await env.store.set(projectKey(rlProjectId), { baseUrl: s.baseUrl, linkedAccountId: acct, projectId: project._id, configId, rlProjectId, linkedAt });
+  return { rlProjectId, configId, linked: true, linkedAt: prev?.configId === configId ? prev.linkedAt : linkedAt };
+}
+
+/** The project's config, for the Mappings / Field mapping code. 409 PROJECT_NOT_LINKED until linkProject ran. */
+async function resolveProjectConfig(env: RefoldEnv, rlProjectId: string): Promise<MappingConfigView> {
+  const s = env.settings;
+  const client = env.client();
+  if (!client) throw new RefoldError(401, 'REFOLD_NOT_CONFIGURED', 'This installation has no Refold API key.');
+  const project = await lookupProject(s, client);
+  const configId = projectConfigId(s.linkedAccountId, rlProjectId);
+  if (!(await getConfigOrNull(client, s.linkedAccountId, project._id, configId))) throw new RlError(409, 'PROJECT_NOT_LINKED', PROJECT_NOT_LINKED);
+  return { ...(await buildProjectView(env, configId)), resolvedBy: 'stored' };
 }

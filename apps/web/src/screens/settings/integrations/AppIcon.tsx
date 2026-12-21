@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { avatarColor } from '../../../ui/colors';
 import type { RefoldApp } from './api';
+import '../integrations.css';
 
 /** App logo from Refold, or coloured initials when it is missing or fails to load. */
 export function AppIcon({ app }: { app: Pick<RefoldApp, 'slug' | 'name' | 'icon'> }) {

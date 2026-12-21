@@ -8,6 +8,7 @@ CLI `rli` (`@rocketlane/rli`). It is not an npm workspace of the repo: it has it
 | Manifest | `index.js` | `rli-dist/rli-server.js` (by `rli build`) |
 | Server action `jiraApi`, `onAppInstall`, `onAppUninstall` | `apps/server/src/rl-app/` | `server-actions/lib/jira-server.cjs` (by `npm run build:rl-app`) |
 | Widget `jira-settings` (left nav, "Jira") | `widgets/src/` and `apps/web` | `dist/` (by `rli build`) |
+| Widget `jira-project` (project tab, "Jira") | same bundle (`apps/web/src/rl-app/ProjectJiraApp.tsx`) | `dist/` |
 
 `server-actions/lib/` and `widgets/src/generated/` are generated and git-ignored.
 
@@ -68,6 +69,8 @@ The platform wraps the result as `{ response, success, errors }`.
 | DELETE | `/app/refold/applications/:slug/connections/:connectionId?` | yes |
 | GET | `/app/rl/connection` | app only |
 | PUT | `/app/rl/setup` body `{ setup: 'single' \| 'per_project' }` | app only (400 on another value) |
+| GET | `/app/rl/project?rl_project=` | app only: the project's link `{ rlProjectId, configId, linked, linkedAt }` |
+| POST | `/app/rl/project/link?rl_project=` | app only: Link to Jira (creates the project's config) |
 
 `/app/rl/connection` (and `PUT /app/rl/setup`) answer:
 
@@ -173,6 +176,21 @@ when pointed at a running harness: `RL_APP_HARNESS_URL=http://localhost:5215 npx
 7. To see it before publishing: in the Rocketlane browser tab run `localStorage.setItem('rl-dev-mode', 'true')`, reload, run
    `npm run dev` here, and open the **Jira** item in the left navigation.
 
+## Project tab ("Each project connects to its own space")
+
+The second widget, `jira-project` (location `project_tab`), is a **Jira** tab inside each project. It is the same bundle: the entry
+reads `widgetId` from its URL and, for this widget, the project from `client.data.get('project')` (its id and name).
+
+- **Workspace uses one space for all projects** (or Jira is not connected): the tab says so; there is nothing to set up.
+- **Each project connects to its own space**: the tab shows **Link to Jira**. It creates the project's own Refold config,
+  `<linked account id>-project-<Rocketlane project id>`, copying the workspace's Jira connection from the linked account's default
+  config, so nobody logs in again. Then the tab has the project's own **Mappings** (Project starts at "No work item": the space
+  stands for the project) and **Field mapping**, the same screens as the workspace page.
+- Every Mappings / Field mapping request of the tab carries `rl_project=<id>`; the server then reads and writes that project's config
+  (409 `PROJECT_NOT_LINKED` before linking, 409 `PER_PROJECT_OFF` unless the workspace uses per-project setup), and runs the
+  Refold workflows with that config (`config_id` header). The connection and the Refold applications stay workspace-wide.
+- Harness: `http://localhost:5215/rl-app.html?project=<id>&projectName=<name>`.
+
 ## If the widget is blank or shows an error
 
 The widget logs every start-up step to the browser console with the prefix `[Jira app]`, and shows any error in the page instead of
@@ -192,8 +210,8 @@ page, not from this app.
 
 ## Known limits of this version
 
-- Per-project set-up ("Each project connects to its own space") is saved, but the per-project Jira tab (a `project_tab` widget) is not
-  part of this version.
+- Rocketlane cannot add items to a project's Settings menu; the project's Jira page is a project tab (`project_tab`).
+- Unlinking a project (removing its config) is not in the app yet.
 - No sync log in the app; the sync itself runs in Refold workflows, driven by events.
 - The Refold Org API key is an installation field of each installation. For a Marketplace listing it should become an app-level secret
   instead, once Rocketlane supports app-level secrets.
