@@ -4,7 +4,7 @@ import { AlertCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
   SYNC_DIRECTIONS, initialMapping,
-  type FieldMappingOptions, type FieldMappingTab as FieldTab, type SyncDirection,
+  type FieldLevel, type FieldMappingOptions, type FieldMappingPayload, type FieldMappingTab as FieldTab, type SyncDirection,
 } from '@rl/shared';
 import { api } from '../../api';
 import { Banner } from '../../ui/Banner';
@@ -12,17 +12,24 @@ import { JiraMark, RocketlaneMark } from '../../ui/BrandIcons';
 import { Button } from '../../ui/Button';
 import { Select } from '../../ui/Select';
 import { Skeleton } from '../../ui/Skeleton';
+import { useToast } from '../../ui/Toast';
 import { useSpaces } from './MappingsTab';
-import { FieldMappingPanel, type FieldMappingDraft, type FieldMappingView } from './FieldMappingPanel';
+import { FieldMappingPanel, pillState, type FieldMappingDraft, type FieldMappingView } from './FieldMappingPanel';
 import { useJiraScope } from './scope';
 
 /**
  * Tab "Field mapping" (One space for all projects): one pill per level whose Work Type is a real Jira work type. Each pill's options come
- * from the Refold "Field Mapping Options" workflow when it is first opened; the rules run live here (@rl/shared) and Save validates in Refold.
+ * from the Refold "Field Mapping Options" workflow when it is first opened; the rules run live here (@rl/shared). Save config validates
+ * every pill with something to save in Refold, and saves them all together or none (POST /app/refold/jira/field-mapping/batch).
  */
 export const FIELD_MAPPING_KEY = ['refold', 'jira-field-mapping'] as const;
 const optionsKey = (t: FieldTab, spaceId: string) => ['refold', 'jira-field-options', t.level, spaceId, t.workTypeId] as const;
 const tabKey = (t: FieldTab) => `${t.level}:${t.workTypeId}`;
+const fetchOptions = (t: FieldTab, spaceId: string) =>
+  api<FieldMappingOptions>(`/app/refold/jira/field-mapping/options?${new URLSearchParams({ level: t.level, space_id: spaceId, work_type_id: t.workTypeId })}`);
+
+interface LevelValidation { level: FieldLevel; valid: boolean; errors: string[]; warnings: string[] }
+interface SaveAllResult { saved: boolean; results: LevelValidation[]; view?: FieldMappingView }
 
 const DIRECTION_HELP: Record<SyncDirection, string> = {
   both: 'Rocketlane creates work items in Jira, and changes on either side sync to the other.',
@@ -34,6 +41,8 @@ const GLYPH: Record<SyncDirection, string> = { both: '⇄', rl_to_jira: '→', j
 export function FieldMappingTab() {
   const scope = useJiraScope();
   const qc = useQueryClient();
+  const toast = useToast();
+  const [saving, setSaving] = useState(false);
   const vq = useQuery({ queryKey: FIELD_MAPPING_KEY, queryFn: () => api<FieldMappingView>('/app/refold/jira/field-mapping'), retry: false, refetchOnWindowFocus: false, staleTime: Infinity });
   const v = vq.data;
   const spacesQ = useSpaces();
@@ -49,10 +58,7 @@ export function FieldMappingTab() {
   const oq = useQuery({
     queryKey: active && v ? optionsKey(active, v.spaceId) : ['refold', 'jira-field-options', 'none'],
     enabled: !!active && !!v, staleTime: Infinity, retry: false, refetchOnWindowFocus: false,
-    queryFn: () => {
-      const p = new URLSearchParams({ level: active!.level, space_id: v!.spaceId, work_type_id: active!.workTypeId });
-      return api<FieldMappingOptions>(`/app/refold/jira/field-mapping/options?${p}`);
-    },
+    queryFn: () => fetchOptions(active!, v!.spaceId),
   });
 
   if (vq.isLoading) return <div className="jr-proto" data-testid="jira-fm-view-loading"><Skeleton h={22} w={220} /><Skeleton h={64} r={10} /><Skeleton h={160} r={10} /></div>;
@@ -68,10 +74,61 @@ export function FieldMappingTab() {
   const spaceName = spacesQ.data?.find((s) => s.value === v.spaceId)?.name ?? (v.spaceId ? `Space ${v.spaceId}` : 'Not chosen');
   const setDraft = (key: string) => (fn: (d: FieldMappingDraft | undefined) => FieldMappingDraft) => setDrafts((all) => ({ ...all, [key]: fn(all[key]) }));
   const dropDraft = (key: string) => setDrafts((all) => { const { [key]: _gone, ...rest } = all; return rest; });
-  const onSaved = (key: string) => (view: FieldMappingView | undefined) => {
-    if (view) qc.setQueryData(FIELD_MAPPING_KEY, view);
-    else void qc.invalidateQueries({ queryKey: FIELD_MAPPING_KEY });
-    dropDraft(key);                    // the pill restarts from what was just saved
+  const cachedOptions = (t: FieldTab) => qc.getQueryData<FieldMappingOptions>(optionsKey(t, v.spaceId));
+  /** Something to save on a pill: known exactly once its options are loaded; before that, from the saved view. */
+  const pendingOf = (t: FieldTab) => {
+    const o = cachedOptions(t);
+    if (o) return o.mapped && pillState(o, t, v, direction, drafts[tabKey(t)]).pending;
+    const saved = v.saved[t.level];
+    return !!drafts[tabKey(t)] || !saved || saved.work_type_id !== t.workTypeId || saved.mapping_direction !== direction || direction !== v.mappingDirection;
+  };
+  const pending = visible.filter(pendingOf);
+  const blocked = visible.map((t) => { const o = cachedOptions(t); return o?.mapped ? { t, why: pillState(o, t, v, direction, drafts[tabKey(t)]).blockers[0] } : null; })
+    .find((x) => x?.why) ?? null;
+  const canSave = !saving && v.missing.length === 0 && pending.length > 0 && !blocked;
+
+  /** Save config: every pill with something to save, validated together; all are saved, or none. */
+  const saveAll = async (force: boolean) => {
+    setSaving(true);
+    try {
+      const items: Array<{ t: FieldTab; payload: FieldMappingPayload; state: ReturnType<typeof pillState> }> = [];
+      for (const t of pending) {
+        const o = await qc.fetchQuery({ queryKey: optionsKey(t, v.spaceId), queryFn: () => fetchOptions(t, v.spaceId), staleTime: Infinity });
+        if (!o.mapped) continue;
+        const state = pillState(o, t, v, direction, drafts[tabKey(t)]);
+        if (!state.pending) continue;
+        if (state.blockers.length) { setActiveKey(tabKey(t)); toast.show(`${t.label}: ${state.blockers[0]}.`, 'error'); return; }
+        items.push({ t, payload: state.payload(), state });
+      }
+      if (!items.length) { toast.show('There is nothing to save.', 'info'); return; }
+      const r = await api<SaveAllResult>('/app/refold/jira/field-mapping/batch', { method: 'POST', json: { mappings: items.map((x) => x.payload), ...(force ? { force: true } : {}) } });
+      const resultOf = (t: FieldTab) => r.results.find((x) => x.level === t.level);
+      // Each pill shows its own errors and warnings (from this Save), on top of its edits.
+      setDrafts((all) => {
+        const next = { ...all };
+        for (const { t, state } of items) {
+          const res = resultOf(t);
+          if (r.saved || !res) { delete next[tabKey(t)]; continue; }   // a saved pill restarts from what was just saved
+          next[tabKey(t)] = { ...(all[tabKey(t)] ?? { rows: state.d.rows, defaults: state.d.defaults }), errors: res.errors, warnings: res.warnings };
+        }
+        return next;
+      });
+      if (r.saved) {
+        if (r.view) qc.setQueryData(FIELD_MAPPING_KEY, r.view);
+        else void qc.invalidateQueries({ queryKey: FIELD_MAPPING_KEY });
+        setDirOverride(null);
+        toast.show(`Field mapping saved for ${items.map((x) => x.t.label).join(', ')}.`, 'success');
+        return;
+      }
+      const rejected = items.filter(({ t }) => resultOf(t)?.valid === false);
+      const warned = items.filter(({ t }) => resultOf(t)?.warnings.length);
+      const first = rejected[0] ?? warned[0];
+      if (first) setActiveKey(tabKey(first.t));
+      toast.show(rejected.length
+        ? `Nothing was saved: Refold rejected the field mapping for ${rejected.map((x) => x.t.label).join(', ')}.`
+        : `Nothing was saved yet: Refold warned about ${warned.map((x) => x.t.label).join(', ')}. Check and use Save anyway.`, rejected.length ? 'error' : 'info');
+    } catch (e) { toast.show((e as Error).message, 'error'); }
+    finally { setSaving(false); }
   };
   const discard = (key: string) => { dropDraft(key); setDirOverride(null); };
 
@@ -100,7 +157,13 @@ export function FieldMappingTab() {
       <div className="jr-divider" role="separator" />
 
       <div className="jr-sec" data-testid="jira-fm-section">
-        <h2>Field mapping</h2>
+        <div className="jr-fm-head">
+          <h2>Field mapping</h2>
+          <div className="jr-fm-head-actions">
+            {blocked && <span className="jr-muted jr-mp-why" data-testid="jira-fm-save-blocked">{blocked.t.label}: {blocked.why}.</span>}
+            <Button variant="primary" disabled={!canSave} loading={saving} onClick={() => void saveAll(false)} data-testid="jira-fm-save">Save config</Button>
+          </div>
+        </div>
         {v.workTypesError && (
           <div className="jr-fm-small" data-testid="jira-fm-work-types-error">
             <Banner tone="warning" icon={<AlertCircle size={16} />}>Could not read the work type names from Jira, so some tabs show ids. {v.workTypesError}</Banner>
@@ -122,12 +185,13 @@ export function FieldMappingTab() {
                   <button key={tabKey(t)} type="button" role="tab" aria-selected={on} className={`jr-fm-pill${on ? ' is-on' : ''}`}
                     onClick={() => setActiveKey(tabKey(t))} data-testid={`jira-fm-tab-${t.level}`}>
                     {t.label}{remap && <span className="jr-fm-badge is-warn">Needs re-mapping</span>}
+                    {!remap && drafts[tabKey(t)] && pendingOf(t) && <span className="jr-fm-dot" title="Unsaved changes" aria-label="Unsaved changes" />}
                   </button>
                 );
               })}
             </div>
             {active && <ActivePill key={tabKey(active)} tab={active} q={oq} view={v} direction={direction} draft={drafts[tabKey(active)]}
-              setDraft={setDraft(tabKey(active))} onSaved={onSaved(tabKey(active))} onDiscard={() => discard(tabKey(active))} />}
+              setDraft={setDraft(tabKey(active))} saving={saving} onSaveAnyway={() => void saveAll(true)} onDiscard={() => discard(tabKey(active))} />}
           </>
         )}
       </div>
@@ -143,7 +207,6 @@ function ActivePill({ tab, q, ...rest }: {
       <div className="jr-fm-panel" data-testid="jira-fm-error">
         <Banner tone="danger" icon={<AlertCircle size={16} />}>Could not load the fields for {tab.label}. {(q.error as Error | null)?.message}</Banner>
         <div><Button variant="secondary" size="sm" loading={q.isFetching} onClick={() => void q.refetch()}>Try again</Button></div>
-        <div className="jr-proto-actions"><Button variant="primary" disabled data-testid="jira-fm-save">Save changes</Button></div>
       </div>
     );
   }

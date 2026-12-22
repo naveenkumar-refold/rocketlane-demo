@@ -1,17 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertCircle, Lock, Plus, Trash2 } from 'lucide-react';
 import {
   ROW_DIRECTIONS, buildFieldMappingPayload, cleanValueMap, fieldMappingBlockers, initialMapping, requiredUnmapped, resolveFieldRows,
   type FieldLevel, type FieldMappingOptions, type FieldMappingRow, type FieldMappingTab, type FieldRowState, type FieldValueMap,
-  type RowDirection, type SavedFieldMapping, type StructureSelection, type SyncDirection,
+  type FieldMappingPayload, type RowDirection, type SavedFieldMapping, type StructureSelection, type SyncDirection,
 } from '@rl/shared';
-import { api } from '../../api';
 import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
 import { IconButton } from '../../ui/IconButton';
 import { Select, type SelectOption } from '../../ui/Select';
 import { TextInput } from '../../ui/TextInput';
-import { useToast } from '../../ui/Toast';
 import { FieldValueMapDialog } from './FieldValueMapDialog';
 
 export interface FieldMappingView {
@@ -20,7 +18,24 @@ export interface FieldMappingView {
 }
 /** A tab's unsaved edits, kept by the parent so they survive switching pills. errors/warnings are from the last Save. */
 export interface FieldMappingDraft { rows: FieldMappingRow[]; defaults: Record<string, string>; errors: string[]; warnings: string[] }
-type SaveResult = { valid: boolean; saved: boolean; errors: string[]; warnings: string[]; view?: FieldMappingView };
+
+/**
+ * A pill's state from its options, the saved view and its unsaved edits: the rows as the live rules see them, what blocks saving, and
+ * whether it has something to save (edits, a new sync direction, or never saved). Used by the pill and by the tab's Save config.
+ */
+export function pillState(options: FieldMappingOptions, tab: FieldMappingTab, view: FieldMappingView, direction: SyncDirection, draft: FieldMappingDraft | undefined) {
+  const saved = view.saved[tab.level];
+  const init = initialMapping(options, saved, tab.workTypeId);
+  const d: FieldMappingDraft = draft ?? { rows: init.rows, defaults: init.defaultsForUnmapped, errors: [], warnings: [] };
+  const resolved = resolveFieldRows(options, direction, d.rows);
+  const blockers = fieldMappingBlockers(options, resolved.rows, d.defaults);
+  const dirty = JSON.stringify([d.rows, d.defaults]) !== JSON.stringify([init.rows, init.defaultsForUnmapped])
+    || direction !== view.mappingDirection || (!!saved && saved.mapping_direction !== direction);
+  const payload = (): FieldMappingPayload => buildFieldMappingPayload({
+    options, level: tab.level, spaceId: view.spaceId, workTypeId: tab.workTypeId, direction, rows: resolved.normalised, defaultsForUnmapped: d.defaults,
+  });
+  return { init, d, resolved, blockers, dirty, pending: dirty || init.fromDefaults, payload };
+}
 
 const DIRECTION_HINT: Record<RowDirection, string> = {
   both: 'Changes in either tool sync to the other',
@@ -35,32 +50,24 @@ function valueMapCount(row: FieldMappingRow): number {
   return Object.keys(vm?.rl_to_jira ?? {}).length + Object.keys(vm?.jira_to_rl ?? {}).length;
 }
 
-/** One pill of the Field mapping tab: the rows table, defaults for unmapped required Jira fields, and Save. */
-export function FieldMappingPanel({ tab, options, view, direction, draft, setDraft, onSaved, onDiscard }: {
+/** One pill of the Field mapping tab: the rows table and defaults for unmapped required Jira fields. The tab's Save config saves it. */
+export function FieldMappingPanel({ tab, options, view, direction, draft, setDraft, saving, onSaveAnyway, onDiscard }: {
   tab: FieldMappingTab; options: FieldMappingOptions; view: FieldMappingView; direction: SyncDirection;
   draft: FieldMappingDraft | undefined; setDraft: (fn: (d: FieldMappingDraft | undefined) => FieldMappingDraft) => void;
-  onSaved: (view: FieldMappingView | undefined) => void; onDiscard: () => void;
+  /** The tab's Save config is running. */ saving: boolean; onSaveAnyway: () => void; onDiscard: () => void;
 }) {
-  const toast = useToast();
-  const [saving, setSaving] = useState(false);
   const [valueMapRow, setValueMapRow] = useState<number | null>(null);
-  const saved = view.saved[tab.level];
-  const init = useMemo(() => initialMapping(options, saved, tab.workTypeId), [options, saved, tab.workTypeId]);
-  const d: FieldMappingDraft = draft ?? { rows: init.rows, defaults: init.defaultsForUnmapped, errors: [], warnings: [] };
+  const { init, d, resolved, blockers, dirty } = pillState(options, tab, view, direction, draft);
   const update = (fn: (d: FieldMappingDraft) => FieldMappingDraft) => setDraft((prev) => fn(prev ?? d));
   const edit = (fn: (d: FieldMappingDraft) => FieldMappingDraft) => update((x) => ({ ...fn(x), errors: [], warnings: [] }));
 
   // The live rules may change rows (an incompatible Jira field is cleared, a direction coerced): keep the state in step with them.
-  const resolved = useMemo(() => resolveFieldRows(options, direction, d.rows), [options, direction, d.rows]);
   useEffect(() => {
     if (resolved.normalised.some((r, i) => r !== d.rows[i])) update((x) => ({ ...x, rows: resolveFieldRows(options, direction, x.rows).normalised }));
   });
 
   const rows = resolved.rows;
   const unmapped = requiredUnmapped(options, resolved.normalised);
-  const blockers = fieldMappingBlockers(options, rows, d.defaults);
-  const dirty = JSON.stringify([d.rows, d.defaults]) !== JSON.stringify([init.rows, init.defaultsForUnmapped]) || direction !== view.mappingDirection;
-  const canSave = !saving && blockers.length === 0 && view.missing.length === 0 && (dirty || init.fromDefaults);
 
   const setRow = (i: number, patch: Partial<FieldMappingRow>) => edit((x) => ({ ...x, rows: x.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) }));
   const changeField = (i: number, key: 'rl' | 'jira', v: string) => {
@@ -70,21 +77,6 @@ export function FieldMappingPanel({ tab, options, view, direction, draft, setDra
   const addRow = () => edit((x) => ({ ...x, rows: [...x.rows, { rl: '', jira: '', direction }] }));
   const deleteRow = (i: number) => edit((x) => ({ ...x, rows: x.rows.filter((_, j) => j !== i) }));
   const setDefault = (id: string, v: string) => edit((x) => ({ ...x, defaults: { ...x.defaults, [id]: v } }));
-
-  const save = async (force: boolean) => {
-    setSaving(true);
-    update((x) => ({ ...x, errors: [], warnings: [] }));
-    try {
-      const payload = buildFieldMappingPayload({ options, level: tab.level, spaceId: view.spaceId, workTypeId: tab.workTypeId, direction, rows: resolved.normalised, defaultsForUnmapped: d.defaults });
-      const r = await api<SaveResult>('/app/refold/jira/field-mapping', { method: 'POST', json: force ? { ...payload, force: true } : payload });
-      if (!r.saved) update((x) => ({ ...x, errors: r.valid ? [] : r.errors, warnings: r.warnings }));
-      else {
-        onSaved(r.view);
-        toast.show(`Field mapping saved for ${tab.label}.`, 'success');
-      }
-    } catch (e) { toast.show((e as Error).message, 'error'); }
-    setSaving(false);
-  };
 
   const vmState = valueMapRow != null ? rows[valueMapRow] : undefined;
   return (
@@ -107,7 +99,7 @@ export function FieldMappingPanel({ tab, options, view, direction, draft, setDra
       {d.errors.length > 0 && (
         <div data-testid="jira-fm-errors" role="alert">
           <Banner tone="danger" icon={<AlertCircle size={16} />}>
-            Refold rejected this field mapping, so nothing was saved:
+            Refold rejected this field mapping, so nothing was saved (no level is saved until every level passes):
             <ul className="jr-errors">{d.errors.map((e) => <li key={e}>{e}</li>)}</ul>
           </Banner>
         </div>
@@ -145,16 +137,17 @@ export function FieldMappingPanel({ tab, options, view, direction, draft, setDra
           <Banner tone="warning" icon={<AlertCircle size={16} />}>
             {d.errors.length ? 'Refold also warned:' : 'Refold warned about this field mapping. It isn’t saved yet:'}
             <ul className="jr-fm-list">{d.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
-            {d.errors.length === 0 && <Button variant="secondary" size="sm" loading={saving} onClick={() => void save(true)} data-testid="jira-fm-save-anyway">Save anyway</Button>}
+            {d.errors.length === 0 && <Button variant="secondary" size="sm" loading={saving} onClick={onSaveAnyway} data-testid="jira-fm-save-anyway">Save anyway</Button>}
           </Banner>
         </div>
       )}
 
-      <div className="jr-proto-actions">
-        <Button variant="primary" disabled={!canSave} loading={saving} onClick={() => void save(false)} data-testid="jira-fm-save">Save changes</Button>
-        {dirty && <Button variant="secondary" disabled={saving} onClick={onDiscard} data-testid="jira-fm-discard">Discard changes</Button>}
-        {blockers.length > 0 && <span className="jr-muted jr-mp-why" data-testid="jira-fm-blocker">{blockers[0]}.</span>}
-      </div>
+      {(dirty || blockers.length > 0) && (
+        <div className="jr-proto-actions">
+          {dirty && <Button variant="secondary" disabled={saving} onClick={onDiscard} data-testid="jira-fm-discard">Discard changes</Button>}
+          {blockers.length > 0 && <span className="jr-muted jr-mp-why" data-testid="jira-fm-blocker">{blockers[0]}.</span>}
+        </div>
+      )}
 
       {vmState?.rlField && vmState.jiraField && (
         <FieldValueMapDialog open onClose={() => setValueMapRow(null)} rl={vmState.rlField} jira={vmState.jiraField} direction={vmState.row.direction}

@@ -90,7 +90,7 @@ export interface FakeRefold {
     /** Workflow runs: polls that answer RUNNING before COMPLETED; return the result with the execute call; make a run FAILED; the validate answer. */
     runningPolls: number; syncReturn: boolean; failRun: string[]; validate: { valid: boolean; errors: string[] } | null;
     /** Field Mapping: replace the Options output; answer mapped:false; the Field Mapping Validate answer. (Fail a run with `failRun`.) */
-    fieldOptions: unknown; fieldOptionsUnmapped: boolean; fieldValidate: unknown };
+    fieldOptions: unknown; fieldOptionsUnmapped: boolean; fieldValidate: unknown | ((body: any) => unknown) };
   stamp: (n: number) => string;
   close: () => Promise<void>;
   reset: () => void;
@@ -268,7 +268,7 @@ export async function startFakeRefold(): Promise<FakeRefold> {
         const output = wf.id === RUN_WORKFLOW_IDS.spaces ? FAKE_SPACES
           : wf.id === RUN_WORKFLOW_IDS.work_types ? { space_id: b.space_id, work_types: FAKE_WORK_TYPES[b.space_id] ?? [] }
           : wf.id === RUN_WORKFLOW_IDS.field_options ? (f.opts.fieldOptions !== undefined ? f.opts.fieldOptions : fakeFieldOptions(b, !f.opts.fieldOptionsUnmapped))
-          : wf.id === RUN_WORKFLOW_IDS.field_validate ? (f.opts.fieldValidate ?? { valid: true, errors: [], warnings: [] })
+          : wf.id === RUN_WORKFLOW_IDS.field_validate ? ((typeof f.opts.fieldValidate === 'function' ? f.opts.fieldValidate(b) : f.opts.fieldValidate) ?? { valid: true, errors: [], warnings: [] })
           : { ...(f.opts.validate ?? { valid: true, errors: [] }), structure: { project: b.project, phase: b.phase, task: b.task, subtask: b.subtask } };
         const id = `exec-${++seq}`;
         runs.set(id, { polls: 0, workflow: wf.name, output, failed: f.opts.failRun.includes(wf.name) });

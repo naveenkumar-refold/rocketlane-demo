@@ -11,7 +11,7 @@ import { clearSessionTokenCache } from '../src/refold/client.js';
 import { jiraApi, onAppInstall, onAppUninstall } from '../src/rl-app/index.js';
 import { NO_LINKED_ACCOUNT } from '../src/rl-app/env.js';
 import type { RliArgs, RliCore } from '../src/rl-app/types.js';
-import { ACCOUNT, CONNECTION, FAKE_SPACES, JIRA_SETUP_FIELD_ID, KEY, PROJECT_ID, SITE_URL, STRUCTURE_FIELD_IDS, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
+import { ACCOUNT, CONNECTION, FAKE_SPACES, FIELD_MAPPING_FIELD_IDS, JIRA_SETUP_FIELD_ID, KEY, PROJECT_ID, SITE_URL, STRUCTURE_FIELD_IDS, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
 
 /**
  * The Rocketlane app's server side (src/rl-app): the jiraApi dispatcher with a fake runtime `r` (in-memory kv, installation params)
@@ -91,6 +91,53 @@ describe('jiraApi: the Mappings tab routes', () => {
     const s = await call(rt, 'POST', '/app/refold/jira/field-mapping', { level: 'task', space_id: '20001', work_type_id: '30009', mapping_direction: 'both', rows: [{ rl: 'taskName', jira: 'summary', direction: 'both' }] });
     expect(s.status).toBe(200);
     expect(s.body).toMatchObject({ valid: true, saved: true, errors: [], view: { saved: { task: { version: 1, level: 'task', work_type_id: '30009' } } } });
+  });
+});
+
+describe('jiraApi: Save config (every field mapping at once)', () => {
+  const fm = (level: string, work_type_id: string, rl = 'taskName') => ({ level, space_id: '20001', work_type_id, mapping_direction: 'both', rows: [{ rl, jira: 'summary', direction: 'both' }] });
+  const batch = (rt: FakeRt, body: unknown) => call(rt, 'POST', '/app/refold/jira/field-mapping/batch', body);
+  const puts = () => fake.seen.filter((x) => x.method === 'PUT' && x.path === '/api/v2/public/config').length;
+
+  it('validates every level and writes them all in one config update', async () => {
+    const rt = fakeR(params());
+    await call(rt, 'GET', '/app/refold/jira/structure');
+    const before = puts();
+    const r = await batch(rt, { mappings: [fm('project', '30006', 'projectName'), fm('task', '30009'), fm('subtask', '30007')] });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ saved: true, view: { configId: ACCOUNT } });
+    expect(r.body.results.map((x: any) => [x.level, x.valid])).toEqual([['project', true], ['task', true], ['subtask', true]]);
+    expect(puts() - before).toBe(1);
+    const f = fake.configs.get(ACCOUNT)!.fields;
+    expect(f[FIELD_MAPPING_FIELD_IDS.project]).toMatchObject({ version: 1, level: 'project', work_type_id: '30006' });
+    expect(f[FIELD_MAPPING_FIELD_IDS.task]).toMatchObject({ version: 1, level: 'task', work_type_id: '30009' });
+    expect(f[FIELD_MAPPING_FIELD_IDS.subtask]).toMatchObject({ version: 1, level: 'subtask', work_type_id: '30007' });
+  });
+
+  it('one rejected level saves nothing; warnings save only with force', async () => {
+    const rt = fakeR(params());
+    await call(rt, 'GET', '/app/refold/jira/structure');
+    fake.opts.fieldValidate = (b: any) => (b.level === 'task' ? { valid: false, errors: ["Rocketlane field 'cf_gone' is no longer available"], warnings: [] } : { valid: true, errors: [], warnings: [] });
+    const bad = await batch(rt, { mappings: [fm('project', '30006', 'projectName'), fm('task', '30009')] });
+    expect(bad.body).toEqual({ saved: false, results: [
+      { level: 'project', valid: true, errors: [], warnings: [] },
+      { level: 'task', valid: false, errors: ["Rocketlane field 'cf_gone' is no longer available"], warnings: [] },
+    ] });
+    expect(fake.configs.get(ACCOUNT)!.fields[FIELD_MAPPING_FIELD_IDS.project]).toBeUndefined();
+
+    fake.opts.fieldValidate = (b: any) => ({ valid: true, errors: [], warnings: b.level === 'task' ? ['Labels: spaces in values are replaced with hyphens'] : [] });
+    expect((await batch(rt, { mappings: [fm('project', '30006', 'projectName'), fm('task', '30009')] })).body.saved).toBe(false);
+    expect(fake.configs.get(ACCOUNT)!.fields[FIELD_MAPPING_FIELD_IDS.task]).toBeUndefined();
+    const forced = await batch(rt, { mappings: [fm('project', '30006', 'projectName'), fm('task', '30009')], force: true });
+    expect(forced.body.saved).toBe(true);
+    expect(fake.configs.get(ACCOUNT)!.fields[FIELD_MAPPING_FIELD_IDS.task]).toMatchObject({ level: 'task' });
+  });
+
+  it('400 on an empty list, a bad mapping or a level listed twice', async () => {
+    const rt = fakeR(params());
+    expect(errorOf(await batch(rt, { mappings: [] }))).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'mappings' });
+    expect(errorOf(await batch(rt, { mappings: [{ ...fm('task', '30009'), level: 'nope' }] }))).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'level' });
+    expect(errorOf(await batch(rt, { mappings: [fm('task', '30009'), fm('task', '30009')] }))).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'mappings' });
   });
 });
 
