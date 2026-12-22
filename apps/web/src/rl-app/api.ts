@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { SetupMode } from '@rl/shared';
+import type { ProjectItemMode, SetupMode } from '@rl/shared';
 import { api } from '../api';
 
 /** GET /app/rl/connection (and PUT /app/rl/setup): the app installation's Refold + Jira state, from the app's server actions. */
@@ -29,3 +29,12 @@ export interface RlProjectLink { rlProjectId: string; configId: string; linked: 
 export const PROJECT_LINK_KEY = ['rl-app', 'project-link'];
 export const getProjectLink = () => api<RlProjectLink>('/app/rl/project');
 export const linkProject = () => api<RlProjectLink>('/app/rl/project/link', { method: 'POST', json: {} });
+
+/** One space for all projects: the project's own Jira work item (Rocketlane project field "Jira Work Item ID"). */
+export interface RlProjectWorkItem {
+  rlProjectId: string; applies: boolean; mode: ProjectItemMode; ownerPicks: boolean; spaceId: string; workTypeId: string; sharedId: string;
+  linkedId: string | null; fieldError: string | null;
+}
+export const PROJECT_WORK_ITEM_KEY = ['rl-app', 'project-work-item'];
+export const getProjectWorkItem = () => api<RlProjectWorkItem>('/app/rl/project/work-item');
+export const setProjectWorkItem = (id: string | null) => api<RlProjectWorkItem>('/app/rl/project/work-item', { method: 'PUT', json: { id } });

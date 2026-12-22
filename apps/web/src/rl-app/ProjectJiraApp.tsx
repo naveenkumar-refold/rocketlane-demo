@@ -12,6 +12,7 @@ import { siteHost, Tag } from '../integrations/jira/common';
 import { MappingsTab } from '../integrations/jira/MappingsTab';
 import { FieldMappingTab } from '../integrations/jira/FieldMappingTab';
 import { JiraScopeProvider } from '../integrations/jira/scope';
+import { ProjectWorkItem } from './ProjectWorkItem';
 import { CONNECTION_KEY, getProjectLink, linkProject, PROJECT_LINK_KEY, useRlConnection, type RlConnectionView, type RlProjectLink } from './api';
 
 /** Routes of the project tab (a MemoryRouter; the shared tabs' "Go to Mappings" links point here). */
@@ -41,6 +42,16 @@ function Gate({ view, link, projectName, onLinked }: { view: RlConnectionView; l
       <Hero testId="rl-project-no-jira" tag={<Tag tone="off">Jira not connected</Tag>} title="Jira isn’t connected for this workspace yet">
         <p>A workspace admin connects Jira on the <b>Jira</b> page in Rocketlane’s left navigation. Then you can link this project here.</p>
       </Hero>
+    );
+  }
+  if (view.setup === 'single') {
+    return (
+      <div className="jr-proto" data-testid="rl-project-shared">
+        <div className="jr-kv-card">
+          <p className="jr-flush"><b>This workspace uses one Jira space for all projects.</b> Every project syncs with the same space and mapping, which your admin manages on the Jira page in the left navigation.</p>
+        </div>
+        <ProjectWorkItem projectName={projectName} />
+      </div>
     );
   }
   if (view.setup !== 'per_project') {

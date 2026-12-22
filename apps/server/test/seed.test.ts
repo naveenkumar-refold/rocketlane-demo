@@ -55,7 +55,7 @@ describe('seed', () => {
   it('custom fields cover every type; native task fields are marked', async () => {
     const f = (await call(app, 'GET', '/fields', { query: { pageSize: 100 } })).body.data;
     expect(new Set(f.map((x: any) => x.fieldType))).toEqual(new Set(['TEXT', 'MULTI_LINE_TEXT', 'NUMBER', 'YES_OR_NO', 'DATE', 'SINGLE_CHOICE', 'MULTIPLE_CHOICE', 'SINGLE_USER', 'MULTIPLE_USER', 'RATING', 'NOTE']));
-    expect(f.filter((x: any) => x.objectType === 'PROJECT')).toHaveLength(8);
+    expect(f.filter((x: any) => x.objectType === 'PROJECT')).toHaveLength(9);
     expect(f.filter((x: any) => x.objectType === 'TASK')).toHaveLength(6);
     const native = (await app.db.select().from(schema.fields)).filter((x) => x.native);
     expect(native.map((n) => n.label).sort()).toEqual(['Effort', 'Priority', 'Progress', 'Status']);

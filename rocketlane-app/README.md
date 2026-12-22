@@ -35,6 +35,8 @@ npm run deploy              # rli deploy (needs a Rocketlane developer login)
 | `refoldBaseUrl` | TEXT | no | `https://app.refold.ai` | Refold API base URL |
 | `refoldProject` | TEXT | no | `Rocketlane - Jira Integration` | Refold project id (24 hex characters) or name |
 | `refoldLinkedAccountId` | TEXT | no | | Refold linked account to use. Empty: `rl-<Rocketlane account id>` |
+| `rocketlaneApiKey` | TEXT, secure | no | | Rocketlane API key, so project owners can link an existing Jira work item (project field **Jira Work Item ID**) |
+| `rocketlaneApiBaseUrl` | TEXT | no | `https://api.rocketlane.com/api` | Rocketlane API base URL (`https://api.eu.rocketlane.com/api` in the EU) |
 
 A secure value may reach the action as a string or as `{ key, value }`; both are read.
 
@@ -181,7 +183,13 @@ when pointed at a running harness: `RL_APP_HARNESS_URL=http://localhost:5215 npx
 The second widget, `jira-project` (location `project_tab`), is a **Jira** tab inside each project. It is the same bundle: the entry
 reads `widgetId` from its URL and, for this widget, the project from `client.data.get('project')` (its id and name).
 
-- **Workspace uses one space for all projects** (or Jira is not connected): the tab says so; there is nothing to set up.
+- **Jira is not connected**: the tab says so; there is nothing to set up.
+- **Workspace uses one space for all projects**: the tab says so, and follows the admin's **Project Work Item Mode** (Mappings,
+  below the Project row). *Create a new {T} for each project* and *One {T} for all projects*: nothing to choose. *Project owner links
+  an existing {T}* and *Project owner decides*: the owner searches Jira ("Search Jira Work Items") and links one, or unlinks it. The
+  item's Jira id is saved in the Rocketlane project custom field **Jira Work Item ID** (create it as a text field of projects in
+  Rocketlane), through Rocketlane's API with the installation's `rocketlaneApiKey` (`GET /1.0/fields`, `GET`/`PUT /1.0/projects/{id}`).
+  Routes: `GET`/`PUT /app/rl/project/work-item?rl_project=<id>` `{ id | null }`.
 - **Each project connects to its own space**: the tab shows **Link to Jira**. It creates the project's own Refold config,
   `<linked account id>-project-<Rocketlane project id>`, copying the workspace's Jira connection from the linked account's default
   config, so nobody logs in again. Then the tab has the project's own **Mappings** (Project starts at "No work item": the space

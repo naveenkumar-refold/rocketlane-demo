@@ -105,15 +105,16 @@ test('Mappings: below the Project row, how each project gets its Epic; "One Epic
   await page.getByRole('combobox', { name: 'Which Epic', exact: true }).click();
   await expect(page.getByRole('option')).toHaveText([/^Create a new Epic for each project/, /^Project owner links an existing Epic/, /^Project owner decides/, /^One Epic for all projects/]);
   await page.getByRole('option', { name: /^One Epic for all projects/ }).click();
-  // The search uses the saved space: not saved yet
-  await expect(page.getByTestId('jira-shared-item-unavailable')).toHaveText('Save the new Jira space first, then choose the Epic.');
+  // The search uses the saved space: not saved yet. Save space saves just the space, and the structure on screen stays.
+  await expect(page.getByTestId('jira-shared-item-unavailable')).toHaveText('Save the Jira space above (Save space), then choose the Epic.');
   await expect(page.getByTestId('jira-mappings-save')).toBeDisabled();
-  await pick(page, 'Which Epic', /^Create a new Epic for each project/);
-  await page.getByTestId('jira-mappings-save').click();
-  await expect(page.getByText('Jira space and structure saved.')).toBeVisible();
+  await page.getByTestId('jira-space-save').click();
+  await expect(page.getByText('Jira space saved: Hello RocketLane Jira Space (SCRUM).')).toBeVisible();
+  await expect(page.getByTestId('jira-space-save')).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: 'Task work type', exact: true })).toHaveText('Task (level 0)');
+  await expect(page.getByRole('combobox', { name: 'Which Epic', exact: true })).toHaveText(/One Epic for all projects/);
 
   // Now the shared Epic can be searched and picked
-  await pick(page, 'Which Epic', /^One Epic for all projects/);
   const picker = page.getByTestId('jira-shared-item-picker');
   await expect(picker.getByRole('option')).toHaveCount(3);
   await expect(page.getByTestId('jira-shared-item-why')).toHaveText('Choose the Epic all projects share.');
@@ -137,4 +138,27 @@ test('Mappings: below the Project row, how each project gets its Epic; "One Epic
   await expect(page.getByTestId('jira-shared-item-chosen')).toHaveText('Choose the Customer Implementation all projects share.');
   await pick(page, 'Project work type', 'No work item');
   await expect(item).toHaveCount(0);
+});
+
+test('Mappings: Save space saves only the space; a new space clears the saved work types', async ({ page, admin }) => {
+  await toMappings(page, admin);
+  await expect(page.getByTestId('jira-space-save')).toBeDisabled();
+  await pick(page, 'Jira space', 'Hello RocketLane Jira Space (SCRUM)');
+  await pick(page, 'Project work type', 'Epic (level 1)');
+  await pick(page, 'Task work type', 'Task (level 0)');
+  await page.getByTestId('jira-mappings-save').click();
+  await expect(page.getByText('Jira space and structure saved.')).toBeVisible();
+
+  await pick(page, 'Jira space', 'Customer Onboarding (COM2)');
+  await expect(page.getByTestId('jira-space-change-note')).toContainText('clears the saved work types');
+  await page.getByTestId('jira-space-save').click();
+  await expect(page.getByText('Jira space saved: Customer Onboarding (COM2).')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Jira space', exact: true })).toHaveText('Customer Onboarding (COM2)');
+  await expect(page.getByRole('combobox', { name: 'Task work type', exact: true })).toHaveText('Select…');
+  await expect(page.getByTestId('jira-mappings-save')).toBeDisabled();
+  await pick(page, 'Project work type', 'Epic (level 1)');
+  await pick(page, 'Task work type', 'Task (level 0)');
+  await page.getByTestId('jira-mappings-save').click();
+  await expect(page.getByText('Jira space and structure saved.')).toBeVisible();
 });

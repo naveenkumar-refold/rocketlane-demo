@@ -31,6 +31,8 @@ const FIELDS: F[] = [
   { key: 'native:Progress', objectType: 'TASK', type: 'NUMBER', label: 'Progress', native: true },
   { key: 'native:Priority', objectType: 'TASK', type: 'SINGLE_CHOICE', label: 'Priority', native: true },
   { key: 'native:Status', objectType: 'TASK', type: 'SINGLE_CHOICE', label: 'Status', native: true },
+  // Jira: the project's own Jira work item id, set from the project's Jira tab (link an existing work item). Last, so other ids stay put.
+  { key: 'jiraWorkItemId', objectType: 'PROJECT', type: 'TEXT', label: 'Jira Work Item ID' },
 ];
 
 export async function seedFields(db: DB, refs: SeedRefs) {

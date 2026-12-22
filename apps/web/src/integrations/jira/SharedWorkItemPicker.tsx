@@ -9,8 +9,9 @@ import { TextInput } from '../../ui/TextInput';
  * Picks one Jira work item of a work type with the Refold "Search Jira Work Items" workflow (GET /app/refold/jira/work-items), which
  * searches the saved Jira space. Typing is debounced (300 ms); the item's id is what gets saved, its label is what is shown.
  */
-export function SharedWorkItemPicker({ workTypeId, typeName, value, onChange, disabled }: {
+export function SharedWorkItemPicker({ workTypeId, typeName, value, onChange, disabled, emptyText }: {
   workTypeId: string; typeName: string; value: string; onChange: (id: string) => void; disabled?: boolean;
+  /** Shown while nothing is chosen. */ emptyText?: string;
 }) {
   const [q, setQ] = useState('');
   const [dq, setDq] = useState('');
@@ -29,7 +30,7 @@ export function SharedWorkItemPicker({ workTypeId, typeName, value, onChange, di
   return (
     <div className="jr-picker jr-shared-picker" data-testid="jira-shared-item-picker">
       <p className="jr-shared-chosen" data-testid="jira-shared-item-chosen">
-        {value ? <>Chosen: <b>{labels[value] ?? `Work item ${value}`}</b></> : <span className="jr-err">Choose the {typeName} all projects share.</span>}
+        {value ? <>Chosen: <b>{labels[value] ?? `Work item ${value}`}</b></> : <span className="jr-err">{emptyText ?? `Choose the ${typeName} all projects share.`}</span>}
       </p>
       <TextInput value={q} onChange={(e) => setQ(e.target.value)} leading={<Search size={14} />} disabled={disabled}
         placeholder={`Search ${typeName} by key or summary`} aria-label={`Search ${typeName} work items`} />
