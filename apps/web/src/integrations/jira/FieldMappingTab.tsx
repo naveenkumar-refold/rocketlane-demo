@@ -13,7 +13,7 @@ import { Button } from '../../ui/Button';
 import { Select } from '../../ui/Select';
 import { Skeleton } from '../../ui/Skeleton';
 import { useToast } from '../../ui/Toast';
-import { useSpaces } from './MappingsTab';
+import { SPACES_KEY, useSpaces, type ScreenPart } from './MappingsTab';
 import { FieldMappingPanel, pillState, type FieldMappingDraft, type FieldMappingView } from './FieldMappingPanel';
 import { useJiraScope } from './scope';
 
@@ -23,7 +23,12 @@ import { useJiraScope } from './scope';
  * every pill with something to save in Refold, and saves them all together or none (POST /app/refold/jira/field-mapping/batch).
  */
 export const FIELD_MAPPING_KEY = ['refold', 'jira-field-mapping'] as const;
-const optionsKey = (t: FieldTab, spaceId: string) => ['refold', 'jira-field-options', t.level, spaceId, t.workTypeId] as const;
+interface FieldMappingScreen {
+  view: FieldMappingView;
+  options: Array<{ level: FieldTab['level']; workTypeId: string; spaceId: string } & ScreenPart<FieldMappingOptions>>;
+  spaces: ScreenPart<{ data: Array<{ name: string; value: string }> }>;
+}
+const optionsKey = (t: Pick<FieldTab, 'level' | 'workTypeId'>, spaceId: string) => ['refold', 'jira-field-options', t.level, spaceId, t.workTypeId] as const;
 const tabKey = (t: FieldTab) => `${t.level}:${t.workTypeId}`;
 const fetchOptions = (t: FieldTab, spaceId: string) =>
   api<FieldMappingOptions>(`/app/refold/jira/field-mapping/options?${new URLSearchParams({ level: t.level, space_id: spaceId, work_type_id: t.workTypeId })}`);
@@ -43,9 +48,18 @@ export function FieldMappingTab() {
   const qc = useQueryClient();
   const toast = useToast();
   const [saving, setSaving] = useState(false);
-  const vq = useQuery({ queryKey: FIELD_MAPPING_KEY, queryFn: () => api<FieldMappingView>('/app/refold/jira/field-mapping'), retry: false, refetchOnWindowFocus: false, staleTime: Infinity });
+  // One request for the tab: the view, plus every pill's options and the spaces, which go straight into their own caches.
+  const vq = useQuery({
+    queryKey: FIELD_MAPPING_KEY, retry: false, refetchOnWindowFocus: false, staleTime: Infinity,
+    queryFn: async () => {
+      const s = await api<FieldMappingScreen>('/app/refold/jira/field-mapping/screen');
+      for (const o of s.options) if (o.value) qc.setQueryData(optionsKey(o, o.spaceId), o.value);
+      if (s.spaces.value) qc.setQueryData(SPACES_KEY, s.spaces.value.data);
+      return s.view;
+    },
+  });
   const v = vq.data;
-  const spacesQ = useSpaces();
+  const spacesQ = useSpaces(!vq.isPending);
   // The whole mapping's direction: the saved one until changed here. Saved with each pill's Save.
   const [dirOverride, setDirOverride] = useState<SyncDirection | null>(null);
   const direction = dirOverride ?? v?.mappingDirection ?? 'both';

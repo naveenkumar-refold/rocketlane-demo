@@ -108,7 +108,11 @@ const toField = (f: ProjectConfigField, managedBy?: string): ProjectField => ({
 });
 const errorOf = (e: unknown) => (e instanceof RefoldError ? { code: e.refoldCode as string, message: e.message } : { code: 'SERVER_ERROR', message: (e as Error).message });
 
-export async function buildProjectView(env: RefoldEnv, requestedConfigId?: string): Promise<RefoldProjectView> {
+/**
+ * `lite`: only what the Mappings / Field mapping screens read (the config's fields and workflows): the config ids, the applications'
+ * connections and, when the config exists, the project's workflow list are not fetched (apps and configIds come back empty).
+ */
+export async function buildProjectView(env: RefoldEnv, requestedConfigId?: string, o: { lite?: boolean } = {}): Promise<RefoldProjectView> {
   const s = env.settings;
   const configId = requestedConfigId || s.linkedAccountId;
   const view: RefoldProjectView = {
@@ -120,11 +124,13 @@ export async function buildProjectView(env: RefoldEnv, requestedConfigId?: strin
   try {
     const project = await lookupProject(s, client);
     const acct = s.linkedAccountId;
+    const cfgP = getConfigOrNull(client, acct, project._id, configId);
     const [configIds, cfg, wfDefs, apps] = await Promise.all([
-      client.listProjectConfigIds(acct, project._id).catch(() => [] as string[]),
-      getConfigOrNull(client, acct, project._id, configId),
-      client.listProjectWorkflows(acct, project._id).catch(() => []),
-      Promise.all((project.allowed_applications ?? []).map(async (slug) => {
+      o.lite ? [] as string[] : client.listProjectConfigIds(acct, project._id).catch(() => [] as string[]),
+      cfgP,
+      // Lite: the workflows come with the config; listed only when there is no config.
+      o.lite ? cfgP.then((c) => (c ? [] : client.listProjectWorkflows(acct, project._id).catch(() => []))) : client.listProjectWorkflows(acct, project._id).catch(() => []),
+      o.lite ? [] : Promise.all((project.allowed_applications ?? []).map(async (slug) => {
         const a = await client.getApplication(acct, slug).catch(() => null);
         return { slug, a };
       })),

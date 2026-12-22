@@ -175,16 +175,16 @@ test('Field mapping: Map values on a custom choice field, saved with the row', a
 test('Field mapping: Refold rejects a mapping with a field that is no longer available, and nothing is saved', async ({ page, admin }) => {
   await toFieldMapping(page, admin);
   // The saved Task mapping points to a Rocketlane field the options no longer list
-  await page.route('**/app/refold/jira/field-mapping', async (route) => {
-    if (route.request().method() !== 'GET') return route.continue();
+  await page.route('**/app/refold/jira/field-mapping/screen', async (route) => {
     const res = await route.fetch();
-    const view = await res.json();
+    const screen = await res.json();
+    const view = screen.view;
     const t = view.tabs.find((x: { level: string }) => x.level === 'task');
     view.saved.task = {
       version: 1, level: 'task', space_id: view.spaceId, work_type_id: t.workTypeId, mapping_direction: 'both', defaults_for_unmapped: {},
       rows: [{ rl: 'taskName', jira: 'summary', direction: 'both' }, { rl: 'cf_gone', jira: 'description', direction: 'rl_to_jira' }],
     };
-    await route.fulfill({ response: res, json: view });
+    await route.fulfill({ response: res, json: screen });
   });
   await page.reload();
   await pill(page, 'Task ⇄ Task').click();
@@ -202,7 +202,7 @@ test('Field mapping: Refold rejects a mapping with a field that is no longer ava
   await expect(page.getByText(/^Field mapping saved for/)).toHaveCount(0);
 
   // Still the defaults in Refold
-  await page.unroute('**/app/refold/jira/field-mapping');
+  await page.unroute('**/app/refold/jira/field-mapping/screen');
   await page.reload();
   await pill(page, 'Task ⇄ Task').click();
   await expect(page.getByTestId('jira-fm-table').locator('tbody tr')).toHaveCount(6);

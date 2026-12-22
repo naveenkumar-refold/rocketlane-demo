@@ -101,17 +101,25 @@ describe('Jira Space + Structure endpoints (live client, fake Refold)', () => {
     expect(wt.workTypes.map((t: any) => [t.name, t.level])).toEqual([['Epic', 1], ['Feature', 0], ['Task', 0], ['Subtask', -1]]);
     const ex = executes();
     expect(ex.map((s) => [s.path, s.body])).toEqual([[`/api/v2/public/workflow/${RUN_WORKFLOW_IDS.spaces}/execute`, {}], [`/api/v2/public/workflow/${RUN_WORKFLOW_IDS.work_types}/execute`, { space_id: '20001' }]]);
-    expect(ex[0].headers).toMatchObject({ 'x-api-key': KEY, linked_account_id: ACCOUNT, project_id: expect.any(String) });
-    expect(fake.seen.filter((s) => s.path.startsWith('/api/v2/public/execution/')).length).toBeGreaterThanOrEqual(2);   // polled
+    // Synchronous runs: the result comes back with the call, nothing is polled.
+    expect(ex[0].headers).toMatchObject({ 'x-api-key': KEY, linked_account_id: ACCOUNT, project_id: expect.any(String), sync_execution: 'true' });
+    expect(fake.seen.filter((s) => s.path.startsWith('/api/v2/public/execution/'))).toHaveLength(0);
     expect((await j('GET', '/app/refold/jira/work-types')).status).toBe(400);
   });
 
-  it('a failed run is an error the screen can show', async () => {
+  it('a Refold that does not answer sync runs with their result is polled, as before', async () => {
+    await live();
+    fake.opts.ignoreSync = true;
+    expect((await j('GET', '/app/refold/jira/spaces')).body).toEqual({ data: FAKE_SPACES });
+    expect(fake.seen.filter((s) => s.path.startsWith('/api/v2/public/execution/')).length).toBeGreaterThanOrEqual(2);   // polled
+  });
+
+  it('a failed run is an error the screen can show: which step failed and why', async () => {
     await live();
     fake.opts.failRun = ['Jira Work Types API'];
     const r = await j('GET', '/app/refold/jira/work-types?space_id=20001');
     expect(r.status).toBe(502);
-    expect(r.body.errors[0].errorMessage).toContain('Jira said no');
+    expect(r.body.errors[0].errorMessage).toBe('The Refold workflow "Jira Work Types API" failed at "Get work types": Jira said no');
   });
 
   it('GET structure: the saved values of the five fields from the Mappings config', async () => {

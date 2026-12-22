@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { RefoldError, mapRefoldStatus } from './errors.js';
 import { normaliseProjectConfig, normaliseWorkflowDef } from './project-model.js';
-import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecutionDoc, ExecutionItem, ProjectConfig, ProjectWorkflowDef, PutProjectConfigRequest, RefoldProject, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, DeleteOptions, LinkedAccount, RefoldBackend, WorkflowRun } from './types.js';
+import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecuteOptions, ExecutionDoc, ExecutionItem, ProjectConfig, ProjectWorkflowDef, PutProjectConfigRequest, RefoldProject, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, DeleteOptions, LinkedAccount, RefoldBackend, WorkflowRun } from './types.js';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const TOKEN_SAFETY_MS = 60_000;
@@ -45,7 +45,8 @@ export class LiveRefoldClient implements RefoldBackend {
     this.now = o.now ?? Date.now;
   }
 
-  private async request<T>(method: string, path: string, opts: { headers?: Record<string, string>; query?: Record<string, string | undefined>; body?: unknown } = {}): Promise<T> {
+  private async request<T>(method: string, path: string, opts: { headers?: Record<string, string>; query?: Record<string, string | undefined>; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
+    const timeoutMs = opts.timeoutMs ?? this.timeoutMs;
     const url = new URL(this.base + path);
     for (const [k, v] of Object.entries(opts.query ?? {})) if (v != null) url.searchParams.set(k, v);
     let res: Response;
@@ -54,11 +55,11 @@ export class LiveRefoldClient implements RefoldBackend {
         method,
         headers: { accept: 'application/json', ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}), ...opts.headers },
         body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (e) {
       const name = (e as Error).name;
-      if (name === 'TimeoutError' || name === 'AbortError') throw new RefoldError(504, 'REFOLD_UNAVAILABLE', `Refold did not answer within ${Math.round(this.timeoutMs / 1000)} s`);
+      if (name === 'TimeoutError' || name === 'AbortError') throw new RefoldError(504, 'REFOLD_UNAVAILABLE', `Refold did not answer within ${Math.round(timeoutMs / 1000)} s`);
       throw new RefoldError(503, 'REFOLD_UNAVAILABLE', `Could not reach Refold at ${this.base}`);
     }
     const text = await res.text().catch(() => '');
@@ -312,9 +313,10 @@ export class LiveRefoldClient implements RefoldBackend {
   }
 
   /** POST /api/v2/public/workflow/{id}/execute with the `project_id` header (a project workflow). Runs in the background: see getExecution. */
-  async executeWorkflow(accountId: string, projectId: string, workflowId: string, payload: Record<string, unknown>, opts: { configId?: string } = {}): Promise<WorkflowRun> {
-    const headers = { ...this.acctHeaders(accountId), project_id: projectId, ...(opts.configId ? { config_id: opts.configId } : {}) };
-    const r = await this.request<Record<string, any>>('POST', `/api/v2/public/workflow/${this.pid(workflowId)}/execute`, { headers, body: payload });
+  async executeWorkflow(accountId: string, projectId: string, workflowId: string, payload: Record<string, unknown>, opts: ExecuteOptions = {}): Promise<WorkflowRun> {
+    // sync_execution: Refold answers when the run has finished, with its return_value (no polling). Without one, the caller polls.
+    const headers = { ...this.acctHeaders(accountId), project_id: projectId, ...(opts.configId ? { config_id: opts.configId } : {}), ...(opts.syncMs ? { sync_execution: 'true' } : {}) };
+    const r = await this.request<Record<string, any>>('POST', `/api/v2/public/workflow/${this.pid(workflowId)}/execute`, { headers, body: payload, ...(opts.syncMs ? { timeoutMs: opts.syncMs } : {}) });
     if (!r.execution_id) throw new RefoldError(502, 'REFOLD_UNAVAILABLE', 'Refold did not return an execution id');
     return { executionId: String(r.execution_id), ...('return_value' in r ? { returnValue: r.return_value } : {}), ...(r.errored ? { errored: true, error: r.execution_error } : {}) };
   }

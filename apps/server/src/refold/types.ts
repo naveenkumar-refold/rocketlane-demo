@@ -133,6 +133,9 @@ export interface ExecutionDoc { status: string; nodes: Array<{ node_type?: strin
 export interface ExecutionItem { _id?: string; status?: string; workflow_name?: string; config_id?: string; slug?: string; created_at?: string; [k: string]: unknown }
 
 /** The operations this app uses; served by the live HTTP client or by the in-process mock. */
+/** `configId`: the config the run uses (`config_id` header). `syncMs`: ask Refold to answer with the result (`sync_execution`), waiting up to this long. */
+export interface ExecuteOptions { configId?: string; syncMs?: number }
+
 export interface RefoldBackend {
   /** `udf`: user-defined fields stored on the linked account (e.g. the Rocketlane account id). */
   upsertLinkedAccount(accountId: string, name: string, opts?: { udf?: Record<string, string> }): Promise<LinkedAccount>;
@@ -165,6 +168,6 @@ export interface RefoldBackend {
 
   // ---- project workflows run on demand (Jira spaces, work types, structure validation)
   /** `configId`: the config the run uses (`config_id` header); without it, Refold's default config of the linked account. */
-  executeWorkflow(accountId: string, projectId: string, workflowId: string, payload: Record<string, unknown>, opts?: { configId?: string }): Promise<WorkflowRun>;
+  executeWorkflow(accountId: string, projectId: string, workflowId: string, payload: Record<string, unknown>, opts?: ExecuteOptions): Promise<WorkflowRun>;
   getExecution(accountId: string, executionId: string): Promise<ExecutionDoc>;
 }

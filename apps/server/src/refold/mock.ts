@@ -4,7 +4,7 @@ import { schema } from '../db/client.js';
 import type { HasDb } from './settings.js';
 import { RefoldError } from './errors.js';
 import { normaliseField, normaliseProjectConfig, normaliseWorkflowDef } from './project-model.js';
-import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecutionDoc, ExecutionItem, ProjectConfig, ProjectWorkflowDef, PutProjectConfigRequest, RefoldProject, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, ConnectedAccount, DeleteOptions, LinkedAccount, RefoldBackend, WorkflowRun } from './types.js';
+import type { ActionDef, ActionParamDef, ActionResult, ConfigOpts, ExecuteOptions, ExecutionDoc, ExecutionItem, ProjectConfig, ProjectWorkflowDef, PutProjectConfigRequest, RefoldProject, ApplicationItem, ConnectField, ConnectForm, ConnectInput, ConnectProfile, ConnectResult, ConnectedAccount, DeleteOptions, LinkedAccount, RefoldBackend, WorkflowRun } from './types.js';
 import { validateStructure, type JiraWorkType, type StructureSelection } from '@rl/shared';
 import { mockFieldMappingOptions, mockValidateFieldMapping } from './mock-field-mapping.js';
 
@@ -360,7 +360,7 @@ export class MockRefold implements RefoldBackend {
   async listExecutions(): Promise<ExecutionItem[]> { return []; }
 
   private runs = new Map<string, ExecutionDoc>();
-  async executeWorkflow(_id: string, projectId: string, workflowId: string, payload: Record<string, unknown>): Promise<WorkflowRun> {
+  async executeWorkflow(_id: string, projectId: string, workflowId: string, payload: Record<string, unknown>, opts: ExecuteOptions = {}): Promise<WorkflowRun> {
     this.known(projectId);
     if (!MOCK_PROJECT_WORKFLOWS.some((w) => w.id === workflowId)) throw new RefoldError(404, 'REFOLD_NOT_FOUND', `Refold could not find the workflow "${workflowId}"`);
     const r = runMockWorkflow(workflowId, payload);
@@ -368,6 +368,8 @@ export class MockRefold implements RefoldBackend {
     this.runs.set(executionId, r.ok
       ? { status: 'COMPLETED', nodes: [{ node_type: 'start', node_status: 'Success' }, { node_type: 'response', node_name: 'Return', node_status: 'Success', latest_output: r.output }] }
       : { status: 'FAILED', nodes: [{ node_type: 'start', node_status: 'Success' }, { node_type: 'jira', node_name: 'Call Jira', node_status: 'Errored', latest_output: { message: r.error } }] });
+    // sync_execution: the result comes back with the call.
+    if (opts.syncMs) return r.ok ? { executionId, returnValue: r.output } : { executionId, errored: true, error: { message: r.error } };
     return { executionId };
   }
   async getExecution(_id: string, executionId: string): Promise<ExecutionDoc> {

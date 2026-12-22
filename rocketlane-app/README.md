@@ -216,6 +216,23 @@ context menu (it says `top` by default), or type `Jira app` in the console filte
 Warnings on the Rocketlane page such as `Invalid origin 'https://s3.us-east-1.amazonaws.com' for comlink proxy` come from the host
 page, not from this app.
 
+## Speed
+
+Each screen request is a server action run (the widget's SDK checks for the result every 500 ms), and each run calls Refold several
+times. To keep that short:
+
+- **One request per screen.** Mappings: `GET /app/refold/jira/mappings` (structure, Jira spaces, the saved space's work types).
+  Field mapping: `GET /app/refold/jira/field-mapping/screen` (view, every pill's options, spaces). A part that fails comes back as
+  `{ value: null, error }` and the screen asks for it on its own route; only the main view fails the request.
+- **Each Refold read once per request** (`apps/server/src/refold/request-cache.ts`): steps that need the same project, workflow list or
+  config share one call; a write forgets what was read.
+- **Lookups kept in the app's storage** (kv `jira.refold-lookups`, 10 minutes): the Refold project and its workflow list, so the next
+  requests skip them (about 1.4 s measured). Config values are always read fresh. A missing workflow or field, or a "not found" from
+  Refold, forgets them, so a workflow added in Refold shows on the next load. Uninstall clears the key.
+- **Synchronous workflow runs** (`sync_execution: true`): Refold answers with the run's result, so nothing is polled. If an answer
+  has no result, the run is polled as before.
+- Independent reads run at the same time (the project and the stored config id; spaces alongside the structure; all pills' options).
+
 ## Known limits of this version
 
 - Rocketlane cannot add items to a project's Settings menu; the project's Jira page is a project tab (`project_tab`).

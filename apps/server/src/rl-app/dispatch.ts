@@ -5,10 +5,12 @@ import { RefoldError } from '../refold/errors.js';
 import { clearJiraCaches } from '../refold/jira-actions.js';
 import { deriveJiraConnection, liveSiteOf, mockSiteOf } from '../refold/jira-connection-state.js';
 import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping, saveFieldMappings } from '../refold/jira-field-mapping.js';
+import { getFieldMappingScreen, getMappingsScreen } from '../refold/jira-screens.js';
 import { getStructure, listJiraSpaces, listJiraWorkTypes, saveJiraSpace, saveStructure, searchJiraWorkItems } from '../refold/jira-structure.js';
 import { readSetupField, writeSetupField } from '../refold/jira-setup.js';
 import { getProjectLink, linkProject, resolveMappingConfig } from '../refold/mapping-config.js';
 import { getProjectWorkItem, rocketlaneApiFieldStore, setProjectWorkItem, type ProjectFieldStore } from '../refold/project-work-item.js';
+import { forgetLookups } from '../refold/request-cache.js';
 import { DEFAULT_ROCKETLANE_API, envFrom, KV, kvGet, kvSet, log, param, PARAMS, type EnvOptions } from './env.js';
 import type { ConnectionView, JiraApiRequest, JiraApiResponse, RliArgs, RliCore, SetupMode } from './types.js';
 
@@ -35,6 +37,7 @@ const SETUPS: SetupMode[] = ['single', 'per_project'];
 
 // ---- the Mappings tab (same handlers as apps/server/src/refold/routes.ts)
 route('GET', '/app/refold/jira/mapping-config', async (q) => resolveMappingConfig(await q.env()));
+route('GET', '/app/refold/jira/mappings', async (q) => getMappingsScreen(await q.env()));
 route('GET', '/app/refold/jira/structure', async (q) => getStructure(await q.env()));
 route('GET', '/app/refold/jira/spaces', async (q) => listJiraSpaces(await q.env()));
 route('GET', '/app/refold/jira/work-types', async (q) => listJiraWorkTypes(await q.env(), q.query.space_id), { shared: true });
@@ -42,6 +45,7 @@ route('POST', '/app/refold/jira/space', async (q) => saveJiraSpace(await q.env()
 route('POST', '/app/refold/jira/structure', async (q) => saveStructure(await q.env(), q.body));
 route('GET', '/app/refold/jira/work-items', async (q) => searchJiraWorkItems(await q.env(), q.query), { shared: true });
 route('GET', '/app/refold/jira/field-mapping', async (q) => getFieldMappingView(await q.env()));
+route('GET', '/app/refold/jira/field-mapping/screen', async (q) => getFieldMappingScreen(await q.env()));
 route('GET', '/app/refold/jira/field-mapping/options', async (q) => getFieldMappingOptions(await q.env(), q.query));
 route('POST', '/app/refold/jira/field-mapping', async (q) => saveFieldMapping(await q.env(), q.body));
 route('POST', '/app/refold/jira/field-mapping/batch', async (q) => saveFieldMappings(await q.env(), q.body));
@@ -190,6 +194,11 @@ export async function jiraApi(r: RliCore, args?: RliArgs, opts: JiraApiOptions =
     log(r, `jiraApi ${method} ${url.pathname} -> 200`);
     return { status: 200, body: body ?? null };
   } catch (e) {
+    // Refold could not find the project or a workflow: the kept lookups may be out of date, so the next request reads them again.
+    const made = env as Promise<RefoldEnv> | null;   // set by q.env() during the route, if it ran
+    if (e instanceof RefoldError && (e.refoldCode === 'REFOLD_NOT_FOUND' || e.refoldCode === 'PROJECT_NOT_FOUND') && made) {
+      await made.then((x) => forgetLookups(x.client())).catch(() => undefined);
+    }
     const res = errorResponse(r, e);
     log(r, `jiraApi ${method} ${url.pathname} -> ${res.status}`);
     return res;

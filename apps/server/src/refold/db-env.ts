@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { schema, type DB } from '../db/client.js';
 import type { RefoldEnv, RefoldStore } from './env.js';
 import { refoldClient } from './jira-connection.js';
+import { onceClient } from './request-cache.js';
 import type { RefoldSettings } from './types.js';
 
 /** A store over the `settings` table: each key is a row (`prefix` + key). */
@@ -22,5 +23,6 @@ export function settingsStore(db: DB, prefix = ''): RefoldStore & { delete(key: 
 
 /** The Fastify app's env: the stored Refold settings, a mock or live backend, and the `settings` table. */
 export function envFromDb(db: DB, settings: RefoldSettings): RefoldEnv {
-  return { settings, client: () => refoldClient(settings, db), store: settingsStore(db) };
+  // Reads shared within the request; this long-running server keeps its lookups in memory (lookupProject), not in the database.
+  return { settings, client: onceClient(() => refoldClient(settings, db)), store: settingsStore(db) };
 }
