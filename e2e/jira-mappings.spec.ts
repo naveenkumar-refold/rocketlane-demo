@@ -91,3 +91,50 @@ test('Mappings: the tab only exists for "One space for all projects"', async ({ 
   await expect(page).toHaveURL(/\/settings\/integrations\/jira$/);
   await expect(page.getByRole('tab', { name: 'Mappings' })).toHaveCount(0);
 });
+
+test('Mappings: below the Project row, how each project gets its Epic; "One Epic for all projects" picks the shared Epic', async ({ page, admin }) => {
+  await toMappings(page, admin);
+  const item = page.getByTestId('jira-project-item');
+  await pick(page, 'Jira space', 'Hello RocketLane Jira Space (SCRUM)');
+  await pick(page, 'Project work type', 'Epic (level 1)');
+  await pick(page, 'Task work type', 'Task (level 0)');
+
+  // Worded with the Project work type; create_per_project when nothing is saved
+  await expect(item).toContainText('Which Epic');
+  await expect(page.getByRole('combobox', { name: 'Which Epic', exact: true })).toHaveText(/Create a new Epic for each project/);
+  await page.getByRole('combobox', { name: 'Which Epic', exact: true }).click();
+  await expect(page.getByRole('option')).toHaveText([/^Create a new Epic for each project/, /^Project owner links an existing Epic/, /^Project owner decides/, /^One Epic for all projects/]);
+  await page.getByRole('option', { name: /^One Epic for all projects/ }).click();
+  // The search uses the saved space: not saved yet
+  await expect(page.getByTestId('jira-shared-item-unavailable')).toHaveText('Save the new Jira space first, then choose the Epic.');
+  await expect(page.getByTestId('jira-mappings-save')).toBeDisabled();
+  await pick(page, 'Which Epic', /^Create a new Epic for each project/);
+  await page.getByTestId('jira-mappings-save').click();
+  await expect(page.getByText('Jira space and structure saved.')).toBeVisible();
+
+  // Now the shared Epic can be searched and picked
+  await pick(page, 'Which Epic', /^One Epic for all projects/);
+  const picker = page.getByTestId('jira-shared-item-picker');
+  await expect(picker.getByRole('option')).toHaveCount(3);
+  await expect(page.getByTestId('jira-shared-item-why')).toHaveText('Choose the Epic all projects share.');
+  await expect(page.getByTestId('jira-mappings-save')).toBeDisabled();
+  await page.getByLabel('Search Epic work items').fill('acme');
+  await expect(picker.getByRole('option')).toHaveCount(2);
+  await picker.getByRole('option', { name: /SCRUM-12/ }).click();
+  await expect(page.getByTestId('jira-shared-item-chosen')).toHaveText('Chosen: SCRUM-12 — Acme onboarding');
+  await expect(page.getByTestId('jira-structure-project')).toContainText('All projects share one Epic.');
+  await page.getByTestId('jira-mappings-save').click();
+  await expect(page.getByText('Jira space and structure saved.').last()).toBeVisible();
+  await expect(page.getByTestId('jira-mappings-save')).toBeDisabled();
+
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Which Epic', exact: true })).toHaveText(/One Epic for all projects/);
+  await expect(page.getByTestId('jira-shared-item-chosen')).toHaveText('Chosen: SCRUM-12 — Acme onboarding');
+
+  // Another Project work type: worded with it, and the shared item is cleared; No work item hides the choice
+  await pick(page, 'Project work type', 'Customer Implementation (level 1)');
+  await expect(item).toContainText('Which Customer Implementation');
+  await expect(page.getByTestId('jira-shared-item-chosen')).toHaveText('Choose the Customer Implementation all projects share.');
+  await pick(page, 'Project work type', 'No work item');
+  await expect(item).toHaveCount(0);
+});

@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowRight } from 'lucide-react';
 import {
-  STRUCTURE_DEFAULTS, STRUCTURE_ROWS, resolveStructure, sortWorkTypes, structureBlockers, workTypeLabel,
-  type JiraWorkType, type StructureRow, type StructureRowState, type StructureSelection, NO_WORK_ITEM } from '@rl/shared';
+  STRUCTURE_DEFAULTS, STRUCTURE_ROWS, resolveStructure, sortWorkTypes, structureBlockers, workTypeLabel, DEFAULT_PROJECT_ITEM_MODE,
+  type JiraWorkType, type ProjectItemMode, type StructureRow, type StructureRowState, type StructureSelection, NO_WORK_ITEM } from '@rl/shared';
 import { api } from '../../api';
 import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
@@ -11,6 +11,7 @@ import { Select, type SelectOption } from '../../ui/Select';
 import { Skeleton } from '../../ui/Skeleton';
 import { useToast } from '../../ui/Toast';
 import { useJiraScope } from './scope';
+import { SharedWorkItemPicker } from './SharedWorkItemPicker';
 
 /**
  * Tab "Mappings" (One space for all projects): Jira Space and Structure.
@@ -20,7 +21,8 @@ import { useJiraScope } from './scope';
  * /app/refold/jira/mapping-config). Save validates with the "Jira Structure Validate API" workflow and only then writes the five values.
  */
 type Resolved = 'stored' | 'existing' | 'created';
-interface StructureView { configId: string; resolvedBy: Resolved; projectName: string | null; saved: { space: string } & StructureSelection; missing: string[] }
+interface ProjectItemView { available: boolean; mode: ProjectItemMode; sharedId: string; search: boolean }
+interface StructureView { configId: string; resolvedBy: Resolved; projectName: string | null; saved: { space: string } & StructureSelection; missing: string[]; projectItem?: ProjectItemView }
 type SaveResult = { valid: false; errors: string[] } | ({ valid: true } & StructureView);
 
 export const STRUCTURE_KEY = ['refold', 'jira-structure'] as const;
@@ -37,6 +39,20 @@ const ROW_NAME: Record<StructureRow, string> = { project: 'Project', phase: 'Pha
 const withDefaults = (s: StructureSelection, d: StructureSelection = STRUCTURE_DEFAULTS): StructureSelection => ({ project: s.project || d.project, phase: s.phase || d.phase, task: s.task, subtask: s.subtask || d.subtask });
 const PROJECT_SPACE_DEFAULTS: StructureSelection = { ...STRUCTURE_DEFAULTS, project: NO_WORK_ITEM };
 const sameSel = (a: StructureSelection, b: StructureSelection) => STRUCTURE_ROWS.every((r) => a[r] === b[r]);
+
+/** "Project Work Item Mode", worded with the Project Work Type's name ({T}). Below the Project row; see the frontend brief. */
+const itemModeOptions = (t: string): SelectOption<ProjectItemMode>[] => [
+  { value: 'create_per_project', label: `Create a new ${t} for each project`, description: 'Automatic, named after the project' },
+  { value: 'link_existing', label: `Project owner links an existing ${t}`, description: 'Nothing is created in Jira' },
+  { value: 'owner_decides', label: 'Project owner decides', description: `Create a new ${t} or link an existing one` },
+  { value: 'one_for_all', label: `One ${t} for all projects`, description: 'Every project’s work goes under it' },
+];
+const itemModeNote = (m: ProjectItemMode, t: string): string => ({
+  create_per_project: `Project owners just click Link to Jira. A new ${t} is created, named after the project.`,
+  link_existing: `Project owners must pick an existing ${t} in Project settings → Jira. The project doesn’t sync until they do.`,
+  owner_decides: `Project owners choose in Project settings → Jira. With no ${t} linked, a new one is created on sync.`,
+  one_for_all: `All projects share this ${t}. Project owners just click Link to Jira.`,
+}[m]);
 
 function hint(r: StructureRowState, types: JiraWorkType[]): string {
   const t = types.find((x) => x.id === r.value);
@@ -61,10 +77,14 @@ export function MappingsTab() {
   const [reselect, setReselect] = useState<Set<StructureRow>>(new Set());
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [itemMode, setItemMode] = useState<ProjectItemMode>(DEFAULT_PROJECT_ITEM_MODE);
+  const [sharedId, setSharedId] = useState('');
   useEffect(() => {
     if (!v) return;
     setSpace(v.saved.space || null);
     setSel(withDefaults(v.saved, defaults));
+    setItemMode(v.projectItem?.mode ?? DEFAULT_PROJECT_ITEM_MODE);
+    setSharedId(v.projectItem?.sharedId ?? '');
     setReselect(new Set());
     setErrors([]);
   }, [v]);
@@ -84,10 +104,12 @@ export function MappingsTab() {
     if (next === space) return;
     setSpace(next);
     setSel(defaults);       // the Structure reloads for the new space and starts over
+    setSharedId('');        // an item of the old space
     setReselect(new Set());
     setErrors([]);
   };
   const changeRow = (row: StructureRow, value: string) => {
+    if (row === 'project' && value !== sel.project) setSharedId('');   // the old item has the wrong work type
     setSel((s) => ({ ...s, [row]: value }));
     setReselect((f) => { if (!f.has(row)) return f; const n = new Set(f); n.delete(row); return n; });
     setErrors([]);
@@ -107,8 +129,15 @@ export function MappingsTab() {
   const blockers = rows ? structureBlockers(rows) : [];
   const noTask = rows?.find((r) => r.row === 'task')?.allowed.length === 0;
   const savedSel = withDefaults(v.saved, defaults);
-  const dirty = (space ?? '') !== v.saved.space || !sameSel(sel, savedSel);
-  const canSave = !!space && !!types && !wq.isError && blockers.length === 0 && v.missing.length === 0 && dirty && !saving;
+  // Below the Project row: only for one space for all projects (not a project's own space) with a real Project Work Type.
+  const itemType = types?.find((t) => t.id === sel.project) ?? null;
+  const showItem = !scope.projectName && !!v.projectItem?.available && !!itemType;
+  const itemDirty = showItem && (itemMode !== (v.projectItem?.mode ?? DEFAULT_PROJECT_ITEM_MODE) || (itemMode === 'one_for_all' && sharedId !== (v.projectItem?.sharedId ?? '')));
+  const needsShared = showItem && itemMode === 'one_for_all' && !sharedId;
+  const dirty = (space ?? '') !== v.saved.space || !sameSel(sel, savedSel) || itemDirty;
+  const canSave = !!space && !!types && !wq.isError && blockers.length === 0 && v.missing.length === 0 && dirty && !saving && !needsShared;
+  // The search runs on the saved Jira Space: a new space must be saved first.
+  const searchReady = !!v.projectItem?.search && space === v.saved.space;
   const spaceName = spacesQ.data?.find((x) => x.value === space)?.name ?? space ?? '';
 
   const save = async () => {
@@ -116,7 +145,8 @@ export function MappingsTab() {
     setSaving(true);
     setErrors([]);
     try {
-      const r = await api<SaveResult>('/app/refold/jira/structure', { method: 'POST', json: { space_id: space, ...sel } });
+      const item = showItem ? { project_item_mode: itemMode, ...(itemMode === 'one_for_all' ? { shared_project_work_item: sharedId } : {}) } : {};
+      const r = await api<SaveResult>('/app/refold/jira/structure', { method: 'POST', json: { space_id: space, ...sel, ...item } });
       if (!r.valid) setErrors(r.errors);
       else {
         const { valid: _v, ...view } = r;
@@ -127,7 +157,10 @@ export function MappingsTab() {
     } catch (e) { toast.show((e as Error).message, 'error'); }
     setSaving(false);
   };
-  const discard = () => { setSpace(v.saved.space || null); setSel(savedSel); setReselect(new Set()); setErrors([]); };
+  const discard = () => {
+    setSpace(v.saved.space || null); setSel(savedSel); setReselect(new Set()); setErrors([]);
+    setItemMode(v.projectItem?.mode ?? DEFAULT_PROJECT_ITEM_MODE); setSharedId(v.projectItem?.sharedId ?? '');
+  };
 
   const spaceOptions: SelectOption[] = (spacesQ.data ?? []).map((x) => ({ value: x.value, label: x.name }));
   if (space && spacesQ.data && !spaceOptions.some((o) => o.value === space)) spaceOptions.unshift({ value: space, label: `Space ${space}`, description: 'Saved; not in the list from Jira' });
@@ -189,9 +222,27 @@ export function MappingsTab() {
             <table className="jr-mp-table" data-testid="jira-structure">
               <thead><tr><th>Rocketlane</th><th aria-hidden /><th>Jira</th><th aria-hidden /></tr></thead>
               <tbody>
-                {rows.map((r) => (
-                  <StructureRowView key={r.row} r={r} types={types} reselect={reselect.has(r.row)} onChange={(val) => changeRow(r.row, val)} disabled={saving} />
-                ))}
+                {rows.map((r) => [
+                  <StructureRowView key={r.row} r={r} types={types} reselect={reselect.has(r.row)} onChange={(val) => changeRow(r.row, val)} disabled={saving}
+                    note={r.row === 'project' && showItem && itemType ? PROJECT_ITEM_HINT[itemMode](itemType.name) : undefined} />,
+                  r.row === 'project' && showItem && itemType && (
+                    <tr key="project-item" className="jr-mp-subrow" data-testid="jira-project-item">
+                      <td className="jr-mp-fn jr-mp-subfn"><span className="jr-muted" aria-hidden>↳</span> Which {itemType.name}</td>
+                      <td aria-hidden />
+                      <td className="jr-mp-dd">
+                        <Select aria-label={`Which ${itemType.name}`} value={itemMode} options={itemModeOptions(itemType.name)} onChange={setItemMode} disabled={saving} />
+                        {itemMode === 'one_for_all' && (
+                          searchReady
+                            ? <SharedWorkItemPicker workTypeId={itemType.id} typeName={itemType.name} value={sharedId} onChange={setSharedId} disabled={saving} />
+                            : <p className="jr-err" data-testid="jira-shared-item-unavailable">
+                                {v.projectItem?.search ? `Save the new Jira space first, then choose the ${itemType.name}.` : 'The Refold project has no "Search Jira Work Items" workflow.'}
+                              </p>
+                        )}
+                      </td>
+                      <td className="jr-mp-nt">{itemModeNote(itemMode, itemType.name)}</td>
+                    </tr>
+                  ),
+                ])}
               </tbody>
             </table>
             <p className="jr-help">Only Jira types exactly one level below the row above are listed. A type used by one row is greyed out in the others.</p>
@@ -212,6 +263,7 @@ export function MappingsTab() {
         <Button variant="primary" disabled={!canSave} loading={saving} onClick={() => void save()} data-testid="jira-mappings-save">Save changes</Button>
         {dirty && <Button variant="secondary" disabled={saving} onClick={discard}>Discard</Button>}
         {dirty && rows && blockers.length > 0 && !noTask && <span className="jr-muted jr-mp-why">{blockers[0]}.</span>}
+        {dirty && blockers.length === 0 && needsShared && itemType && <span className="jr-muted jr-mp-why" data-testid="jira-shared-item-why">Choose the {itemType.name} all projects share.</span>}
       </div>
     </div>
   );
@@ -234,7 +286,15 @@ function WorkTypeLevels({ spaceName, types }: { spaceName: string; types: JiraWo
   );
 }
 
-function StructureRowView({ r, types, reselect, onChange, disabled }: { r: StructureRowState; types: JiraWorkType[]; reselect: boolean; onChange: (v: string) => void; disabled: boolean }) {
+/** The Project row's note when the project's work item choice is shown. */
+const PROJECT_ITEM_HINT: Record<ProjectItemMode, (t: string) => string> = {
+  create_per_project: (t) => `One ${t} per project.`,
+  link_existing: (t) => `Each project links an existing ${t}.`,
+  owner_decides: (t) => `One ${t} per project, new or existing.`,
+  one_for_all: (t) => `All projects share one ${t}.`,
+};
+
+function StructureRowView({ r, types, reselect, onChange, disabled, note }: { r: StructureRowState; types: JiraWorkType[]; reselect: boolean; onChange: (v: string) => void; disabled: boolean; note?: string }) {
   const noTask = r.row === 'task' && r.allowed.length === 0;
   const options: SelectOption[] = [
     ...(r.special ? [{ value: r.special.value, label: r.special.label }] : []),
@@ -253,7 +313,7 @@ function StructureRowView({ r, types, reselect, onChange, disabled }: { r: Struc
         {reselect && <div className="jr-err" data-testid={`jira-reselect-${r.row}`}>Please re-select</div>}
         {noTask && <div className="jr-err" data-testid="jira-no-task-type">No valid work type for this structure</div>}
       </td>
-      <td className="jr-mp-nt">{hint(r, types)}</td>
+      <td className="jr-mp-nt">{note ?? hint(r, types)}</td>
     </tr>
   );
 }

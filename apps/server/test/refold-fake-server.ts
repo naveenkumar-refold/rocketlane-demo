@@ -20,12 +20,20 @@ export const PROJECT_NAME = 'Rocketlane - Jira Integration';
 export const FIELD_IDS = { setup_mode: '64cccccccccccccccccccc01', jira_space: '64cccccccccccccccccccc02', structure_mapping: '64cccccccccccccccccccc03', field_mappings: '64cccccccccccccccccccc04', value_mappings: '64cccccccccccccccccccc05', rocketlane_project_id: '64cccccccccccccccccccc06', sync_comments: '64cccccccccccccccccccc07' };
 export const STRUCTURE_FIELD_IDS = { project: '64cccccccccccccccccccc08', phase: '64cccccccccccccccccccc09', task: '64cccccccccccccccccccc10', subtask: '64cccccccccccccccccccc11' };
 export const JIRA_SETUP_FIELD_ID = '64cccccccccccccccccccc16';
+export const PROJECT_ITEM_FIELD_IDS = { mode: '64cccccccccccccccccccc17', shared: '64cccccccccccccccccccc18' };
 export const FIELD_MAPPING_FIELD_IDS = { project: '64cccccccccccccccccccc12', phase: '64cccccccccccccccccccc13', task: '64cccccccccccccccccccc14', subtask: '64cccccccccccccccccccc15' };
 /** Workflows run on demand (execute + poll the execution). */
-export const RUN_WORKFLOW_IDS = { spaces: '64dddddddddddddddddddd03', work_types: '64dddddddddddddddddddd04', validate: '64dddddddddddddddddddd05', field_options: '64dddddddddddddddddddd06', field_validate: '64dddddddddddddddddddd07' };
+export const RUN_WORKFLOW_IDS = { spaces: '64dddddddddddddddddddd03', work_types: '64dddddddddddddddddddd04', validate: '64dddddddddddddddddddd05', field_options: '64dddddddddddddddddddd06', field_validate: '64dddddddddddddddddddd07', search: '64dddddddddddddddddddd08' };
+/** "Search Jira Work Items" of the fake: two Epics (30006) and a Task (30009) in space 20001. */
+export const FAKE_WORK_ITEMS = [
+  { id: '50001', key: 'ACME-1', summary: 'All customers', label: 'ACME-1 — All customers', work_type: 'Epic', work_type_id: '30006' },
+  { id: '50002', key: 'ACME-2', summary: 'Acme onboarding', label: 'ACME-2 — Acme onboarding', work_type: 'Epic', work_type_id: '30006' },
+  { id: '50003', key: 'ACME-3', summary: 'Acme task', label: 'ACME-3 — Acme task', work_type: 'Task', work_type_id: '30009' },
+];
 const RUN_WORKFLOWS = [
   { id: RUN_WORKFLOW_IDS.spaces, name: 'Jira Spaces Data Source' }, { id: RUN_WORKFLOW_IDS.work_types, name: 'Jira Work Types API' }, { id: RUN_WORKFLOW_IDS.validate, name: 'Jira Structure Validate API' },
   { id: RUN_WORKFLOW_IDS.field_options, name: 'Jira Field Mapping Options API' }, { id: RUN_WORKFLOW_IDS.field_validate, name: 'Jira Field Mapping Validate API' },
+  { id: RUN_WORKFLOW_IDS.search, name: 'Search Jira Work Items' },
 ];
 /** "Jira Field Mapping Options API" of the fake: a small task-level answer in the live shape. */
 export const fakeFieldOptions = (b: any, mapped = true) => ({
@@ -54,6 +62,7 @@ const FIELD_DEFS: Array<{ _id: string; name: string; type: string }> = [
   { _id: FIELD_MAPPING_FIELD_IDS.project, name: 'Project Field Mapping', type: 'json' }, { _id: FIELD_MAPPING_FIELD_IDS.phase, name: 'Phase Field Mapping', type: 'json' },
   { _id: FIELD_MAPPING_FIELD_IDS.task, name: 'Task Field Mapping', type: 'json' }, { _id: FIELD_MAPPING_FIELD_IDS.subtask, name: 'Subtask Field Mapping', type: 'json' },
   { _id: JIRA_SETUP_FIELD_ID, name: 'Jira Setup', type: 'select' },
+  { _id: PROJECT_ITEM_FIELD_IDS.mode, name: 'Project Work Item Mode', type: 'select' }, { _id: PROJECT_ITEM_FIELD_IDS.shared, name: 'Shared Project Work Item', type: 'text' },
 ];
 const WORKFLOW_DEFS = [
   { id: WORKFLOW_IDS_FAKE.rocketlane_to_jira, name: 'Rocketlane to Jira', rules: RULES_FIELD_IDS.rocketlane_to_jira }, { id: WORKFLOW_IDS_FAKE.jira_to_rocketlane, name: 'Jira to Rocketlane', rules: RULES_FIELD_IDS.jira_to_rocketlane },
@@ -268,6 +277,7 @@ export async function startFakeRefold(): Promise<FakeRefold> {
         const output = wf.id === RUN_WORKFLOW_IDS.spaces ? FAKE_SPACES
           : wf.id === RUN_WORKFLOW_IDS.work_types ? { space_id: b.space_id, work_types: FAKE_WORK_TYPES[b.space_id] ?? [] }
           : wf.id === RUN_WORKFLOW_IDS.field_options ? (f.opts.fieldOptions !== undefined ? f.opts.fieldOptions : fakeFieldOptions(b, !f.opts.fieldOptionsUnmapped))
+          : wf.id === RUN_WORKFLOW_IDS.search ? { items: FAKE_WORK_ITEMS.filter((i) => (!b.work_type_id || i.work_type_id === b.work_type_id) && (!b.query || i.summary.toLowerCase().includes(String(b.query).toLowerCase()) || i.key === b.query)).map(({ work_type_id: _w, ...i }) => i), has_more: false }
           : wf.id === RUN_WORKFLOW_IDS.field_validate ? ((typeof f.opts.fieldValidate === 'function' ? f.opts.fieldValidate(b) : f.opts.fieldValidate) ?? { valid: true, errors: [], warnings: [] })
           : { ...(f.opts.validate ?? { valid: true, errors: [] }), structure: { project: b.project, phase: b.phase, task: b.task, subtask: b.subtask } };
         const id = `exec-${++seq}`;

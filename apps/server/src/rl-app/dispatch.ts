@@ -5,7 +5,7 @@ import { RefoldError } from '../refold/errors.js';
 import { clearJiraCaches } from '../refold/jira-actions.js';
 import { deriveJiraConnection, liveSiteOf, mockSiteOf } from '../refold/jira-connection-state.js';
 import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping, saveFieldMappings } from '../refold/jira-field-mapping.js';
-import { getStructure, listJiraSpaces, listJiraWorkTypes, saveStructure } from '../refold/jira-structure.js';
+import { getStructure, listJiraSpaces, listJiraWorkTypes, saveStructure, searchJiraWorkItems } from '../refold/jira-structure.js';
 import { readSetupField, writeSetupField } from '../refold/jira-setup.js';
 import { getProjectLink, linkProject, resolveMappingConfig } from '../refold/mapping-config.js';
 import { envFrom, KV, kvGet, kvSet, log, type EnvOptions } from './env.js';
@@ -37,6 +37,7 @@ route('GET', '/app/refold/jira/structure', async (q) => getStructure(await q.env
 route('GET', '/app/refold/jira/spaces', async (q) => listJiraSpaces(await q.env()));
 route('GET', '/app/refold/jira/work-types', async (q) => listJiraWorkTypes(await q.env(), q.query.space_id));
 route('POST', '/app/refold/jira/structure', async (q) => saveStructure(await q.env(), q.body));
+route('GET', '/app/refold/jira/work-items', async (q) => searchJiraWorkItems(await q.env(), q.query));
 route('GET', '/app/refold/jira/field-mapping', async (q) => getFieldMappingView(await q.env()));
 route('GET', '/app/refold/jira/field-mapping/options', async (q) => getFieldMappingOptions(await q.env(), q.query));
 route('POST', '/app/refold/jira/field-mapping', async (q) => saveFieldMapping(await q.env(), q.body));

@@ -11,7 +11,7 @@ import { clearSessionTokenCache } from '../src/refold/client.js';
 import { jiraApi, onAppInstall, onAppUninstall } from '../src/rl-app/index.js';
 import { NO_LINKED_ACCOUNT } from '../src/rl-app/env.js';
 import type { RliArgs, RliCore } from '../src/rl-app/types.js';
-import { ACCOUNT, CONNECTION, FAKE_SPACES, FIELD_MAPPING_FIELD_IDS, JIRA_SETUP_FIELD_ID, KEY, PROJECT_ID, SITE_URL, STRUCTURE_FIELD_IDS, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
+import { ACCOUNT, CONNECTION, FAKE_SPACES, FIELD_MAPPING_FIELD_IDS, JIRA_SETUP_FIELD_ID, KEY, PROJECT_ITEM_FIELD_IDS, PROJECT_ID, SITE_URL, STRUCTURE_FIELD_IDS, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
 
 /**
  * The Rocketlane app's server side (src/rl-app): the jiraApi dispatcher with a fake runtime `r` (in-memory kv, installation params)
@@ -91,6 +91,47 @@ describe('jiraApi: the Mappings tab routes', () => {
     const s = await call(rt, 'POST', '/app/refold/jira/field-mapping', { level: 'task', space_id: '20001', work_type_id: '30009', mapping_direction: 'both', rows: [{ rl: 'taskName', jira: 'summary', direction: 'both' }] });
     expect(s.status).toBe(200);
     expect(s.body).toMatchObject({ valid: true, saved: true, errors: [], view: { saved: { task: { version: 1, level: 'task', work_type_id: '30009' } } } });
+  });
+});
+
+describe('jiraApi: the project work item (below the Project row)', () => {
+  const sel = { space_id: '20001', project: '30006', phase: '30008', task: '30009', subtask: '30007' };
+  const fields = () => fake.configs.get(ACCOUNT)!.fields;
+
+  it('defaults to create_per_project; saves the mode and, for one_for_all, the shared item id', async () => {
+    const rt = fakeR(params());
+    const st = await call(rt, 'GET', '/app/refold/jira/structure');
+    expect(st.body.projectItem).toEqual({ available: true, mode: 'create_per_project', sharedId: '', search: true });
+
+    expect(errorOf(await call(rt, 'POST', '/app/refold/jira/structure', { ...sel, project_item_mode: 'one_for_all' }))).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'shared_project_work_item' });
+    expect(errorOf(await call(rt, 'POST', '/app/refold/jira/structure', { ...sel, project_item_mode: 'nope' }))).toMatchObject({ field: 'project_item_mode' });
+
+    const saved = await call(rt, 'POST', '/app/refold/jira/structure', { ...sel, project_item_mode: 'one_for_all', shared_project_work_item: '50001' });
+    expect(saved.body).toMatchObject({ valid: true, projectItem: { mode: 'one_for_all', sharedId: '50001' } });
+    expect(fields()[PROJECT_ITEM_FIELD_IDS.mode]).toBe('one_for_all');
+    expect(fields()[PROJECT_ITEM_FIELD_IDS.shared]).toBe('50001');
+
+    // Another mode keeps the stored item (it is ignored); a new Project Work Type clears it
+    await call(rt, 'POST', '/app/refold/jira/structure', { ...sel, project_item_mode: 'owner_decides' });
+    expect(fields()[PROJECT_ITEM_FIELD_IDS.shared]).toBe('50001');
+    const retyped = await call(rt, 'POST', '/app/refold/jira/structure', { ...sel, project: '30008', phase: 'stays_phase', project_item_mode: 'link_existing' });
+    expect(retyped.body).toMatchObject({ valid: true, projectItem: { mode: 'link_existing', sharedId: '' } });
+  });
+
+  it('a project that is not a work item leaves the mode alone', async () => {
+    const rt = fakeR(params());
+    await call(rt, 'POST', '/app/refold/jira/structure', { ...sel, project_item_mode: 'link_existing' });
+    await call(rt, 'POST', '/app/refold/jira/structure', { ...sel, project: 'no_work_item', project_item_mode: 'one_for_all' });
+    expect(fields()[PROJECT_ITEM_FIELD_IDS.mode]).toBe('link_existing');
+  });
+
+  it('GET work-items runs "Search Jira Work Items" with work_type_id and query', async () => {
+    const rt = fakeR(params());
+    const r = await call(rt, 'GET', '/app/refold/jira/work-items?work_type_id=30006&query=acme');
+    expect(r).toEqual({ status: 200, body: { items: [{ id: '50002', key: 'ACME-2', summary: 'Acme onboarding', label: 'ACME-2 — Acme onboarding', work_type: 'Epic' }], has_more: false } });
+    const run = fake.seen.filter((x) => x.method === 'POST' && /\/execute$/.test(x.path)).at(-1)!;
+    expect(run.body).toEqual({ work_type_id: '30006', query: 'acme' });
+    expect((await call(rt, 'GET', '/app/refold/jira/work-items')).body.items).toHaveLength(3);
   });
 });
 
