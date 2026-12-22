@@ -70,10 +70,27 @@ const installationFields = [
     type: "TEXT",
     required: false,
   },
+  {
+    name: "rocketlaneApiKey",
+    label: "Rocketlane API key",
+    description:
+      "Optional. A Rocketlane API key (Settings → API), so project owners can link an existing Jira work item: the app saves it in the project field \"Jira Work Item ID\". Stored securely.",
+    type: "TEXT",
+    required: false,
+    secure: true,
+  },
+  {
+    name: "rocketlaneApiBaseUrl",
+    label: "Rocketlane API base URL",
+    description: "Base URL of Rocketlane's API (https://api.eu.rocketlane.com/api for the EU region).",
+    type: "TEXT",
+    required: false,
+    defaultValue: "https://api.rocketlane.com/api",
+  },
 ];
 
 module.exports = {
-  version: "0.3.4",
+  version: "0.3.5",
   widgets,
   serverActions,
   eventHandlers,

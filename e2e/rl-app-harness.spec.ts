@@ -137,3 +137,48 @@ test('Rocketlane app, project tab: each project links to its own space and has i
   expect(workspaceAfter.configId).toBe(workspaceBefore.configId);
   expect(workspaceAfter.saved).toEqual(workspaceBefore.saved);
 });
+
+// One space for all projects, the project owner's side: a seeded project of the harness server's database (its "Jira Work Item ID").
+const OWNER_PROJECT = process.env.RL_APP_PROJECT_ID ?? '343';
+test('Project tab, one space for all projects: the owner links, changes and unlinks the project\'s Epic', async ({ page }) => {
+  expect((await (await invoke(page, 'PUT', '/app/rl/setup', { setup: 'single' })).json()).status).toBe(200);
+  const structure = (mode: string) => invoke(page, 'POST', '/app/refold/jira/structure', { space_id: '10000', project: '10101', phase: 'stays_phase', task: '10104', subtask: 'dont_sync', project_item_mode: mode });
+  expect((await (await structure('link_existing')).json()).body.valid).toBe(true);
+  await invoke(page, 'PUT', `/app/rl/project/work-item?rl_project=${OWNER_PROJECT}`, { id: null });
+
+  const tab = `${HARNESS}/rl-app.html?project=${OWNER_PROJECT}&projectName=${encodeURIComponent('Acme onboarding')}`;
+  await page.goto(tab);
+  const card = page.getByTestId('rl-project-work-item');
+  await expect(page.getByTestId('rl-project-shared')).toContainText('one Jira space for all projects');
+  await expect(card).toContainText('each project links an existing Epic');
+  await expect(page.getByTestId('rl-project-work-item-status')).toContainText('Not linked · not syncing');
+  const picker = page.getByTestId('jira-shared-item-picker');
+  await expect(picker.getByRole('option')).toHaveCount(3);
+  await page.getByLabel('Search Epic work items').fill('acme');
+  await picker.getByRole('option', { name: /SCRUM-12/ }).click();
+  await page.getByTestId('rl-project-work-item-save').click();
+  await expect(page.getByText('Acme onboarding is linked to SCRUM-12 — Acme onboarding.')).toBeVisible();
+  await expect(page.getByTestId('rl-project-work-item-status')).toContainText('Linked to SCRUM-12 — Acme onboarding');
+  await shot(page, '9-project-owner-linked');
+
+  // Owner decides: unlink means a new Epic is created; Change offers create or link
+  await structure('owner_decides');
+  await page.reload();
+  await expect(page.getByTestId('rl-project-work-item-status')).toContainText('Linked to SCRUM-12 — Acme onboarding');
+  await page.getByTestId('rl-project-work-item-unlink').click();
+  await expect(page.getByTestId('rl-project-work-item-status')).toContainText('A new Epic is created when Acme onboarding syncs');
+  await page.getByTestId('rl-project-work-item-change').click();
+  await page.getByRole('radio', { name: /Link an existing Epic/ }).check();
+  await picker.getByRole('option', { name: /SCRUM-7/ }).click();
+  await shot(page, '10-project-owner-decides');
+  await page.getByTestId('rl-project-work-item-save').click();
+  await expect(page.getByTestId('rl-project-work-item-status')).toContainText('Linked to SCRUM-7 — All customers');
+  const saved = await (await invoke(page, 'GET', `/app/rl/project/work-item?rl_project=${OWNER_PROJECT}`)).json();
+  expect(saved.body.linkedId).toBe('10046');
+
+  // Create a new Epic for each project: nothing for the owner to choose
+  await structure('create_per_project');
+  await page.reload();
+  await expect(page.getByTestId('rl-project-work-item-info')).toContainText('A new Epic is created for Acme onboarding when it syncs');
+  await expect(card).toHaveCount(0);
+});

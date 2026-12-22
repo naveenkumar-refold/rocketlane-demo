@@ -440,7 +440,8 @@ button.jr-step { cursor: pointer; }
 
 /* Mappings tab: Jira space + structure (prototype slide 4) */
 .jr-h3 { font-size: var(--fs-base); font-weight: var(--fw-semibold); margin: 0 0 4px; }
-.jr-mp-space { max-width: 460px; margin-bottom: 14px; }
+.jr-mp-space { max-width: 600px; margin-bottom: 14px; display: flex; gap: 10px; align-items: center; }
+.jr-mp-space > :first-child { flex: 1; min-width: 0; }
 .jr-mp-types { border: 1px solid var(--card-border); border-radius: var(--radius-lg); background: #fff; padding: 16px 18px; max-width: 820px; display: grid; gap: 8px; }
 .jr-mp-types-cap { margin: 0 0 4px; font-size: var(--fs-sm); }
 .jr-mp-level { display: grid; grid-template-columns: 84px 1fr; align-items: center; font-size: var(--fs-sm); }
@@ -513,3 +514,7 @@ button.jr-step { cursor: pointer; }
 .jr-mp-subfn { font-weight: 500; padding-left: 22px !important; white-space: nowrap; }
 .jr-shared-picker { margin-top: 10px; }
 .jr-shared-chosen { margin: 0 0 6px; font-size: 13px; }
+
+/* Project tab: the project's own Jira work item */
+.jr-work-item-edit { margin-top: 12px; display: grid; gap: 10px; max-width: 620px; }
+.jr-work-item-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

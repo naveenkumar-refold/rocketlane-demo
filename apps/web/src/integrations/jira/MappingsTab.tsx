@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowRight } from 'lucide-react';
 import {
@@ -28,7 +28,7 @@ type SaveResult = { valid: false; errors: string[] } | ({ valid: true } & Struct
 export const STRUCTURE_KEY = ['refold', 'jira-structure'] as const;
 const useStructure = () => useQuery({ queryKey: STRUCTURE_KEY, queryFn: () => api<StructureView>('/app/refold/jira/structure'), retry: false, refetchOnWindowFocus: false, staleTime: Infinity });
 export const useSpaces = () => useQuery({ queryKey: ['refold', 'jira-spaces'], queryFn: () => api<{ data: Array<{ name: string; value: string }> }>('/app/refold/jira/spaces').then((r) => r.data), retry: false, staleTime: 60_000 });
-const useWorkTypes = (space: string | null) => useQuery({
+export const useWorkTypes = (space: string | null) => useQuery({
   queryKey: ['refold', 'jira-work-types', space], enabled: !!space, retry: false, staleTime: 30_000,
   queryFn: () => api<{ spaceId: string; workTypes: JiraWorkType[] }>(`/app/refold/jira/work-types?space_id=${encodeURIComponent(space!)}`).then((r) => r.workTypes),
 });
@@ -79,8 +79,12 @@ export function MappingsTab() {
   const [saving, setSaving] = useState(false);
   const [itemMode, setItemMode] = useState<ProjectItemMode>(DEFAULT_PROJECT_ITEM_MODE);
   const [sharedId, setSharedId] = useState('');
+  const [savingSpace, setSavingSpace] = useState(false);
+  // Save space only saves the space: the structure being edited stays on screen (it is saved with Save changes).
+  const keepForm = useRef(false);
   useEffect(() => {
     if (!v) return;
+    if (keepForm.current) { keepForm.current = false; setSpace(v.saved.space || null); return; }
     setSpace(v.saved.space || null);
     setSel(withDefaults(v.saved, defaults));
     setItemMode(v.projectItem?.mode ?? DEFAULT_PROJECT_ITEM_MODE);
@@ -136,8 +140,23 @@ export function MappingsTab() {
   const needsShared = showItem && itemMode === 'one_for_all' && !sharedId;
   const dirty = (space ?? '') !== v.saved.space || !sameSel(sel, savedSel) || itemDirty;
   const canSave = !!space && !!types && !wq.isError && blockers.length === 0 && v.missing.length === 0 && dirty && !saving && !needsShared;
-  // The search runs on the saved Jira Space: a new space must be saved first.
+  // The search runs on the saved Jira Space: a new space must be saved first (Save space).
   const searchReady = !!v.projectItem?.search && space === v.saved.space;
+  const spaceDirty = !!space && space !== v.saved.space;
+
+  const saveSpace = async () => {
+    if (!space) return;
+    setSavingSpace(true);
+    try {
+      const view = await api<StructureView>('/app/refold/jira/space', { method: 'POST', json: { space_id: space } });
+      keepForm.current = true;
+      qc.setQueryData(STRUCTURE_KEY, view);
+      void qc.invalidateQueries({ queryKey: ['refold', 'jira-field-mapping'] });
+      void qc.invalidateQueries({ queryKey: ['refold', 'jira-work-items'] });
+      toast.show(`Jira space saved: ${spaceName}.`, 'success');
+    } catch (e) { toast.show((e as Error).message, 'error'); }
+    setSavingSpace(false);
+  };
   const spaceName = spacesQ.data?.find((x) => x.value === space)?.name ?? space ?? '';
 
   const save = async () => {
@@ -193,9 +212,13 @@ export function MappingsTab() {
           : (
             <div className="jr-mp-space">
               <Select aria-label="Jira space" value={space} options={spaceOptions} onChange={changeSpace} searchable={spaceOptions.length > 8}
-                placeholder={spacesQ.isLoading ? 'Loading spaces…' : 'Choose a space'} disabled={spacesQ.isLoading || saving} />
+                placeholder={spacesQ.isLoading ? 'Loading spaces…' : 'Choose a space'} disabled={spacesQ.isLoading || saving || savingSpace} />
+              <Button variant="primary" disabled={!spaceDirty || saving || v.missing.length > 0} loading={savingSpace} onClick={() => void saveSpace()} data-testid="jira-space-save">Save space</Button>
             </div>
           )}
+        {spaceDirty && v.saved.space && (
+          <p className="jr-help" data-testid="jira-space-change-note">Saving a new space clears the saved work types, which belong to the old space. Choose them again below.</p>
+        )}
         {space && (
           <div className="jr-mp-types" data-testid="jira-work-types">
             {wq.isLoading && <div data-testid="jira-work-types-loading"><p className="jr-muted jr-mp-types-cap">Loading work types from Jira…</p><Skeleton h={18} w={260} /></div>}
@@ -235,7 +258,7 @@ export function MappingsTab() {
                           searchReady
                             ? <SharedWorkItemPicker workTypeId={itemType.id} typeName={itemType.name} value={sharedId} onChange={setSharedId} disabled={saving} />
                             : <p className="jr-err" data-testid="jira-shared-item-unavailable">
-                                {v.projectItem?.search ? `Save the new Jira space first, then choose the ${itemType.name}.` : 'The Refold project has no "Search Jira Work Items" workflow.'}
+                                {v.projectItem?.search ? `Save the Jira space above (Save space), then choose the ${itemType.name}.` : 'The Refold project has no "Search Jira Work Items" workflow.'}
                               </p>
                         )}
                       </td>
@@ -260,7 +283,7 @@ export function MappingsTab() {
 
       {/* Section 3: Save */}
       <div className="jr-proto-actions">
-        <Button variant="primary" disabled={!canSave} loading={saving} onClick={() => void save()} data-testid="jira-mappings-save">Save changes</Button>
+        <Button variant="primary" disabled={!canSave || savingSpace} loading={saving} onClick={() => void save()} data-testid="jira-mappings-save">Save changes</Button>
         {dirty && <Button variant="secondary" disabled={saving} onClick={discard}>Discard</Button>}
         {dirty && rows && blockers.length > 0 && !noTask && <span className="jr-muted jr-mp-why">{blockers[0]}.</span>}
         {dirty && blockers.length === 0 && needsShared && itemType && <span className="jr-muted jr-mp-why" data-testid="jira-shared-item-why">Choose the {itemType.name} all projects share.</span>}

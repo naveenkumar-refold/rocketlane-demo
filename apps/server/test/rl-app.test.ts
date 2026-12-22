@@ -10,6 +10,7 @@ import { clearJiraCaches } from '../src/refold/jira-actions.js';
 import { clearSessionTokenCache } from '../src/refold/client.js';
 import { jiraApi, onAppInstall, onAppUninstall } from '../src/rl-app/index.js';
 import { NO_LINKED_ACCOUNT } from '../src/rl-app/env.js';
+import { rocketlaneApiFieldStore, type ProjectFieldStore } from '../src/refold/project-work-item.js';
 import type { RliArgs, RliCore } from '../src/rl-app/types.js';
 import { ACCOUNT, CONNECTION, FAKE_SPACES, FIELD_MAPPING_FIELD_IDS, JIRA_SETUP_FIELD_ID, KEY, PROJECT_ITEM_FIELD_IDS, PROJECT_ID, SITE_URL, STRUCTURE_FIELD_IDS, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
 
@@ -132,6 +133,79 @@ describe('jiraApi: the project work item (below the Project row)', () => {
     const run = fake.seen.filter((x) => x.method === 'POST' && /\/execute$/.test(x.path)).at(-1)!;
     expect(run.body).toEqual({ work_type_id: '30006', query: 'acme' });
     expect((await call(rt, 'GET', '/app/refold/jira/work-items')).body.items).toHaveLength(3);
+  });
+});
+
+describe('jiraApi: Save space, and the project owner\'s Jira work item', () => {
+  const sel = { space_id: '20001', project: '30006', phase: '30008', task: '30009', subtask: '30007' };
+  const fields = () => fake.configs.get(ACCOUNT)!.fields;
+  const memFields = () => { const m = new Map<string, string>(); const store: ProjectFieldStore = { read: async (id) => m.get(id) ?? null, write: async (id, v) => { if (v === null) m.delete(id); else m.set(id, v); } }; return { m, store }; };
+  const callWith = (rt: FakeRt, store: ProjectFieldStore, method: string, p: string, body?: unknown) =>
+    jiraApi(rt.r, { payload: { method, path: p, ...(body !== undefined ? { body } : {}) }, context: ctx('42') } as RliArgs, { projectFields: store }) as Promise<{ status: number; body: any }>;
+
+  it('Save space writes only the space; a new space clears the work types and the shared item, keeps the mode', async () => {
+    const rt = fakeR(params());
+    await call(rt, 'POST', '/app/refold/jira/structure', { ...sel, project_item_mode: 'one_for_all', shared_project_work_item: '50001' });
+    const puts = () => fake.seen.filter((x) => x.method === 'PUT' && x.path === '/api/v2/public/config').length;
+    const before = puts();
+    expect((await call(rt, 'POST', '/app/refold/jira/space', { space_id: '20001' })).body.saved.task).toBe('30009');   // same space: nothing written
+    expect(puts()).toBe(before);
+    const r = await call(rt, 'POST', '/app/refold/jira/space', { space_id: '20002' });
+    expect(r.body).toMatchObject({ saved: { space: '20002', project: '', phase: '', task: '', subtask: '' }, projectItem: { mode: 'one_for_all', sharedId: '' } });
+    expect(fields()[PROJECT_ITEM_FIELD_IDS.mode]).toBe('one_for_all');
+    expect(errorOf(await call(rt, 'POST', '/app/refold/jira/space', {}))).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'space_id' });
+  });
+
+  it('one space for all projects: the owner links, changes and unlinks the project\'s work item (field "Jira Work Item ID")', async () => {
+    const rt = fakeR(params(), { 'jira.setup': 'single' });
+    const { m, store } = memFields();
+    await call(rt, 'POST', '/app/refold/jira/structure', { ...sel, project_item_mode: 'link_existing' });
+    const P = '/app/rl/project/work-item?rl_project=77';
+    expect((await callWith(rt, store, 'GET', P)).body).toEqual({ rlProjectId: '77', applies: true, mode: 'link_existing', ownerPicks: true, spaceId: '20001', workTypeId: '30006', sharedId: '', linkedId: null, fieldError: null });
+    // The picker's search works from the project tab too (rl_project, one space for all)
+    expect((await call(rt, 'GET', '/app/refold/jira/work-items?work_type_id=30006&rl_project=77')).status).toBe(200);
+
+    expect((await callWith(rt, store, 'PUT', P, { id: '50002' })).body).toMatchObject({ linkedId: '50002' });
+    expect(m.get('77')).toBe('50002');
+    expect((await callWith(rt, store, 'GET', P)).body.linkedId).toBe('50002');
+    expect((await callWith(rt, store, 'PUT', P, { id: null })).body.linkedId).toBeNull();
+    expect(m.has('77')).toBe(false);
+    expect(errorOf(await callWith(rt, store, 'PUT', P, { id: 'ACME-2' }))).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'id' });
+
+    // Another mode: nothing for the owner to pick
+    await call(rt, 'POST', '/app/refold/jira/structure', { ...sel, project_item_mode: 'create_per_project' });
+    expect((await callWith(rt, store, 'GET', P)).body).toMatchObject({ applies: true, ownerPicks: false, mode: 'create_per_project' });
+    expect(errorOf(await callWith(rt, store, 'PUT', P, { id: '50002' }))).toMatchObject({ errorCode: 'CONFLICT' });
+    // The field can't be read: the view still answers, with the reason
+    await call(rt, 'POST', '/app/refold/jira/structure', { ...sel, project_item_mode: 'owner_decides' });
+    const broken: ProjectFieldStore = { read: async () => { throw new (await import('../src/lib/errors.js')).RlError(409, 'CONFLICT', 'no field'); }, write: async () => undefined };
+    expect((await callWith(rt, broken, 'GET', P)).body).toMatchObject({ ownerPicks: true, linkedId: null, fieldError: 'no field' });
+  });
+
+  it('the Rocketlane API store: finds the field by label across pages, reads and writes the project', async () => {
+    const seen: Array<{ method: string; url: string; body?: any; key?: string }> = [];
+    const fetchStub = (async (url: string, init: any) => {
+      seen.push({ method: init.method, url, key: init.headers['api-key'], ...(init.body ? { body: JSON.parse(init.body) } : {}) });
+      const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (url.includes('/1.0/fields') && !url.includes('pageToken')) return json({ data: [{ fieldId: 1, fieldLabel: 'Region', objectType: 'PROJECT' }], pagination: { hasMore: true, nextPageToken: 't2' } });
+      if (url.includes('/1.0/fields')) return json({ data: [{ fieldId: 9, fieldLabel: 'Jira Work Item ID', objectType: 'TASK' }, { fieldId: 7, fieldLabel: 'jira work item id', objectType: 'PROJECT' }], pagination: { hasMore: false } });
+      if (init.method === 'GET') return json({ projectId: 5, fields: [{ fieldId: 7, fieldLabel: 'Jira Work Item ID', fieldValue: '10046' }] });
+      return json({ projectId: 5 });
+    }) as unknown as typeof fetch;
+    const st = rocketlaneApiFieldStore({ baseUrl: 'https://rl.example/api/', apiKey: 'rl-test-key', fetch: fetchStub });
+    expect(await st.read('5')).toBe('10046');
+    await st.write('5', null);
+    expect(seen.map((x) => `${x.method} ${x.url}`)).toEqual([
+      'GET https://rl.example/api/1.0/fields?pageSize=100', 'GET https://rl.example/api/1.0/fields?pageSize=100&pageToken=t2',
+      'GET https://rl.example/api/1.0/projects/5', 'PUT https://rl.example/api/1.0/projects/5',
+    ]);
+    expect(seen.at(-1)!.body).toEqual({ fields: [{ fieldId: 7, fieldValue: null }] });
+    expect(seen.every((x) => x.key === 'rl-test-key')).toBe(true);
+    await expect(rocketlaneApiFieldStore({ baseUrl: 'https://rl.example/api', apiKey: null, fetch: fetchStub }).read('5')).rejects.toThrow(/Rocketlane API key/);
+    const none = (async () => new Response(JSON.stringify({ data: [], pagination: { hasMore: false } }), { status: 200 })) as unknown as typeof fetch;
+    await expect(rocketlaneApiFieldStore({ baseUrl: 'https://rl.example/api', apiKey: 'k', fetch: none }).read('5')).rejects.toThrow(/no project field "Jira Work Item ID"/);
+    const refused = (async () => new Response('{}', { status: 401 })) as unknown as typeof fetch;
+    await expect(rocketlaneApiFieldStore({ baseUrl: 'https://rl.example/api', apiKey: 'k', fetch: refused }).read('5')).rejects.toThrow(/API key was refused/);
   });
 });
 
@@ -472,6 +546,23 @@ describe('dev route POST /app/rl-app/invoke', () => {
     expect(row?.value).toBe('single');
     expect(await invoke({ action: 'jiraApi', payload: { method: 'GET', path: '/nope' } })).toEqual({ status: 200, body: { status: 404, body: { errors: [{ errorCode: 'NOT_FOUND', errorMessage: 'Not Found: Resource not found for given ID' }] } } });
     expect((await invoke({ action: 'other' })).status).toBe(400);
+  });
+
+  it('mock mode: the project owner\'s work item is saved in this server\'s project field "Jira Work Item ID"', async () => {
+    const jira = async (method: string, path: string, body?: unknown) => (await invoke({ action: 'jiraApi', payload: { method, path, ...(body !== undefined ? { body } : {}) } })).body;
+    await jira('PUT', '/app/rl/setup', { setup: 'single' });
+    const saved = await jira('POST', '/app/refold/jira/structure', { space_id: '10000', project: '10101', phase: 'stays_phase', task: '10104', subtask: 'dont_sync', project_item_mode: 'owner_decides' });
+    expect(saved.body).toMatchObject({ valid: true, projectItem: { mode: 'owner_decides' } });
+    const { schema } = await import('../src/db/client.js');
+    const project = (await app.db.select().from(schema.projects))[0]!;
+    const P = `/app/rl/project/work-item?rl_project=${project.id}`;
+    expect((await jira('GET', P)).body).toMatchObject({ ownerPicks: true, linkedId: null, workTypeId: '10101' });
+    expect((await jira('PUT', P, { id: '10052' })).body.linkedId).toBe('10052');
+    const api = await app.inject({ method: 'GET', url: `/app/projects/${project.id}` });
+    expect(JSON.stringify(api.json())).toContain('10052');
+    expect((await jira('GET', P)).body.linkedId).toBe('10052');
+    expect((await jira('PUT', P, { id: null })).body.linkedId).toBeNull();
+    expect((await jira('GET', P)).body.linkedId).toBeNull();
   });
 
   it('live mode: the local Refold settings become the installation (linked account from the settings)', async () => {

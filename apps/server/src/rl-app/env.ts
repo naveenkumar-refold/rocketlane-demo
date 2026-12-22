@@ -6,7 +6,11 @@ import type { RefoldBackend, RefoldSettings } from '../refold/types.js';
 import type { RliArgs, RliCore } from './types.js';
 
 /** Installation field names (rocketlane-app/index.js declares them). */
-export const PARAMS = { apiKey: 'refoldApiKey', baseUrl: 'refoldBaseUrl', project: 'refoldProject', linkedAccountId: 'refoldLinkedAccountId' } as const;
+export const PARAMS = {
+  apiKey: 'refoldApiKey', baseUrl: 'refoldBaseUrl', project: 'refoldProject', linkedAccountId: 'refoldLinkedAccountId',
+  /** Rocketlane's public API, for the project field "Jira Work Item ID". */ rocketlaneApiKey: 'rocketlaneApiKey', rocketlaneBaseUrl: 'rocketlaneApiBaseUrl',
+} as const;
+export const DEFAULT_ROCKETLANE_API = 'https://api.rocketlane.com/api';
 export const DEFAULT_REFOLD_BASE_URL = 'https://app.refold.ai';
 export { DEFAULT_PROJECT_NAME };
 

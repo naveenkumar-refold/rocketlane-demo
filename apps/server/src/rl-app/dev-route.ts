@@ -3,6 +3,7 @@ import { badRequest } from '../lib/errors.js';
 import { settingsStore } from '../refold/db-env.js';
 import { onJiraConnectionChanged } from '../refold/jira-connection.js';
 import { MockRefold } from '../refold/mock.js';
+import { dbProjectFieldStore } from '../refold/project-work-item-db.js';
 import { loadSettings } from '../refold/settings.js';
 import { jiraApi } from './dispatch.js';
 import { PARAMS } from './env.js';
@@ -44,6 +45,7 @@ export async function rlAppDevRoutes(app: FastifyInstance) {
       mode: s.mode,
       ...(s.mode === 'mock' ? { client: () => new MockRefold(app) } : {}),
       onJiraChanged: () => onJiraConnectionChanged(app.db),
+      projectFields: dbProjectFieldStore(app.db),
     });
   });
 }

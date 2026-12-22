@@ -5,10 +5,11 @@ import { RefoldError } from '../refold/errors.js';
 import { clearJiraCaches } from '../refold/jira-actions.js';
 import { deriveJiraConnection, liveSiteOf, mockSiteOf } from '../refold/jira-connection-state.js';
 import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping, saveFieldMappings } from '../refold/jira-field-mapping.js';
-import { getStructure, listJiraSpaces, listJiraWorkTypes, saveStructure, searchJiraWorkItems } from '../refold/jira-structure.js';
+import { getStructure, listJiraSpaces, listJiraWorkTypes, saveJiraSpace, saveStructure, searchJiraWorkItems } from '../refold/jira-structure.js';
 import { readSetupField, writeSetupField } from '../refold/jira-setup.js';
 import { getProjectLink, linkProject, resolveMappingConfig } from '../refold/mapping-config.js';
-import { envFrom, KV, kvGet, kvSet, log, type EnvOptions } from './env.js';
+import { getProjectWorkItem, rocketlaneApiFieldStore, setProjectWorkItem, type ProjectFieldStore } from '../refold/project-work-item.js';
+import { DEFAULT_ROCKETLANE_API, envFrom, KV, kvGet, kvSet, log, param, PARAMS, type EnvOptions } from './env.js';
 import type { ConnectionView, JiraApiRequest, JiraApiResponse, RliArgs, RliCore, SetupMode } from './types.js';
 
 /**
@@ -18,15 +19,16 @@ import type { ConnectionView, JiraApiRequest, JiraApiResponse, RliArgs, RliCore,
  */
 
 type Query = Record<string, string>;
-interface Req { env: () => Promise<RefoldEnv>; /** The Rocketlane project of a project-tab request (query rl_project), else null. */ rlProject: string | null; r: RliCore; args: RliArgs | undefined; params: Record<string, string>; query: Query; body: unknown; onJiraChanged: () => Promise<void> }
-interface Route { method: string; pattern: RegExp; keys: string[]; run: (q: Req) => Promise<unknown> }
+interface Req { env: () => Promise<RefoldEnv>; /** The project's Rocketlane field "Jira Work Item ID". */ projectFields: () => ProjectFieldStore; /** The Rocketlane project of a project-tab request (query rl_project), else null. */ rlProject: string | null; r: RliCore; args: RliArgs | undefined; params: Record<string, string>; query: Query; body: unknown; onJiraChanged: () => Promise<void> }
+/** shared: with rl_project, also answered when the workspace uses one space for all projects (on the workspace's config). */
+interface Route { method: string; pattern: RegExp; keys: string[]; run: (q: Req) => Promise<unknown>; shared?: boolean }
 
 const routes: Route[] = [];
 /** `:name` segments and an optional trailing `:name?`, as in Fastify. */
-function route(method: string, path: string, run: Route['run']) {
+function route(method: string, path: string, run: Route['run'], o: { shared?: boolean } = {}) {
   const keys: string[] = [];
   const src = path.replace(/\/:([A-Za-z]+)(\?)?/g, (_m, k: string, opt: string | undefined) => { keys.push(k); return opt ? '(?:/([^/]+))?' : '/([^/]+)'; });
-  routes.push({ method, pattern: new RegExp(`^${src}/?$`), keys, run });
+  routes.push({ method, pattern: new RegExp(`^${src}/?$`), keys, run, ...o });
 }
 
 const SETUPS: SetupMode[] = ['single', 'per_project'];
@@ -35,9 +37,10 @@ const SETUPS: SetupMode[] = ['single', 'per_project'];
 route('GET', '/app/refold/jira/mapping-config', async (q) => resolveMappingConfig(await q.env()));
 route('GET', '/app/refold/jira/structure', async (q) => getStructure(await q.env()));
 route('GET', '/app/refold/jira/spaces', async (q) => listJiraSpaces(await q.env()));
-route('GET', '/app/refold/jira/work-types', async (q) => listJiraWorkTypes(await q.env(), q.query.space_id));
+route('GET', '/app/refold/jira/work-types', async (q) => listJiraWorkTypes(await q.env(), q.query.space_id), { shared: true });
+route('POST', '/app/refold/jira/space', async (q) => saveJiraSpace(await q.env(), q.body));
 route('POST', '/app/refold/jira/structure', async (q) => saveStructure(await q.env(), q.body));
-route('GET', '/app/refold/jira/work-items', async (q) => searchJiraWorkItems(await q.env(), q.query));
+route('GET', '/app/refold/jira/work-items', async (q) => searchJiraWorkItems(await q.env(), q.query), { shared: true });
 route('GET', '/app/refold/jira/field-mapping', async (q) => getFieldMappingView(await q.env()));
 route('GET', '/app/refold/jira/field-mapping/options', async (q) => getFieldMappingOptions(await q.env(), q.query));
 route('POST', '/app/refold/jira/field-mapping', async (q) => saveFieldMapping(await q.env(), q.body));
@@ -54,6 +57,9 @@ route('GET', '/app/rl/connection', async (q) => connectionView(q));
 // ---- the project tab ("Each project connects to its own space"): rl_project in the query names the Rocketlane project
 route('GET', '/app/rl/project', async (q) => getProjectLink(await q.env(), needProject(q)));
 route('POST', '/app/rl/project/link', async (q) => linkProject(await q.env(), needProject(q)));
+// ---- one space for all projects: the project's own Jira work item (Rocketlane project field "Jira Work Item ID")
+route('GET', '/app/rl/project/work-item', async (q) => getProjectWorkItem(await q.env(), q.projectFields(), needProject(q)), { shared: true });
+route('PUT', '/app/rl/project/work-item', async (q) => setProjectWorkItem(await q.env(), q.projectFields(), needProject(q), q.body), { shared: true });
 route('PUT', '/app/rl/setup', async (q) => {
   const setup = (q.body as { setup?: unknown } | null)?.setup;
   if (typeof setup !== 'string' || !SETUPS.includes(setup as SetupMode)) throw badRequest('setup must be "single" or "per_project"', 'setup');
@@ -129,6 +135,8 @@ export function errorResponse(r: RliCore, e: unknown): JiraApiResponse {
 }
 
 export interface JiraApiOptions extends EnvOptions {
+  /** Replaces the Rocketlane API for the project field "Jira Work Item ID" (the dev route: this server's database). */
+  projectFields?: ProjectFieldStore;
   /** Runs after the Jira connection changed (connect finished, deleted). Default: clear the Jira caches. */
   onJiraChanged?: () => Promise<void>;
 }
@@ -166,11 +174,15 @@ export async function jiraApi(r: RliCore, args?: RliArgs, opts: JiraApiOptions =
   const scopedEnv = async (): Promise<RefoldEnv> => {
     const e = await envFrom(r, args, opts);
     if (!rlProject) return e;
-    if ((await currentSetup(r, e)) !== 'per_project') throw new RlError(409, 'PER_PROJECT_OFF', PER_PROJECT_OFF);
+    if ((await currentSetup(r, e)) !== 'per_project') {
+      if (match!.route.shared) return e;
+      throw new RlError(409, 'PER_PROJECT_OFF', PER_PROJECT_OFF);
+    }
     return { ...e, scope: { kind: 'project', rlProjectId: rlProject } };
   };
   const q: Req = {
-    env: () => (env ??= scopedEnv()), rlProject, r, args, params: match.params, query, body: raw?.body,
+    env: () => (env ??= scopedEnv()), rlProject,
+    projectFields: () => opts.projectFields ?? rocketlaneApiFieldStore({ baseUrl: param(r, PARAMS.rocketlaneBaseUrl) || DEFAULT_ROCKETLANE_API, apiKey: param(r, PARAMS.rocketlaneApiKey) || null }), r, args, params: match.params, query, body: raw?.body,
     onJiraChanged: opts.onJiraChanged ?? (async () => clearJiraCaches()),
   };
   try {

@@ -203,6 +203,24 @@ export async function searchJiraWorkItems(env: RefoldEnv, q: Record<string, unkn
 }
 
 // ---------------------------------------------------------------- save
+/**
+ * Section 1's own Save: writes "Jira Space" only. A different space clears the four work types and the shared project work item, which
+ * are ids of the old space's work types and items (the Structure is then chosen for the new space). The project item mode is kept.
+ */
+export async function saveJiraSpace(env: RefoldEnv, body: unknown): Promise<StructureView> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  if (typeof b.space_id !== 'string' || !b.space_id.trim()) throw badRequest('space_id is required', 'space_id');
+  const spaceId = b.space_id.trim();
+  const { v, ids, saved } = await configFields(env);
+  if (!ids.space) throw new RefoldError(400, 'REFOLD_BAD_REQUEST', `The Refold project has no config field "${STRUCTURE_FIELDS.space}"`);
+  if (spaceId === saved.space) return getStructure(env);
+  const fields: Record<string, unknown> = { [ids.space]: spaceId };
+  for (const k of ['project', 'phase', 'task', 'subtask'] as const) if (ids[k] && saved[k]) fields[ids[k]!] = '';
+  if (ids.item_shared && saved.item_shared) fields[ids.item_shared] = '';
+  await updateProjectConfig(env, { configId: v.configId, fields });
+  return getStructure(env);
+}
+
 export type SaveStructureResult = { valid: false; errors: string[] } | ({ valid: true } & StructureView);
 
 /**

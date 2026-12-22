@@ -2,7 +2,9 @@
 export type ErrorCode = 'BAD_REQUEST' | 'NOT_AUTHORIZED' | 'NOT_FOUND' | 'SERVER_ERROR' | 'TOO_MANY_REQUESTS' | 'NOT_IMPLEMENTED'
   | 'UPSTREAM_TIMEOUT' | 'UPSTREAM_UNAVAILABLE' | 'UPSTREAM_ERROR'
   /** Rocketlane app, per-project Jira: the project has no config yet / per-project setup is off. */
-  | 'PROJECT_NOT_LINKED' | 'PER_PROJECT_OFF';
+  | 'PROJECT_NOT_LINKED' | 'PER_PROJECT_OFF'
+  /** Something to set up first (a missing field, a setting), or a choice that doesn't allow the request. */
+  | 'CONFLICT';
 
 export class RlError extends Error {
   constructor(

@@ -10,7 +10,7 @@ import { jiraRefoldRoutes } from './jira-routes.js';
 import { onJiraConnectionChanged } from './jira-connection.js';
 import { buildProjectView, listProjectsView, setWorkflowEnabled, updateProjectConfig } from './project.js';
 import { resolveMappingConfig } from './mapping-config.js';
-import { getStructure, listJiraSpaces, listJiraWorkTypes, saveStructure, searchJiraWorkItems } from './jira-structure.js';
+import { getStructure, listJiraSpaces, listJiraWorkTypes, saveJiraSpace, saveStructure, searchJiraWorkItems } from './jira-structure.js';
 import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping, saveFieldMappings } from './jira-field-mapping.js';
 import { loadSettings, loadStoredSettings, saveSettings, toView, withEnv } from './settings.js';
 import type { RefoldBackend, RefoldSettings } from './types.js';
@@ -116,6 +116,7 @@ export async function refoldPlugin(app: FastifyInstance) {
     r.get('/app/refold/jira/structure', async () => getStructure(await dbEnv()));
     r.get('/app/refold/jira/spaces', async () => listJiraSpaces(await dbEnv()));
     r.get('/app/refold/jira/work-types', async (req: FastifyRequest<{ Querystring: { space_id?: string } }>) => listJiraWorkTypes(await dbEnv(), req.query.space_id));
+    r.post('/app/refold/jira/space', async (req) => saveJiraSpace(await dbEnv(), req.body));
     r.post('/app/refold/jira/structure', async (req) => saveStructure(await dbEnv(), req.body));
     r.get('/app/refold/jira/work-items', async (req) => searchJiraWorkItems(await dbEnv(), req.query as Record<string, unknown>));
     // Mappings tab, Field Mapping: one tab per level mapped to a Jira work type; Save validates, then writes "<Level> Field Mapping".
