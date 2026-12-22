@@ -188,3 +188,44 @@ export async function saveFieldMapping(env: RefoldEnv, body: unknown): Promise<S
   await updateProjectConfig(env, { configId: v.configId, fields: { [fieldId]: value } });
   return { valid: true, saved: true, errors: [], warnings, view: await getFieldMappingView(env) };
 }
+
+// ---------------------------------------------------------------- Save config: every changed level at once
+
+export interface LevelValidation { level: FieldLevel; valid: boolean; errors: string[]; warnings: string[] }
+export interface SaveFieldMappingsResult {
+  /** All of them were written, or none: any rejected level, or warnings without force, saves nothing. */
+  saved: boolean;
+  results: LevelValidation[];
+  view?: FieldMappingView;
+}
+
+/**
+ * The Field mapping tab's "Save config": body `{ mappings: [payload, ...], force? }`, one payload per level (as saveFieldMapping takes).
+ * Every level is validated with "Jira Field Mapping Validate API", in parallel; when all are valid (and either without warnings or
+ * forced), all their config fields are written together in one config update, so they can't overwrite each other.
+ */
+export async function saveFieldMappings(env: RefoldEnv, body: unknown): Promise<SaveFieldMappingsResult> {
+  const b = obj(body) ? body : {};
+  if (!Array.isArray(b.mappings) || b.mappings.length === 0) throw badRequest('mappings must be a list of field mappings', 'mappings');
+  if (b.force != null && typeof b.force !== 'boolean') throw badRequest('force must be true or false', 'force');
+  const payloads = b.mappings.map((m) => parseFieldMappingBody(m).payload);
+  const dup = payloads.find((p, i) => payloads.findIndex((x) => x.level === p.level) !== i);
+  if (dup) throw badRequest(`level ${dup.level} is listed twice`, 'mappings');
+
+  const ctx = await workflowContext(env);
+  const w = needWorkflow(ctx, FIELD_MAPPING_WORKFLOWS.validate);
+  const results = await Promise.all(payloads.map(async (p): Promise<LevelValidation> => {
+    const out = await callRefoldWorkflow(ctx.client, ctx.acct, ctx.projectId, w, p as unknown as Record<string, unknown>);
+    if (!obj(out) || typeof out.valid !== 'boolean') throw badWorkflowOutput(w.name, 'no validation result');
+    const errors = strings(out.errors);
+    return { level: p.level, valid: out.valid, errors: out.valid ? [] : errors.length ? errors : ['The field mapping is not valid'], warnings: strings(out.warnings) };
+  }));
+  if (results.some((r) => !r.valid) || (results.some((r) => r.warnings.length) && b.force !== true)) return { saved: false, results };
+
+  const { v, ids } = await configFieldsByName<FieldLevel>(env, FIELD_MAPPING_FIELDS);
+  const missing = payloads.filter((p) => !ids[p.level]).map((p) => `"${FIELD_MAPPING_FIELDS[p.level]}"`);
+  if (missing.length) throw new RefoldError(400, 'REFOLD_BAD_REQUEST', `The Refold project has no config field ${missing.join(', ')}`);
+  const fields = Object.fromEntries(payloads.map((p) => [ids[p.level]!, { version: 1, ...p } satisfies SavedFieldMapping]));
+  await updateProjectConfig(env, { configId: v.configId, fields });
+  return { saved: true, results, view: await getFieldMappingView(env) };
+}

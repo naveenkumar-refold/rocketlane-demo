@@ -11,7 +11,7 @@ import { onJiraConnectionChanged } from './jira-connection.js';
 import { buildProjectView, listProjectsView, setWorkflowEnabled, updateProjectConfig } from './project.js';
 import { resolveMappingConfig } from './mapping-config.js';
 import { getStructure, listJiraSpaces, listJiraWorkTypes, saveStructure } from './jira-structure.js';
-import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping } from './jira-field-mapping.js';
+import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping, saveFieldMappings } from './jira-field-mapping.js';
 import { loadSettings, loadStoredSettings, saveSettings, toView, withEnv } from './settings.js';
 import type { RefoldBackend, RefoldSettings } from './types.js';
 
@@ -121,6 +121,7 @@ export async function refoldPlugin(app: FastifyInstance) {
     r.get('/app/refold/jira/field-mapping', async () => getFieldMappingView(await dbEnv()));
     r.get('/app/refold/jira/field-mapping/options', async (req) => getFieldMappingOptions(await dbEnv(), req.query));
     r.post('/app/refold/jira/field-mapping', async (req) => saveFieldMapping(await dbEnv(), req.body));
+    r.post('/app/refold/jira/field-mapping/batch', async (req) => saveFieldMappings(await dbEnv(), req.body));
 
     await jiraRefoldRoutes(r);
   });

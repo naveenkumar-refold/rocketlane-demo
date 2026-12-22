@@ -164,7 +164,8 @@ test('Field mapping: Map values on a custom choice field, saved with the row', a
   await dialog.getByRole('button', { name: 'Done' }).click();
 
   await page.getByTestId('jira-fm-save').click();
-  await expect(page.getByText('Field mapping saved for Task ⇄ Task.')).toBeVisible();
+  // Never saved before: Save config saves every pill, the defaults included
+  await expect(page.getByText('Field mapping saved for Project ⇄ Epic, Task ⇄ Task, Subtask ⇄ Sub-task.')).toBeVisible();
   await page.reload();
   await pill(page, 'Task ⇄ Task').click();
   await expectRow(page, 7, 'Task Risk', 'Rocketlane → Jira', 'Severity');
@@ -197,7 +198,8 @@ test('Field mapping: Refold rejects a mapping with a field that is no longer ava
   const errors = page.getByTestId('jira-fm-errors');
   await expect(errors).toContainText('Refold rejected this field mapping, so nothing was saved');
   await expect(errors).toContainText('Rocketlane field \'cf_gone\' is no longer available');
-  await expect(page.getByText('Field mapping saved for Task ⇄ Task.')).toHaveCount(0);
+  await expect(page.getByText('Nothing was saved: Refold rejected the field mapping for Task ⇄ Task.')).toBeVisible();
+  await expect(page.getByText(/^Field mapping saved for/)).toHaveCount(0);
 
   // Still the defaults in Refold
   await page.unroute('**/app/refold/jira/field-mapping');
@@ -219,9 +221,9 @@ test('Field mapping: warnings need "Save anyway"; the saved rows and direction c
   await page.getByTestId('jira-fm-save').click();
   const warn = page.getByTestId('jira-fm-save-warnings');
   await expect(warn).toContainText('Labels: spaces in values are replaced with hyphens');
-  await expect(page.getByText('Field mapping saved for Task ⇄ Task.')).toHaveCount(0);
+  await expect(page.getByText(/^Field mapping saved for/)).toHaveCount(0);
   await page.getByTestId('jira-fm-save-anyway').click();
-  await expect(page.getByText('Field mapping saved for Task ⇄ Task.')).toBeVisible();
+  await expect(page.getByText(/^Field mapping saved for .*Task ⇄ Task/)).toBeVisible();
   await expect(warn).toHaveCount(0);
   await expect(page.getByTestId('jira-fm-save')).toBeDisabled();               // nothing left to save
 
@@ -238,7 +240,7 @@ test('Field mapping: a new Task work type marks the pill "Needs re-mapping" and 
   await pill(page, 'Task ⇄ Task').click();
   await page.getByRole('button', { name: 'Delete row 2' }).click();
   await page.getByTestId('jira-fm-save').click();
-  await expect(page.getByText('Field mapping saved for Task ⇄ Task.')).toBeVisible();
+  await expect(page.getByText(/^Field mapping saved for .*Task ⇄ Task/)).toBeVisible();
 
   await page.getByRole('tab', { name: 'Mappings', exact: true }).click();
   await pick(page, 'Task work type', 'Story (level 0)');
@@ -256,4 +258,32 @@ test('Field mapping: a new Task work type marks the pill "Needs re-mapping" and 
   await expect(page.getByText('Field mapping saved for Task ⇄ Story.')).toBeVisible();
   await expect(page.getByTestId('jira-fm-needs-remap')).toHaveCount(0);
   await expect(pill(page, 'Task ⇄ Story')).toHaveText('Task ⇄ Story');
+});
+
+test('Field mapping: Save config saves the edits on several pills with one click', async ({ page, admin }) => {
+  await toFieldMapping(page, admin);
+  await page.getByTestId('jira-fm-save').click();                               // the defaults, so the next save has only real edits
+  await expect(page.getByText('Field mapping saved for Project ⇄ Epic, Task ⇄ Task, Subtask ⇄ Sub-task.')).toBeVisible();
+  await expect(page.getByTestId('jira-fm-save')).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Delete row 3' }).click();             // Project ⇄ Epic: Due date
+  await pill(page, 'Subtask ⇄ Sub-task').click();
+  await page.getByRole('button', { name: 'Delete row 2' }).click();
+  await expect(pill(page, 'Project ⇄ Epic').getByLabel('Unsaved changes')).toBeVisible();
+  await expect(pill(page, 'Task ⇄ Task').getByLabel('Unsaved changes')).toHaveCount(0);
+
+  // A pill that can't be saved holds the whole save, and says which one
+  await pill(page, 'Task ⇄ Task').click();
+  await page.getByTestId('jira-fm-add-row').click();
+  await expect(page.getByTestId('jira-fm-save')).toBeDisabled();
+  await expect(page.getByTestId('jira-fm-save-blocked')).toHaveText('Task ⇄ Task: Row 7: choose a Rocketlane field.');
+  await page.getByRole('button', { name: 'Delete row 7' }).click();
+
+  await page.getByTestId('jira-fm-save').click();
+  await expect(page.getByText('Field mapping saved for Project ⇄ Epic, Subtask ⇄ Sub-task.')).toBeVisible();
+  await expect(page.getByTestId('jira-fm-save')).toBeDisabled();
+  await page.reload();
+  await expect(page.getByTestId('jira-fm-table').locator('tbody tr')).toHaveCount(2);
+  await pill(page, 'Subtask ⇄ Sub-task').click();
+  await expect(page.getByTestId('jira-fm-table').locator('tbody tr')).toHaveCount(4);
 });
