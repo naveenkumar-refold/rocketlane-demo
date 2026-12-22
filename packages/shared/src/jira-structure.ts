@@ -114,3 +114,18 @@ export function validateStructure(types: JiraWorkType[], sel: StructureSelection
   if (new Set(ids).size !== ids.length) errors.push('a work type can be mapped to one level only');
   return errors;
 }
+
+// ---------------------------------------------------------------- the project's Jira work item (below the Project row)
+
+/**
+ * Config field "Project Work Item Mode": how a project gets its Jira work item of the Project Work Type. Empty = create_per_project.
+ * Only for one space for all projects with a real Project Work Type.
+ */
+export const PROJECT_ITEM_MODES = ['create_per_project', 'link_existing', 'owner_decides', 'one_for_all'] as const;
+export type ProjectItemMode = (typeof PROJECT_ITEM_MODES)[number];
+export const DEFAULT_PROJECT_ITEM_MODE: ProjectItemMode = 'create_per_project';
+export const isProjectItemMode = (v: unknown): v is ProjectItemMode => typeof v === 'string' && (PROJECT_ITEM_MODES as readonly string[]).includes(v);
+
+/** One result of the "Search Jira Work Items" workflow. Save `id`, show `label`. */
+export interface JiraWorkItemOption { id: string; key: string; summary: string; label: string; work_type: string }
+export interface JiraWorkItemSearch { items: JiraWorkItemOption[]; has_more: boolean }

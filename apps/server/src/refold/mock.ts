@@ -52,6 +52,8 @@ export const MOCK_PROJECT_FIELDS = [
   fdef(8, 'Project Work Type'), fdef(9, 'Phase Work Type'), fdef(10, 'Task Work Type'), fdef(11, 'Subtask Work Type'),
   fdef(12, 'Project Field Mapping', 'json'), fdef(13, 'Phase Field Mapping', 'json'), fdef(14, 'Task Field Mapping', 'json'), fdef(15, 'Subtask Field Mapping', 'json'),
   fdef(16, 'Jira Setup', 'select', { possible_options: [{ value: 'one_space', label: 'One space for all projects' }, { value: 'per_project', label: 'Each project has its own space' }] }),
+  fdef(17, 'Project Work Item Mode', 'select', { possible_options: ['create_per_project', 'link_existing', 'owner_decides', 'one_for_all'].map((v) => ({ value: v, label: v })) }),
+  fdef(18, 'Shared Project Work Item'),
 ];
 export const MOCK_PROJECT_WORKFLOWS = [
   { id: '64dddddddddddddddddddd01', name: 'Rocketlane to Jira', description: 'Create and update Jira work items from Rocketlane', associated_app_slugs: ['rocketlane', 'jira'], fields: [fdef(21, 'Rules')] },
@@ -61,7 +63,24 @@ export const MOCK_PROJECT_WORKFLOWS = [
   { id: '64dddddddddddddddddddd05', name: 'Jira Structure Validate API', description: 'Checks a Rocketlane level to Jira work type structure', associated_app_slugs: ['jira'], fields: [] },
   { id: '64dddddddddddddddddddd06', name: 'Jira Field Mapping Options API', description: 'Rocketlane and Jira fields of a level and work type, with defaults', associated_app_slugs: ['jira'], fields: [] },
   { id: '64dddddddddddddddddddd07', name: 'Jira Field Mapping Validate API', description: 'Checks a level’s field mapping', associated_app_slugs: ['jira'], fields: [] },
+  { id: '64dddddddddddddddddddd08', name: 'Search Jira Work Items', description: 'Searches the saved space’s work items', associated_app_slugs: ['jira'], fields: [] },
 ];
+
+/** What the mock's "Search Jira Work Items" finds (any space): a few Epics and a Customer Implementation. */
+export const MOCK_WORK_ITEMS = [
+  { id: '10046', key: 'SCRUM-7', summary: 'All customers', work_type_id: '10101', work_type: 'Epic' },
+  { id: '10052', key: 'SCRUM-12', summary: 'Acme onboarding', work_type_id: '10101', work_type: 'Epic' },
+  { id: '10071', key: 'SCRUM-31', summary: 'Acme phase 2', work_type_id: '10101', work_type: 'Epic' },
+  { id: '10080', key: 'SCRUM-40', summary: 'Globex rollout', work_type_id: '10102', work_type: 'Customer Implementation' },
+];
+/** Like the live workflow: work_type_id filters, query is a prefix of a summary word or an exact key. */
+export function mockSearchWorkItems(payload: Record<string, unknown>) {
+  const wt = typeof payload.work_type_id === 'string' ? payload.work_type_id : '';
+  const q = typeof payload.query === 'string' ? payload.query.trim().toLowerCase() : '';
+  const items = MOCK_WORK_ITEMS.filter((i) => (!wt || i.work_type_id === wt)
+    && (!q || i.key.toLowerCase() === q || i.summary.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)) || i.summary.toLowerCase().startsWith(q)));
+  return { items: items.map(({ work_type_id: _w, ...i }) => ({ ...i, label: `${i.key} — ${i.summary}` })), has_more: false };
+}
 
 /** What the mock's Jira workflows return: the fake Jira's spaces and their work types (levels as Jira's hierarchy reports them). */
 export const MOCK_JIRA_SPACES = [
@@ -90,6 +109,7 @@ function runMockWorkflow(workflowId: string, payload: Record<string, unknown>): 
   }
   if (name === 'Jira Field Mapping Options API') return { ok: true, output: mockFieldMappingOptions(mockWorkTypes(payload.space_id), payload) };
   if (name === 'Jira Field Mapping Validate API') return { ok: true, output: mockValidateFieldMapping(mockWorkTypes(payload.space_id), payload) };
+  if (name === 'Search Jira Work Items') return { ok: true, output: mockSearchWorkItems(payload) };
   return { ok: false, error: 'This workflow has nothing to return' };
 }
 const mockProject = (): RefoldProject => ({

@@ -507,3 +507,9 @@ button.jr-step { cursor: pointer; }
 .jr-fm-head > h2 { margin: 0; }
 .jr-fm-head-actions { display: flex; align-items: center; gap: 12px; }
 .jr-fm-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent, #5b5bd6); margin-left: 6px; vertical-align: middle; }
+
+/* Mappings: the project's Jira work item, below the Project row */
+.jr-mp-subrow > td { background: var(--side, #f7f8fa); }
+.jr-mp-subfn { font-weight: 500; padding-left: 22px !important; white-space: nowrap; }
+.jr-shared-picker { margin-top: 10px; }
+.jr-shared-chosen { margin: 0 0 6px; font-size: 13px; }

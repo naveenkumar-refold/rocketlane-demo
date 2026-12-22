@@ -1,5 +1,8 @@
 import { badRequest } from '../lib/errors.js';
-import type { JiraWorkType, StructureSelection } from '@rl/shared';
+import {
+  DEFAULT_PROJECT_ITEM_MODE, isProjectItemMode, NO_WORK_ITEM,
+  type JiraWorkItemOption, type JiraWorkItemSearch, type JiraWorkType, type ProjectItemMode, type StructureSelection,
+} from '@rl/shared';
 import { RefoldError } from './errors.js';
 import type { RefoldEnv } from './env.js';
 import { projectConfigId, resolveMappingConfig } from './mapping-config.js';
@@ -17,6 +20,10 @@ import type { ExecutionDoc, RefoldBackend, RefoldSettings } from './types.js';
 export const STRUCTURE_WORKFLOWS = { spaces: 'Jira Spaces Data Source', workTypes: 'Jira Work Types API', validate: 'Jira Structure Validate API' } as const;
 export const STRUCTURE_FIELDS = { space: 'Jira Space', project: 'Project Work Type', phase: 'Phase Work Type', task: 'Task Work Type', subtask: 'Subtask Work Type' } as const;
 type FieldKey = keyof typeof STRUCTURE_FIELDS;
+/** Optional fields below the Project row: the screen hides the choice when the Refold project lacks the mode field. */
+export const PROJECT_ITEM_FIELDS = { mode: 'Project Work Item Mode', shared: 'Shared Project Work Item' } as const;
+type ItemKey = keyof typeof PROJECT_ITEM_FIELDS;
+export const SEARCH_WORK_ITEMS_WORKFLOW = 'Search Jira Work Items';
 
 const DONE = new Set(['COMPLETED', 'COMPLETE', 'SUCCESS', 'SUCCEEDED', 'FINISHED']);
 const FAILED = new Set(['FAILED', 'FAILURE', 'ERRORED', 'ERROR', 'CANCELLED', 'CANCELED', 'TERMINATED', 'STOPPED', 'TIMED_OUT', 'TIMEOUT']);
@@ -130,6 +137,15 @@ export interface StructureView {
   saved: { space: string } & StructureSelection;
   /** Config fields / workflows the Refold project is missing (the screen cannot save without them). */
   missing: string[];
+  /** The project's Jira work item: "Project Work Item Mode" (empty = create_per_project) and "Shared Project Work Item" (an id). */
+  projectItem: {
+    /** The Refold project has the "Project Work Item Mode" field. */
+    available: boolean;
+    mode: ProjectItemMode;
+    sharedId: string;
+    /** It has the "Search Jira Work Items" workflow (for the shared item picker). */
+    search: boolean;
+  };
 }
 
 /**
@@ -148,36 +164,80 @@ export async function configFieldsByName<K extends string>(env: RefoldEnv, names
   }
   return { v, ids, saved };
 }
-const configFields = (env: RefoldEnv) => configFieldsByName<FieldKey>(env, STRUCTURE_FIELDS);
+const configFields = (env: RefoldEnv) => configFieldsByName<FieldKey | `item_${ItemKey}`>(env, { ...STRUCTURE_FIELDS, item_mode: PROJECT_ITEM_FIELDS.mode, item_shared: PROJECT_ITEM_FIELDS.shared });
+const STRUCTURE_KEYS = Object.keys(STRUCTURE_FIELDS) as FieldKey[];
 
 /** The screen's starting point: the config in use and the five saved values. */
 export async function getStructure(env: RefoldEnv): Promise<StructureView> {
   const [{ v, ids, saved }, ctx] = await Promise.all([configFields(env), context(env)]);
   const missing = [
-    ...(Object.entries(ids) as Array<[FieldKey, string | null]>).filter(([, id]) => !id).map(([k]) => `config field "${STRUCTURE_FIELDS[k]}"`),
+    ...STRUCTURE_KEYS.filter((k) => !ids[k]).map((k) => `config field "${STRUCTURE_FIELDS[k]}"`),
     ...(Object.entries(ctx.workflows) as Array<[keyof typeof STRUCTURE_WORKFLOWS, unknown]>).filter(([, w]) => !w).map(([k]) => `workflow "${STRUCTURE_WORKFLOWS[k]}"`),
   ];
-  return { configId: v.configId, resolvedBy: v.resolvedBy, projectName: v.project?.name ?? null, saved: { space: saved.space, project: saved.project, phase: saved.phase, task: saved.task, subtask: saved.subtask }, missing };
+  return { configId: v.configId, resolvedBy: v.resolvedBy, projectName: v.project?.name ?? null, saved: { space: saved.space, project: saved.project, phase: saved.phase, task: saved.task, subtask: saved.subtask }, missing,
+    projectItem: {
+      available: !!ids.item_mode, mode: isProjectItemMode(saved.item_mode) ? saved.item_mode : DEFAULT_PROJECT_ITEM_MODE,
+      sharedId: saved.item_shared, search: !!ctx.find(SEARCH_WORK_ITEMS_WORKFLOW),
+    },
+  };
+}
+
+/**
+ * The shared item picker: "Search Jira Work Items" (synchronous; the space is the saved "Jira Space"), payload {work_type_id?, query?}.
+ * Up to 50 items, newest updated first; has_more says to refine the search.
+ */
+export async function searchJiraWorkItems(env: RefoldEnv, q: Record<string, unknown>): Promise<JiraWorkItemSearch> {
+  const text = (k: string) => { const x = q[k]; if (x != null && typeof x !== 'string') throw badRequest(`${k} must be text`, k); return typeof x === 'string' ? x.trim() : ''; };
+  const workTypeId = text('work_type_id');
+  const query = text('query');
+  if (query.length > 200) throw badRequest('query is too long', 'query');
+  const ctx = await workflowContext(env);
+  const w = needWorkflow(ctx, SEARCH_WORK_ITEMS_WORKFLOW);
+  const out = await callRefoldWorkflow(ctx.client, ctx.acct, ctx.projectId, w, { ...(workTypeId ? { work_type_id: workTypeId } : {}), ...(query ? { query } : {}) }) as { items?: unknown; has_more?: unknown } | null;
+  if (!out || !Array.isArray(out.items)) throw bad(w.name, 'no list of work items');
+  const items: JiraWorkItemOption[] = out.items.filter((x: any) => x && x.id != null).map((x: any) => {
+    const key = String(x.key ?? ''), summary = String(x.summary ?? '');
+    return { id: String(x.id), key, summary, label: String(x.label ?? (key && summary ? `${key} — ${summary}` : key || summary || x.id)), work_type: String(x.work_type ?? '') };
+  });
+  return { items, has_more: out.has_more === true };
 }
 
 // ---------------------------------------------------------------- save
 export type SaveStructureResult = { valid: false; errors: string[] } | ({ valid: true } & StructureView);
 
-/** Section 3: validate with "Jira Structure Validate API"; only when valid, write the five values (as text) to the config. */
+/**
+ * Section 3: validate with "Jira Structure Validate API"; only when valid, write the five values (as text) to the config. Optional, below
+ * the Project row: project_item_mode ("Project Work Item Mode") and shared_project_work_item ("Shared Project Work Item", a work item id,
+ * required for one_for_all). A new Project Work Type or space clears the shared item unless one is sent (the old one has the wrong type).
+ */
 export async function saveStructure(env: RefoldEnv, body: unknown): Promise<SaveStructureResult> {
   const b = (body ?? {}) as Record<string, unknown>;
   const str = (k: string) => { const x = b[k]; if (typeof x !== 'string' || !x.trim()) throw badRequest(`${k} is required`, k); return x.trim(); };
   const payload = { space_id: str('space_id'), project: str('project'), phase: str('phase'), task: str('task'), subtask: str('subtask') };
+  if (b.project_item_mode != null && !isProjectItemMode(b.project_item_mode)) throw badRequest('project_item_mode must be create_per_project, link_existing, owner_decides or one_for_all', 'project_item_mode');
+  if (b.shared_project_work_item != null && typeof b.shared_project_work_item !== 'string') throw badRequest('shared_project_work_item must be a work item id', 'shared_project_work_item');
+  const mode = b.project_item_mode as ProjectItemMode | undefined;
+  const shared = typeof b.shared_project_work_item === 'string' ? b.shared_project_work_item.trim() : undefined;
+  const realProject = payload.project !== NO_WORK_ITEM;
+  if (realProject && mode === 'one_for_all' && !shared) throw badRequest('Choose the work item all projects share', 'shared_project_work_item');
+
   const ctx = await context(env);
   const w = need(ctx, 'validate');
   const out = await callRefoldWorkflow(ctx.client, ctx.acct, ctx.projectId, w, payload) as { valid?: unknown; errors?: unknown } | null;
   if (!out || typeof out.valid !== 'boolean') throw bad(w.name, 'no validation result');
   if (!out.valid) return { valid: false, errors: Array.isArray(out.errors) && out.errors.length ? out.errors.map(String) : ['The structure is not valid'] };
 
-  const { v, ids } = await configFields(env);
-  const missing = (Object.entries(ids) as Array<[FieldKey, string | null]>).filter(([, id]) => !id).map(([k]) => STRUCTURE_FIELDS[k]);
+  const { v, ids, saved } = await configFields(env);
+  const missing = STRUCTURE_KEYS.filter((k) => !ids[k]).map((k) => STRUCTURE_FIELDS[k]);
   if (missing.length) throw new RefoldError(400, 'REFOLD_BAD_REQUEST', `The Refold project has no config field ${missing.map((m) => `"${m}"`).join(', ')}`);
   const value: Record<FieldKey, string> = { space: payload.space_id, project: payload.project, phase: payload.phase, task: payload.task, subtask: payload.subtask };
-  await updateProjectConfig(env, { configId: v.configId, fields: Object.fromEntries((Object.keys(value) as FieldKey[]).map((k) => [ids[k]!, value[k]])) });
+  const fields: Record<string, unknown> = Object.fromEntries(STRUCTURE_KEYS.map((k) => [ids[k]!, value[k]]));
+  if (realProject && mode && ids.item_mode) fields[ids.item_mode] = mode;
+  if (ids.item_shared) {
+    const retyped = payload.project !== saved.project || payload.space_id !== saved.space;
+    const next = realProject && mode === 'one_for_all' ? shared! : shared !== undefined ? shared : retyped ? '' : null;
+    if (next !== null && next !== saved.item_shared) fields[ids.item_shared] = next;
+  }
+  await updateProjectConfig(env, { configId: v.configId, fields });
   return { valid: true, ...(await getStructure(env)) };
 }
