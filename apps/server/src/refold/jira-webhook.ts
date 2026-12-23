@@ -16,7 +16,10 @@ import type { RefoldStore } from './env.js';
 export const JIRA_WEBHOOK_KEY = 'jira-webhook';
 export const WEBHOOK_API = '/rest/webhooks/1.0/webhook';
 
-/** Jira Cloud's admin webhook events (developer.atlassian.com/cloud/jira/platform/webhooks), without the Connect-only ones. */
+/**
+ * Jira Cloud's admin webhook events (developer.atlassian.com/cloud/jira/platform/webhooks), without the Connect-only ones. Jira Cloud
+ * refuses option_attachments_changed; any other event a site refuses is dropped at runtime (see withEvents) and recorded.
+ */
 export const JIRA_WEBHOOK_EVENTS = [
   'jira:issue_created', 'jira:issue_updated', 'jira:issue_deleted',
   'comment_created', 'comment_updated', 'comment_deleted',
@@ -27,7 +30,7 @@ export const JIRA_WEBHOOK_EVENTS = [
   'project_created', 'project_updated', 'project_deleted', 'project_soft_deleted', 'project_restored_deleted', 'project_archived', 'project_restored_archived',
   'jira:version_released', 'jira:version_unreleased', 'jira:version_created', 'jira:version_moved', 'jira:version_updated', 'jira:version_deleted',
   'user_created', 'user_updated', 'user_deleted',
-  'option_voting_changed', 'option_watching_changed', 'option_unassigned_issues_changed', 'option_subtasks_changed', 'option_attachments_changed',
+  'option_voting_changed', 'option_watching_changed', 'option_unassigned_issues_changed', 'option_subtasks_changed',
   'option_issuelinks_changed', 'option_timetracking_changed',
   'sprint_created', 'sprint_updated', 'sprint_deleted', 'sprint_started', 'sprint_closed',
   'board_created', 'board_updated', 'board_deleted', 'board_configuration_changed',
@@ -38,13 +41,19 @@ export const JIRA_WEBHOOK_EVENTS = [
 /** After a failure, a page load waits this long before trying again (install always tries). */
 export const RETRY_AFTER_MS = 60 * 60_000;
 
+/** Bumped when a fix may make a recorded failure go away: an older record's failure is retried at once. */
+export const RECORD_V = 3;
+
 export interface JiraWebhookRecord {
+  v?: number;
   linkedAccountId: string;
   url: string;
   jql: string;
   /** Jira's id of the webhook (the last segment of its `self`). */
   id: number | null;
   registeredAt: string | null;
+  /** Events this Jira site refused ("Invalid event name"): left out. */
+  skipped?: string[];
   /** The last attempt's error, or null when it worked. */
   error: string | null;
   triedAt: string;
@@ -57,6 +66,8 @@ export interface JiraWebhookView {
   jql: string | null;
   id: number | null;
   error: string | null;
+  /** Events this Jira site refused, so the webhook goes without them. */
+  skipped?: string[];
 }
 
 const PLACEHOLDERS = [/\{linkedAccountId\}/g, /\{linked_account_id\}/g, /YOUR-LINKED-ACCOUNT-ID/g];
@@ -97,14 +108,35 @@ async function adminCall<T>(a: JiraAdmin, method: string, path: string, body?: u
   if (res.status === 403) throw new Error('The Jira admin user needs the Jira Administrators permission to manage webhooks');
   if (!res.ok) {
     const d = data as { errorMessages?: unknown; errors?: unknown; message?: unknown } | null;
-    const why = [...(Array.isArray(d?.errorMessages) ? d!.errorMessages.map(String) : []), ...(d?.errors && typeof d.errors === 'object' ? Object.values(d.errors).map(String) : []), typeof d?.message === 'string' ? d.message : '']
+    const msgs = Array.isArray((d as { messages?: unknown })?.messages) ? ((d as { messages: unknown[] }).messages).map((m) => (m && typeof m === 'object' ? String((m as { key?: unknown; message?: unknown }).message ?? (m as { key?: unknown }).key ?? '') : String(m))) : [];
+    const known = [...msgs, ...(Array.isArray(d?.errorMessages) ? d!.errorMessages.map(String) : []), ...(d?.errors && typeof d.errors === 'object' ? Object.values(d.errors).map(String) : []), typeof d?.message === 'string' ? d.message : '']
       .filter(Boolean).join('; ');
-    throw new Error(`Jira answered ${res.status} to ${method} ${path}${why ? `: ${why.slice(0, 200)}` : ''}`);
+    // Otherwise Jira's answer as it came (it never holds the credentials), so the reason is on the screen.
+    const why = known || (typeof data === 'string' ? data : data ? JSON.stringify(data) : '').replace(/\s+/g, ' ').trim();
+    throw new Error(`Jira answered ${res.status} to ${method} ${path}${why ? `: ${why.slice(0, 300)}` : ' with no reason'}`);
   }
   return data as T;
 }
 
-const sameEvents = (a: unknown) => Array.isArray(a) && a.length === JIRA_WEBHOOK_EVENTS.length && JIRA_WEBHOOK_EVENTS.every((e) => a.includes(e));
+const sameEvents = (a: unknown, events: readonly string[]) => Array.isArray(a) && a.length === events.length && events.every((e) => a.includes(e));
+const INVALID_EVENT = /Invalid event name '([^']+)'/;
+
+/**
+ * Sends the webhook with `events`; when Jira names an event it doesn't know ("Invalid event name 'x'", one per answer), sends it again
+ * without that one, up to 10 times. Returns Jira's answer and the events left out.
+ */
+async function withEvents(events: string[], send: (events: string[]) => Promise<AdminHook>): Promise<{ hook: AdminHook; skipped: string[] }> {
+  const skipped: string[] = [];
+  let left = [...events];
+  for (let i = 0; ; i++) {
+    try { return { hook: await send(left), skipped }; } catch (e) {
+      const bad = INVALID_EVENT.exec(e instanceof Error ? e.message : '')?.[1];
+      if (!bad || !left.includes(bad) || i >= 10 || left.length <= 1) throw e;
+      skipped.push(bad);
+      left = left.filter((x) => x !== bad);
+    }
+  }
+}
 const jqlOf = (h: AdminHook) => String(h.filters?.['issue-related-events-section'] ?? '').trim();
 
 export interface EnsureOptions {
@@ -134,16 +166,20 @@ export async function ensureJiraWebhook(o: EnsureOptions): Promise<JiraWebhookVi
   const mine = prev && prev.linkedAccountId === o.linkedAccountId ? prev : null;
   if (o.light && mine && mine.url === url && mine.jql === jql) {
     if (!mine.error && mine.id != null) return view(mine);
-    if (mine.error && now() - Date.parse(mine.triedAt) < RETRY_AFTER_MS) return view(mine);
+    if (mine.error && mine.v === RECORD_V && now() - Date.parse(mine.triedAt) < RETRY_AFTER_MS) return view(mine);
   }
 
   const save = async (rec: JiraWebhookRecord) => { await o.store.set(JIRA_WEBHOOK_KEY, rec).catch(() => undefined); return view(rec); };
-  const body = {
+  // Events this site refused before are left out from the start.
+  const known = (mine?.skipped ?? []);
+  const events = JIRA_WEBHOOK_EVENTS.filter((e) => !known.includes(e));
+  const body = (ev: string[]) => ({
     name: `Rocketlane sync (${o.linkedAccountId})`,
     description: 'Created by the Rocketlane Jira app: sends Jira changes to the Refold sync workflow.',
-    url, events: [...JIRA_WEBHOOK_EVENTS], excludeBody: false,
+    url, events: ev, excludeBody: false,
     ...(jql ? { filters: { 'issue-related-events-section': jql } } : {}),
-  };
+  });
+  let skipped = [...known];
   try {
     const hooks = await adminCall<AdminHook[]>(o.admin, 'GET', WEBHOOK_API);
     const list = Array.isArray(hooks) ? hooks : [];
@@ -152,21 +188,28 @@ export async function ensureJiraWebhook(o: EnsureOptions): Promise<JiraWebhookVi
     let hook: AdminHook;
     let what: string;
     if (found && idOf(found) != null) {
-      const upToDate = found.url === url && jqlOf(found) === jql && sameEvents(found.events) && found.enabled !== false;
-      hook = upToDate ? found : await adminCall<AdminHook>(o.admin, 'PUT', `${WEBHOOK_API}/${idOf(found)}`, { ...body, enabled: true });
+      const upToDate = found.url === url && jqlOf(found) === jql && sameEvents(found.events, events);
+      // Only the documented fields (name, description, url, events, filters, excludeBody): Jira refuses others with 400.
+      if (upToDate) hook = found;
+      else {
+        const r = await withEvents(events, (ev) => adminCall<AdminHook>(o.admin, 'PUT', `${WEBHOOK_API}/${idOf(found)}`, body(ev)));
+        hook = r.hook; skipped = [...known, ...r.skipped];
+      }
       what = upToDate ? 'found in Jira' : 'updated';
     } else {
-      hook = await adminCall<AdminHook>(o.admin, 'POST', WEBHOOK_API, body);
+      const r = await withEvents(events, (ev) => adminCall<AdminHook>(o.admin, 'POST', WEBHOOK_API, body(ev)));
+      hook = r.hook; skipped = [...known, ...r.skipped];
       what = 'created';
     }
+    if (skipped.length > known.length) o.log?.(`Jira refused the events ${skipped.slice(known.length).join(', ')}: the webhook goes without them`);
     const id = idOf(hook) ?? (found ? idOf(found) : null);
     if (id == null) throw new Error('Jira did not say which webhook it saved');
     o.log?.(`Jira webhook ${id} ${what} for ${o.linkedAccountId}`);
-    return save({ linkedAccountId: o.linkedAccountId, url, jql, id, registeredAt: mine?.id === id && mine.registeredAt ? mine.registeredAt : iso(), error: null, triedAt: iso() });
+    return save({ v: RECORD_V, linkedAccountId: o.linkedAccountId, url, jql, id, registeredAt: mine?.id === id && mine.registeredAt ? mine.registeredAt : iso(), skipped, error: null, triedAt: iso() });
   } catch (e) {
     o.log?.(`Jira webhook for ${o.linkedAccountId} failed: ${errText(e)}`);
-    return save({ linkedAccountId: o.linkedAccountId, url, jql, id: mine?.id ?? null, registeredAt: mine?.registeredAt ?? null, error: errText(e), triedAt: iso() });
+    return save({ v: RECORD_V, linkedAccountId: o.linkedAccountId, url, jql, id: mine?.id ?? null, registeredAt: mine?.registeredAt ?? null, skipped: mine?.skipped ?? [], error: errText(e), triedAt: iso() });
   }
 }
 
-const view = (r: JiraWebhookRecord): JiraWebhookView => ({ status: r.error ? 'failed' : 'active', url: r.url, jql: r.jql || null, id: r.id, error: r.error });
+const view = (r: JiraWebhookRecord): JiraWebhookView => ({ status: r.error ? 'failed' : 'active', url: r.url, jql: r.jql || null, id: r.id, error: r.error, ...(r.skipped?.length ? { skipped: r.skipped } : {}) });

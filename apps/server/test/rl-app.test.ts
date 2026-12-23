@@ -11,9 +11,9 @@ import { clearSessionTokenCache } from '../src/refold/client.js';
 import { jiraApi, onAppInstall, onAppUninstall } from '../src/rl-app/index.js';
 import { JIRA_WEBHOOK_EVENTS } from '../src/refold/jira-webhook.js';
 import { NO_LINKED_ACCOUNT } from '../src/rl-app/env.js';
-import { rocketlaneApiFieldStore, type ProjectFieldStore } from '../src/refold/project-work-item.js';
+import type { ProjectFieldStore } from '../src/refold/project-work-item.js';
 import type { RliArgs, RliCore } from '../src/rl-app/types.js';
-import { ACCOUNT, CONNECTION, FAKE_JIRA_ADMIN, FAKE_SPACES, FIELD_MAPPING_FIELD_IDS, JIRA_SETUP_FIELD_ID, KEY, PROJECT_ITEM_FIELD_IDS, PROJECT_ID, SITE_URL, STRUCTURE_FIELD_IDS, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
+import { ACCOUNT, CONNECTION, FAKE_JIRA_ADMIN, RUN_WORKFLOW_IDS, SYNC_RULE_FIELD_IDS, FAKE_SPACES, FIELD_MAPPING_FIELD_IDS, JIRA_SETUP_FIELD_ID, KEY, PROJECT_ITEM_FIELD_IDS, PROJECT_ID, SITE_URL, STRUCTURE_FIELD_IDS, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
 
 /**
  * The Rocketlane app's server side (src/rl-app): the jiraApi dispatcher with a fake runtime `r` (in-memory kv, installation params)
@@ -181,6 +181,33 @@ describe('the linked account\'s Jira admin webhook', () => {
     expect(fake.webhooks).toEqual([expect.objectContaining({ id: 5, url: `https://hooks.example.test/v2/${ACCOUNT}`, filters: { 'issue-related-events-section': 'project = KAN' } })]);
   });
 
+  it('a failure recorded by an older version is retried on the next page load, not an hour later', async () => {
+    const rt = fakeR(hookParams(), { 'jira.jira-webhook': { linkedAccountId: ACCOUNT, url: HOOK_URL, jql: '', id: null, registeredAt: null, error: 'Jira answered 400', triedAt: new Date().toISOString() } });
+    expect((await connection(rt)).webhook).toMatchObject({ status: 'active', error: null });
+  });
+
+  it('events the Jira site refuses are dropped and remembered; the webhook is made without them in the same load', async () => {
+    fake.opts.invalidEvents = ['option_voting_changed', 'board_created'];
+    const rt = fakeR(hookParams());
+    const v = (await connection(rt)).webhook;
+    expect(v).toMatchObject({ status: 'active', skipped: ['option_voting_changed', 'board_created'] });
+    expect(fake.webhooks[0]!.events).toEqual(JIRA_WEBHOOK_EVENTS.filter((e) => !['option_voting_changed', 'board_created'].includes(e)));
+    expect(JIRA_WEBHOOK_EVENTS).not.toContain('option_attachments_changed');
+    // Next time they are left out from the start.
+    fake.seen.length = 0;
+    await onAppInstall(rt.r, { context: ctx('42') } as RliArgs);
+    expect(siteCalls().filter((x) => x.method !== 'GET')).toHaveLength(0);
+  });
+
+  it('the update sends only the fields Jira documents', async () => {
+    fake.webhooks.push({ id: 1, name: 'manual', url: HOOK_URL, events: ['jira:issue_created'], filters: {}, enabled: true, excludeBody: false });
+    fake.opts.adminForbidden = false;
+    const rt = fakeR(hookParams());
+    expect((await connection(rt)).webhook).toMatchObject({ status: 'active', id: 1 });   // updated with the documented fields only
+    const put = siteCalls().find((x) => x.method === 'PUT')!;
+    expect(Object.keys(put.body).sort()).toEqual(['description', 'events', 'excludeBody', 'name', 'url']);
+  });
+
   it('wrong credentials or a non-admin user: the page says why, retries after an hour at the earliest; install always tries', async () => {
     const wrong = fakeR(hookParams({ jiraAdminApiToken: { key: 'jiraAdminApiToken', value: 'not-the-token' } }));
     expect((await connection(wrong)).webhook).toMatchObject({ status: 'failed', error: 'Jira refused the Jira admin email and API token (check both in the app\'s settings)' });
@@ -307,30 +334,26 @@ describe('jiraApi: Save space, and the project owner\'s Jira work item', () => {
     expect((await callWith(rt, broken, 'GET', P)).body).toMatchObject({ ownerPicks: true, linkedId: null, fieldError: 'no field' });
   });
 
-  it('the Rocketlane API store: finds the field by label across pages, reads and writes the project', async () => {
-    const seen: Array<{ method: string; url: string; body?: any; key?: string }> = [];
-    const fetchStub = (async (url: string, init: any) => {
-      seen.push({ method: init.method, url, key: init.headers['api-key'], ...(init.body ? { body: JSON.parse(init.body) } : {}) });
-      const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'content-type': 'application/json' } });
-      if (url.includes('/1.0/fields') && !url.includes('pageToken')) return json({ data: [{ fieldId: 1, fieldLabel: 'Region', objectType: 'PROJECT' }], pagination: { hasMore: true, nextPageToken: 't2' } });
-      if (url.includes('/1.0/fields')) return json({ data: [{ fieldId: 9, fieldLabel: 'Jira Work Item ID', objectType: 'TASK' }, { fieldId: 7, fieldLabel: 'jira work item id', objectType: 'PROJECT' }], pagination: { hasMore: false } });
-      if (init.method === 'GET') return json({ projectId: 5, fields: [{ fieldId: 7, fieldLabel: 'Jira Work Item ID', fieldValue: '10046' }] });
-      return json({ projectId: 5 });
-    }) as unknown as typeof fetch;
-    const st = rocketlaneApiFieldStore({ baseUrl: 'https://rl.example/api/', apiKey: 'rl-test-key', fetch: fetchStub });
-    expect(await st.read('5')).toBe('10046');
-    await st.write('5', null);
-    expect(seen.map((x) => `${x.method} ${x.url}`)).toEqual([
-      'GET https://rl.example/api/1.0/fields?pageSize=100', 'GET https://rl.example/api/1.0/fields?pageSize=100&pageToken=t2',
-      'GET https://rl.example/api/1.0/projects/5', 'PUT https://rl.example/api/1.0/projects/5',
+  it('the field goes through the Refold workflow "Rocketlane Jira Work Item ID API" (no Rocketlane API key)', async () => {
+    const rt = fakeR(params(), { 'jira.setup': 'single' });
+    await call(rt, 'POST', '/app/refold/jira/structure', { ...sel, project_item_mode: 'link_existing' });
+    const P = '/app/rl/project/work-item?rl_project=77';
+    const runs = () => fake.seen.filter((x) => x.method === 'POST' && x.path === `/api/v2/public/workflow/${RUN_WORKFLOW_IDS.work_item}/execute`);
+    expect((await call(rt, 'GET', P)).body).toMatchObject({ ownerPicks: true, linkedId: null, fieldError: null });
+    expect((await call(rt, 'PUT', P, { id: '50002' })).body.linkedId).toBe('50002');
+    expect(fake.projectItems.get('77')).toBe('50002');
+    expect((await call(rt, 'GET', P)).body.linkedId).toBe('50002');
+    expect((await call(rt, 'PUT', P, { id: null })).body.linkedId).toBeNull();
+    expect(runs().filter((x) => x.body.action === 'set').map((x) => x.body)).toEqual([
+      { action: 'set', project_id: '77', work_item_id: '50002' }, { action: 'set', project_id: '77', work_item_id: null },
     ]);
-    expect(seen.at(-1)!.body).toEqual({ fields: [{ fieldId: 7, fieldValue: null }] });
-    expect(seen.every((x) => x.key === 'rl-test-key')).toBe(true);
-    await expect(rocketlaneApiFieldStore({ baseUrl: 'https://rl.example/api', apiKey: null, fetch: fetchStub }).read('5')).rejects.toThrow(/Rocketlane API key/);
-    const none = (async () => new Response(JSON.stringify({ data: [], pagination: { hasMore: false } }), { status: 200 })) as unknown as typeof fetch;
-    await expect(rocketlaneApiFieldStore({ baseUrl: 'https://rl.example/api', apiKey: 'k', fetch: none }).read('5')).rejects.toThrow(/no project field "Jira Work Item ID"/);
-    const refused = (async () => new Response('{}', { status: 401 })) as unknown as typeof fetch;
-    await expect(rocketlaneApiFieldStore({ baseUrl: 'https://rl.example/api', apiKey: 'k', fetch: refused }).read('5')).rejects.toThrow(/API key was refused/);
+    expect(runs().filter((x) => x.body.action === 'get').every((x) => x.body.project_id === '77' && x.body.work_item_id === null)).toBe(true);
+    expect(runs().every((x) => x.headers.sync_execution === 'true')).toBe(true);
+
+    // The field missing in Rocketlane: the view says so; saving is refused with the same reason
+    fake.opts.noWorkItemField = true;
+    expect((await call(rt, 'GET', P)).body.fieldError).toMatch(/no project field "Jira Work Item ID"/);
+    expect(errorOf(await call(rt, 'PUT', P, { id: '50002' }))).toMatchObject({ errorCode: 'CONFLICT' });
   });
 });
 
@@ -378,6 +401,113 @@ describe('jiraApi: Save config (every field mapping at once)', () => {
     expect(errorOf(await batch(rt, { mappings: [] }))).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'mappings' });
     expect(errorOf(await batch(rt, { mappings: [{ ...fm('task', '30009'), level: 'nope' }] }))).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'level' });
     expect(errorOf(await batch(rt, { mappings: [fm('task', '30009'), fm('task', '30009')] }))).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'mappings' });
+  });
+});
+
+describe('jiraApi: Sync rules', () => {
+  const sel = { space_id: '20001', project: '30006', phase: '30008', task: '30009', subtask: '30007' };
+  const saved = (d: 'rl_to_jira' | 'jira_to_rl' = 'rl_to_jira', cfg = ACCOUNT): any => fake.configs.get(cfg)?.fields[SYNC_RULE_FIELD_IDS[d]];
+  const R = '/app/refold/jira/sync-rules';
+  const rule = (id: string, value = 'Build') => ({ id, name: `Rule ${id}`, enabled: true, condition: { op: 'OR', children: [{ field: 'phase.phaseName', operator: 'eq', value }] } });
+
+  it('the view: both settings at once; the field picker from Refold with /options (custom fields once a Task Work Type is saved)', async () => {
+    const rt = fakeR(params());
+    const runsOf = () => fake.seen.filter((x) => x.path === `/api/v2/public/workflow/${RUN_WORKFLOW_IDS.rule_options}/execute`).length;
+    let v = (await call(rt, 'GET', R)).body;
+    expect(v.settings.rl_to_jira).toEqual({ available: true, value: { version: 1, default: { rules: [] }, projects: {} }, unreadable: null });
+    expect(v.missing).toEqual([]);
+    expect(v.project).toBeNull();
+    // The quick view runs no workflow: the built-in fields, typed values.
+    expect(v.preview).toBe(false);
+    expect(v.notes).toEqual([]);
+    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'status.label').values).toBeUndefined();
+    expect(runsOf()).toBe(0);
+
+    v = (await call(rt, 'GET', `${R}/options`)).body;
+    expect(runsOf()).toBe(1);
+    expect(v.preview).toBe(true);
+    expect(v.projects).toEqual([{ id: '77', name: 'Acme' }]);
+    expect(v.notes).toEqual(['Rocketlane custom fields appear once a Jira space and a Task Work Type are saved on the Mappings tab.']);
+    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'status.label').values).toEqual(['To do', 'In progress', 'Done']);
+    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'assignees.members.emailId').values).toEqual(['ana@acme-test.example']);
+
+    await call(rt, 'POST', '/app/refold/jira/structure', sel);
+    v = (await call(rt, 'GET', `${R}/options`)).body;
+    expect(runsOf()).toBe(1);   // the options workflow's lists are kept for 10 minutes
+    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'status.label').values).toEqual(['To do', 'In progress', 'Done']);
+    expect(v.notes).toEqual([]);
+    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'fields.1')).toEqual({ path: 'fields.1', label: 'At Risk', kind: 'yes_no', custom: true });
+    expect(v.fields.jira_to_rl.find((f: any) => f.path === 'issuetype.name').values.length).toBeGreaterThan(0);
+  });
+
+  it('saves the workspace rules as a JSON object; a bad rule saves nothing and says where', async () => {
+    const rt = fakeR(params());
+    const r = await call(rt, 'PUT', R, { direction: 'rl_to_jira', scope: 'default', rules: [rule('r_a'), { ...rule('r_b'), condition: { op: 'AND', children: [{ field: 'dueDate', operator: 'is_empty', value: 'x' }] } }] });
+    expect(r.body).toMatchObject({ saved: true, issues: [] });
+    expect(saved()).toEqual({ version: 1, default: { rules: [rule('r_a'), { ...rule('r_b'), condition: { op: 'AND', children: [{ field: 'dueDate', operator: 'is_empty' }] } }] }, projects: {} });
+    expect(saved('jira_to_rl')).toBeUndefined();
+
+    const bad = await call(rt, 'PUT', R, { direction: 'rl_to_jira', scope: 'default', rules: [rule('r_a'), rule('r_a'), { ...rule('r_c'), condition: { op: 'AND', children: [] } }] });
+    expect(bad.body).toEqual({ saved: false, issues: [
+      { path: 'rules.1.id', message: 'Another rule has the id r_a' },
+      { path: 'rules.2.condition', message: 'Add at least one condition: a rule with no conditions never matches' },
+    ] });
+    expect(saved().default.rules).toHaveLength(2);   // unchanged
+    expect(errorOf(await call(rt, 'PUT', R, { direction: 'sideways', scope: 'default', rules: [] }))).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'direction' });
+    expect(errorOf(await call(rt, 'PUT', R, { direction: 'jira_to_rl', scope: 'default', rules: null }))).toMatchObject({ errorCode: 'BAD_REQUEST', field: 'rules' });
+  });
+
+  it('a project (one space for all): its own rules replace the workspace rules; "Use workspace rules" deletes them', async () => {
+    const rt = fakeR(params());
+    await call(rt, 'PUT', R, { direction: 'jira_to_rl', scope: 'default', rules: [rule('r_ws')] });
+    const PR = `${R}?rl_project=77`;
+    expect((await call(rt, 'GET', PR)).body.project).toEqual({ id: '77', mode: 'override' });
+    expect((await call(rt, 'PUT', PR, { direction: 'jira_to_rl', scope: 'project', rules: [rule('r_p', 'Kickoff')] })).body.saved).toBe(true);
+    expect(saved('jira_to_rl')).toEqual({ version: 1, default: { rules: [rule('r_ws')] }, projects: { 77: { rules: [rule('r_p', 'Kickoff')] } } });
+    // An empty list is kept: the project syncs everything, whatever the workspace rules say
+    await call(rt, 'PUT', PR, { direction: 'jira_to_rl', scope: 'project', rules: [] });
+    expect(saved('jira_to_rl').projects).toEqual({ 77: { rules: [] } });
+    await call(rt, 'PUT', PR, { direction: 'jira_to_rl', scope: 'project', rules: null });
+    expect(saved('jira_to_rl')).toEqual({ version: 1, default: { rules: [rule('r_ws')] }, projects: {} });
+    // Each page changes only its own part
+    expect(errorOf(await call(rt, 'PUT', PR, { direction: 'jira_to_rl', scope: 'default', rules: [] })).errorCode).toBe('CONFLICT');
+    expect(errorOf(await call(rt, 'PUT', R, { direction: 'jira_to_rl', scope: 'project', rules: [] })).errorCode).toBe('CONFLICT');
+  });
+
+  it('an unreadable saved value is reported, and a save replaces it with a valid one', async () => {
+    const rt = fakeR(params());
+    fake.configs.set(ACCOUNT, { fields: { [SYNC_RULE_FIELD_IDS.rl_to_jira]: '{oops' }, workflows: {}, connections: { jira: CONNECTION } });
+    expect((await call(rt, 'GET', R)).body.settings.rl_to_jira).toMatchObject({ unreadable: 'The saved value is not valid JSON.', value: { default: { rules: [] } } });
+    await call(rt, 'PUT', R, { direction: 'rl_to_jira', scope: 'default', rules: [rule('r_a')] });
+    expect(saved()).toEqual({ version: 1, default: { rules: [rule('r_a')] }, projects: {} });
+  });
+
+  it('Preview gets a project\'s tasks from "Jira Sync Rules Options API"; without it, the view says how to get lists', async () => {
+    const rt = fakeR(params());
+    const p = await call(rt, 'GET', `${R}/preview?project_id=77`);
+    expect(p.body.projectId).toBe('77');
+    expect(p.body.tasks.map((t: any) => t.taskName)).toEqual(['Build API', 'Kickoff']);
+    expect(fake.seen.filter((x) => x.path === `/api/v2/public/workflow/${RUN_WORKFLOW_IDS.rule_options}/execute`).at(-1)!.body).toEqual({ rl_project_id: '77', include_tasks: true });
+    expect(errorOf(await call(rt, 'GET', `${R}/preview?project_id=abc`)).field).toBe('rl_project');
+
+    fake.opts.omitWorkflows = ['Jira Sync Rules Options API'];
+    const fresh = fakeR(params());   // the workflow list is kept for 10 minutes: a new installation reads it now
+    const v = (await call(fresh, 'GET', `${R}/options`)).body;
+    expect(v.preview).toBe(false);
+    expect(v.notes).toContain('Statuses, phases and people are typed in: add the Refold workflow "Jira Sync Rules Options API" to pick them from lists.');
+    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'status.label').values).toBeUndefined();
+    expect(errorOf(await call(fresh, 'GET', `${R}/preview?project_id=77`)).errorMessage).toMatch(/needs the Refold workflow/);
+  });
+
+  it('a project with its own Jira settings: its rules are its own config\'s default', async () => {
+    const P = '5000000291';
+    const rt = fakeR(params(), { 'jira.setup': 'per_project' });
+    fake.configs.set(ACCOUNT, { fields: {}, workflows: {}, connections: { jira: CONNECTION } });
+    await call(rt, 'POST', `/app/rl/project/link?rl_project=${P}`);
+    expect((await call(rt, 'GET', `${R}?rl_project=${P}`)).body.project).toEqual({ id: P, mode: 'own' });
+    expect((await call(rt, 'PUT', `${R}?rl_project=${P}`, { direction: 'rl_to_jira', scope: 'default', rules: [rule('r_own')] })).body.saved).toBe(true);
+    expect(saved('rl_to_jira', `${ACCOUNT}-project-${P}`)).toEqual({ version: 1, default: { rules: [rule('r_own')] }, projects: {} });
+    expect(saved()).toBeUndefined();
   });
 });
 

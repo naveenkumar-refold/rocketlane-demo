@@ -12,6 +12,7 @@ import { useJiraRefold, type JiraRefold } from '../../integrations/jira/RefoldCo
 import { LogsView } from '../../integrations/jira/LogsView';
 import { MappingsTab } from '../../integrations/jira/MappingsTab';
 import { FieldMappingTab } from '../../integrations/jira/FieldMappingTab';
+import { SyncRulesTab } from '../../integrations/jira/SyncRulesTab';
 import { jira, useJira, useJiraRefresh } from '../../integrations/jira/rpc';
 import { siteHost } from '../../integrations/jira/common';
 import { ConnectJiraSection, JiraConnectionCard, SetupChoice, setupSavedMessage } from '../../integrations/jira/ConnectionParts';
@@ -78,7 +79,7 @@ export function AdvancedJiraScreen() {
   if (OLD_TABS[tab]) return <Navigate to={`${BASE}/${OLD_TABS[tab]}`} replace />;
 
   const single = conn?.setup === 'single';
-  const tabs = [{ key: 'connection', label: 'Connection' }, ...(conn && single ? [{ key: 'mappings', label: 'Mappings' }, { key: 'field-mapping', label: 'Field mapping' }] : []), { key: 'logs', label: 'Logs' }];
+  const tabs = [{ key: 'connection', label: 'Connection' }, ...(conn && single ? [{ key: 'mappings', label: 'Mappings' }, { key: 'field-mapping', label: 'Field mapping' }, { key: 'sync-rules', label: 'Sync rules' }] : []), { key: 'logs', label: 'Logs' }];
   if (q.isSuccess && !tabs.some((t) => t.key === tab)) return <Navigate to={BASE} replace />;
 
   let body;
@@ -86,6 +87,7 @@ export function AdvancedJiraScreen() {
   else if (tab === 'logs') body = <LogsView />;
   else if (tab === 'mappings') body = <MappingsTab />;
   else if (tab === 'field-mapping') body = <FieldMappingTab />;
+  else if (tab === 'sync-rules') body = <SyncRulesTab />;
   else if (!conn) {
     body = rf.activeRefold
       ? <div className="jr-proto"><Banner tone="info" icon={<span />}>Jira is connected in Refold. Rocketlane is picking the connection up; this page refreshes by itself.</Banner></div>

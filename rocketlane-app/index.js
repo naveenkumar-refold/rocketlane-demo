@@ -47,54 +47,6 @@ const installationFields = [
     secure: true,
   },
   {
-    name: "refoldBaseUrl",
-    label: "Refold base URL",
-    description: "Base URL of the Refold API.",
-    type: "TEXT",
-    required: false,
-    defaultValue: "https://app.refold.ai",
-  },
-  {
-    name: "refoldProject",
-    label: "Refold project",
-    description: "ID or name of the Refold project that holds the Jira integration's config fields and workflows.",
-    type: "TEXT",
-    required: false,
-    defaultValue: "Rocketlane - Jira Integration",
-  },
-  {
-    name: "refoldLinkedAccountId",
-    label: "Refold linked account ID",
-    description:
-      "Optional. The Refold linked account that holds this workspace's Jira connection. Leave empty to use rl-<your Rocketlane account id>, created on install.",
-    type: "TEXT",
-    required: false,
-  },
-  {
-    name: "rocketlaneApiKey",
-    label: "Rocketlane API key",
-    description:
-      "Optional. A Rocketlane API key (Settings → API), so project owners can link an existing Jira work item: the app saves it in the project field \"Jira Work Item ID\". Stored securely.",
-    type: "TEXT",
-    required: false,
-    secure: true,
-  },
-  {
-    name: "rocketlaneApiBaseUrl",
-    label: "Rocketlane API base URL",
-    description: "Base URL of Rocketlane's API (https://api.eu.rocketlane.com/api for the EU region).",
-    type: "TEXT",
-    required: false,
-    defaultValue: "https://api.rocketlane.com/api",
-  },
-  {
-    name: "jiraWebhookJql",
-    label: "Jira webhook JQL",
-    description: "Which issues the webhook covers, e.g. project = KAN. Empty: every issue in every space.",
-    type: "TEXT",
-    required: false,
-  },
-  {
     name: "jiraAdminEmail",
     label: "Jira admin email",
     description: "Email of a Jira user with the Jira Administrators permission. The app creates the Jira webhook that sends Jira changes to Refold (Jira settings → System → Webhooks) as this user.",
@@ -109,18 +61,11 @@ const installationFields = [
     required: true,
     secure: true,
   },
-  {
-    name: "jiraSiteUrl",
-    label: "Jira site URL",
-    description: "e.g. https://your-company.atlassian.net. Empty: the site of the Jira connection.",
-    type: "TEXT",
-    required: false,
-  },
 ];
 
 
 module.exports = {
-  version: "0.3.9",
+  version: "0.3.14",
   widgets,
   serverActions,
   eventHandlers,

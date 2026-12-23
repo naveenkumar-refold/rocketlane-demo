@@ -29,18 +29,18 @@ npm run deploy              # rli deploy (needs a Rocketlane developer login)
 
 ## Installation fields
 
-| Name | Type | Required | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `refoldApiKey` | TEXT, secure | yes | | Refold Org API key (`pk...` production, `tk...` test) |
-| `refoldBaseUrl` | TEXT | no | `https://app.refold.ai` | Refold API base URL |
-| `refoldProject` | TEXT | no | `Rocketlane - Jira Integration` | Refold project id (24 hex characters) or name |
-| `refoldLinkedAccountId` | TEXT | no | | Refold linked account to use. Empty: `rl-<Rocketlane account id>` |
-| `rocketlaneApiKey` | TEXT, secure | no | | Rocketlane API key, so project owners can link an existing Jira work item (project field **Jira Work Item ID**) |
-| `rocketlaneApiBaseUrl` | TEXT | no | `https://api.rocketlane.com/api` | Rocketlane API base URL (`https://api.eu.rocketlane.com/api` in the EU) |
-| `jiraWebhookJql` | TEXT | no | | The webhook's scope, e.g. `project = KAN`. Empty: every issue in every space |
-| `jiraAdminEmail` | TEXT | yes | | A Jira user with the Jira Administrators permission: the webhook is created as this user |
-| `jiraAdminApiToken` | TEXT, secure | yes | | That user's Atlassian API token; used only for the webhook API |
-| `jiraSiteUrl` | TEXT | no | | e.g. `https://your-company.atlassian.net`. Empty: the Jira connection's site |
+Only what differs per customer is asked:
+
+| Name | Type | Meaning |
+| --- | --- | --- |
+| `refoldApiKey` | TEXT, secure | Refold Org API key (`pk...` production, `tk...` test) |
+| `jiraAdminEmail` | TEXT | A Jira user with the Jira Administrators permission: the Jira webhook is created as this user |
+| `jiraAdminApiToken` | TEXT, secure | That user's Atlassian API token; used only for the webhook API |
+
+Everything else is fixed: Refold at `https://rocketlane.refold.ai`, the Refold project **Rocketlane - Jira Integration**, the linked
+account `rl-<Rocketlane account id>`, the Jira site from the Jira connection, a webhook for every issue. (The parameters
+`refoldBaseUrl`, `refoldProject`, `refoldLinkedAccountId`, `jiraWebhookJql`, `jiraSiteUrl` and `jiraWebhookUrl` are still read when
+present, for tests and `rli dev`.)
 
 A secure value may reach the action as a string or as `{ key, value }`; both are read.
 
@@ -191,8 +191,8 @@ reads `widgetId` from its URL and, for this widget, the project from `client.dat
 - **Workspace uses one space for all projects**: the tab says so, and follows the admin's **Project Work Item Mode** (Mappings,
   below the Project row). *Create a new {T} for each project* and *One {T} for all projects*: nothing to choose. *Project owner links
   an existing {T}* and *Project owner decides*: the owner searches Jira ("Search Jira Work Items") and links one, or unlinks it. The
-  item's Jira id is saved in the Rocketlane project custom field **Jira Work Item ID** (create it as a text field of projects in
-  Rocketlane), through Rocketlane's API with the installation's `rocketlaneApiKey` (`GET /1.0/fields`, `GET`/`PUT /1.0/projects/{id}`).
+  item's Jira id is saved in the Rocketlane project custom field **Jira Work Item ID** (a text field of projects; the workflow creates
+  it the first time it is needed), by the Refold workflow **Rocketlane Jira Work Item ID API** (`{ action: "get" | "set", project_id, work_item_id }`).
   Routes: `GET`/`PUT /app/rl/project/work-item?rl_project=<id>` `{ id | null }`.
 - **Each project connects to its own space**: the tab shows **Link to Jira**. It creates the project's own Refold config,
   `<linked account id>-project-<Rocketlane project id>`, copying the workspace's Jira connection from the linked account's default
@@ -219,6 +219,43 @@ context menu (it says `top` by default), or type `Jira app` in the console filte
 
 Warnings on the Rocketlane page such as `Invalid origin 'https://s3.us-east-1.amazonaws.com' for comlink proxy` come from the host
 page, not from this app.
+
+## Sync rules
+
+The Jira page's **Sync rules** tab (one space for all projects) chooses which records sync, one tab per direction. Each tab reads and
+writes one JSON config field of the Refold project, like the field mappings: **Jira Sync Rules** (Rocketlane tasks, Rocketlane → Jira)
+and **Jira to Rocketlane Sync Rules** (Jira work items, Jira → Rocketlane). Saved as a JSON object:
+
+```json
+{ "version": 1, "default": { "rules": [] }, "projects": { "<rocketlane project id>": { "rules": [] } } }
+```
+
+- `default` holds the workspace rules. A project's entry in `projects` replaces them for that project (no merging). On the project's
+  Jira tab: *Use workspace rules* (no entry; choosing it deletes the entry) or *Custom rules for this project* (starts from a copy).
+  A project with its own Jira settings ("Each project connects to its own space") edits its own config's `default`.
+- A rule is `{ id, name, enabled, condition }` (Rocketlane → Jira may also carry `action`, kept but not shown). Rules are checked top
+  to bottom, the first enabled match wins; they can be dragged (or moved with the arrows) and turned off.
+- A condition is a group `{ op: "AND" | "OR", children }` of groups and leaves `{ field, operator, value }`, two levels of nesting below
+  the rule. Operators: `eq neq contains not_contains starts_with` (one value), `in not_in` (a list), `gt gte lt lte` (a number or
+  YYYY-MM-DD), `is_empty is_not_empty` (no value). Text ignores case and surrounding spaces; on a list field any one item may match.
+- No rules, no enabled rules, or an empty, missing or unreadable setting: everything syncs.
+- Save is blocked until every rule passes the checks (an empty group never matches; every leaf needs a field, an operator and, except
+  the empty checks, a value). The server checks again and writes nothing otherwise, so the setting is always valid JSON.
+- The logic (checks, matching, the plain-English summary) is `packages/shared/src/sync-rules.ts`, used by the page, its Preview and
+  the server.
+
+The field picker comes from what Refold already gives: the Rocketlane task custom fields (`fields.<fieldId>`) and Jira's priorities from
+**Jira Field Mapping Options API** (for the saved space and Task Work Type), and the work types from **Jira Work Types API**. The
+optional workflow **Jira Sync Rules Options API** adds lists to pick from (task statuses, phases, people, dropdown options, Jira
+statuses and labels, projects) and, with `{ rl_project_id, include_tasks: true }`, a project's `tasks` for **Preview**, which runs the
+draft rules on them in the browser. Without it, those values are typed and Preview is hidden.
+
+That workflow takes 20–30 s, so the page doesn't wait for it: `GET /sync-rules` answers at once with the saved rules and the built-in
+fields, and the page then asks `GET /sync-rules/options` for the lists (values are typed until they arrive). The workflow's lists are
+kept in the app's storage for 10 minutes per project (`jira.sync-rule-options.<project | workspace>`); the Preview's tasks are not.
+
+Routes: `GET /app/refold/jira/sync-rules`, `PUT /app/refold/jira/sync-rules` `{ direction, scope: "default" | "project", rules | null }`,
+`GET /app/refold/jira/sync-rules/options`, `GET /app/refold/jira/sync-rules/preview?project_id=` (all also with `rl_project`, from the project tab).
 
 ## Jira webhook
 

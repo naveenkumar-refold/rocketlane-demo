@@ -69,7 +69,7 @@ test('Rocketlane app: log in to Jira, choose one space for all projects, map the
   await page.getByLabel(/One space for all projects/).check();
   await shot(page, '2-connection-connected');
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(app.getByRole('tab')).toHaveText(['Connection', 'Mappings', 'Field mapping']);
+  await expect(app.getByRole('tab')).toHaveText(['Connection', 'Mappings', 'Field mapping', 'Sync rules']);
   await expect(app.getByRole('tab', { name: 'Mappings' })).toHaveAttribute('aria-selected', 'true');
 
   // Mappings: the shared tab, through the server action
@@ -115,7 +115,7 @@ test('Rocketlane app, project tab: each project links to its own space and has i
   await shot(page, '6-project-link');
   await gate.getByRole('button', { name: 'Link to Jira' }).click();
 
-  await expect(app.getByRole('tab')).toHaveText(['Jira link', 'Mappings', 'Field mapping']);
+  await expect(app.getByRole('tab')).toHaveText(['Jira link', 'Mappings', 'Field mapping', 'Sync rules']);
   await expect(app.getByRole('tab', { name: 'Mappings' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('jira-mappings')).toContainText(`How ${NAME} maps to Jira`);
   await expect(page.getByTestId('jira-mapping-config-id')).toContainText(`-project-${P}`);

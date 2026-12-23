@@ -1,7 +1,7 @@
 import { NO_WORK_ITEM, type ProjectItemMode } from '@rl/shared';
 import { badRequest, RlError } from '../lib/errors.js';
 import type { RefoldEnv } from './env.js';
-import { getStructure } from './jira-structure.js';
+import { badWorkflowOutput, callRefoldWorkflow, getStructure, needWorkflow, workflowContext } from './jira-structure.js';
 
 /**
  * A project's own Jira work item (Project settings → Jira; in the Rocketlane app, the project's Jira tab), for one space for all projects
@@ -22,52 +22,34 @@ export interface ProjectFieldStore {
 export const norm = (s: unknown) => String(s ?? '').trim().toLowerCase();
 export const fieldMissing = () => new RlError(409, 'CONFLICT', `Rocketlane has no project field "${JIRA_WORK_ITEM_FIELD}". Add it as a text field of projects in Rocketlane's settings.`);
 
+/** The Refold workflow that reads and writes the field (through Refold's Rocketlane connection). */
+export const WORK_ITEM_WORKFLOW = 'Rocketlane Jira Work Item ID API';
+
 /**
- * Through Rocketlane's public API (the app's installation setting "Rocketlane API key"): GET /1.0/fields finds the field by its label,
- * GET /1.0/projects/{id} reads it, PUT /1.0/projects/{id} `{ fields: [{ fieldId, fieldValue }] }` writes it (null clears it).
+ * Through the Refold workflow "Rocketlane Jira Work Item ID API" (run synchronously): payload { action: "get" | "set", project_id,
+ * work_item_id }, answer { ok: true, work_item_id } or { ok: false, error: { code, message } } with code BAD_REQUEST, FIELD_MISSING,
+ * NOT_FOUND, UNAUTHORIZED or UPSTREAM_ERROR. So the app needs no Rocketlane API key of its own. The workflow creates the field when it is
+ * missing; FIELD_MISSING is still handled, for an older workflow.
  */
-export function rocketlaneApiFieldStore(o: { baseUrl: string; apiKey: string | null; fetch?: typeof fetch }): ProjectFieldStore {
-  const f = o.fetch ?? fetch;
-  const base = o.baseUrl.replace(/\/+$/, '');
-  let fieldId: number | null = null;
-  const call = async (method: string, path: string, body?: unknown) => {
-    if (!o.apiKey) throw new RlError(409, 'CONFLICT', 'Add a Rocketlane API key in the Jira app’s settings (Rocketlane → Apps), so the app can save the project’s Jira work item.');
-    let res: Response;
-    try {
-      res = await f(`${base}${path}`, { method, headers: { 'api-key': o.apiKey, accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20_000) });
-    } catch (e) {
-      throw new RlError(502, 'UPSTREAM_ERROR', `Could not reach Rocketlane's API: ${(e as Error).message}`);
+export function refoldWorkflowFieldStore(env: RefoldEnv): ProjectFieldStore {
+  const run = async (payload: { action: 'get' | 'set'; project_id: string; work_item_id: string | null }): Promise<string | null> => {
+    const ctx = await workflowContext(env);
+    const w = needWorkflow(ctx, WORK_ITEM_WORKFLOW);
+    const out = await callRefoldWorkflow(ctx.client, ctx.acct, ctx.projectId, w, payload) as { ok?: unknown; work_item_id?: unknown; error?: { code?: unknown; message?: unknown } } | null;
+    if (!out || typeof out !== 'object' || typeof out.ok !== 'boolean') throw badWorkflowOutput(w.name, 'no { ok } answer');
+    if (!out.ok) {
+      const code = String(out.error?.code ?? ''), message = String(out.error?.message ?? '') || `The Refold workflow "${w.name}" failed`;
+      if (code === 'FIELD_MISSING') throw fieldMissing();
+      if (code === 'BAD_REQUEST') throw badRequest(message);
+      if (code === 'NOT_FOUND') throw new RlError(404, 'NOT_FOUND', message);
+      throw new RlError(502, 'UPSTREAM_ERROR', message);
     }
-    const text = await res.text();
-    if (!res.ok) {
-      const why = res.status === 401 || res.status === 403 ? 'the Rocketlane API key was refused' : `HTTP ${res.status}`;
-      throw new RlError(502, 'UPSTREAM_ERROR', `Rocketlane's API answered ${path.split('?')[0]}: ${why}.`);
-    }
-    return text ? JSON.parse(text) : null;
-  };
-  const findField = async (): Promise<number> => {
-    if (fieldId != null) return fieldId;
-    let token: string | undefined;
-    for (let page = 0; page < 20; page++) {
-      const r = await call('GET', `/1.0/fields?pageSize=100${token ? `&pageToken=${encodeURIComponent(token)}` : ''}`) as { data?: any[]; pagination?: { hasMore?: boolean; nextPageToken?: string } } | null;
-      const hit = (r?.data ?? []).find((x) => norm(x.objectType) === 'project' && norm(x.fieldLabel) === norm(JIRA_WORK_ITEM_FIELD));
-      if (hit) return (fieldId = Number(hit.fieldId));
-      token = r?.pagination?.nextPageToken;
-      if (!r?.pagination?.hasMore || !token) break;
-    }
-    throw fieldMissing();
+    const v = out.work_item_id;
+    return v == null || String(v).trim() === '' ? null : String(v).trim();
   };
   return {
-    async read(projectId) {
-      const id = await findField();
-      const p = await call('GET', `/1.0/projects/${encodeURIComponent(projectId)}`) as { fields?: Array<{ fieldId?: unknown; fieldValue?: unknown }> } | null;
-      const v = p?.fields?.find((x) => Number(x.fieldId) === id)?.fieldValue;
-      return v == null || String(v).trim() === '' ? null : String(v).trim();
-    },
-    async write(projectId, value) {
-      const id = await findField();
-      await call('PUT', `/1.0/projects/${encodeURIComponent(projectId)}`, { fields: [{ fieldId: id, fieldValue: value }] });
-    },
+    read: (projectId) => run({ action: 'get', project_id: projectId, work_item_id: null }),
+    write: async (projectId, value) => { await run({ action: 'set', project_id: projectId, work_item_id: value }); },
   };
 }
 

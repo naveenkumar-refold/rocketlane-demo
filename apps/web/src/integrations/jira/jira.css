@@ -518,3 +518,51 @@ button.jr-step { cursor: pointer; }
 /* Project tab: the project's own Jira work item */
 .jr-work-item-edit { margin-top: 12px; display: grid; gap: 10px; max-width: 620px; }
 .jr-work-item-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* ---------------- Sync rules (SyncRulesTab.tsx) ---------------- */
+.jr-dir-label { display: inline-flex; align-items: center; gap: 6px; }
+.jr-rules-body { display: flex; flex-direction: column; gap: 14px; }
+.jr-rules-help { margin: 0; padding: 10px 14px 10px 30px; background: var(--surface-2); border: 1px solid var(--card-border); border-radius: var(--radius); color: var(--text-muted); font-size: var(--fs-sm); line-height: 1.55; }
+.jr-rules-help code { font-size: 12px; }
+.jr-rules { display: flex; flex-direction: column; gap: 10px; }
+.jr-rules-none { padding: 12px 14px; border: 1px dashed var(--card-border); border-radius: var(--radius); font-weight: var(--fw-medium); }
+.jr-rule-card { border: 1px solid var(--card-border); border-radius: var(--radius-lg); background: #fff; padding: 10px 12px; transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
+.jr-rule-card.is-off { background: var(--surface-2); }
+.jr-rule-card.is-off .jr-rule-summary { opacity: .65; }
+.jr-rule-card.is-drop { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft, rgba(80, 110, 255, .15)); }
+.jr-rule-card.has-issue { border-color: var(--st-overdue); }
+.jr-rule-head { display: grid; grid-template-columns: 18px 22px 24px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.jr-drag { cursor: grab; color: var(--text-faint); display: flex; }
+.jr-drag:active { cursor: grabbing; }
+.jr-rule-no { font-size: var(--fs-sm); color: var(--text-muted); font-weight: var(--fw-semibold); text-align: center; }
+.jr-rule-open { background: none; border: 0; padding: 0; cursor: pointer; color: var(--text-muted); display: flex; }
+.jr-rule-tools { display: flex; gap: 6px; }
+.jr-rule-tools .jr-x:disabled { opacity: .4; cursor: default; }
+.jr-rule-summary { color: var(--text-muted); font-size: var(--fs-sm); margin: 6px 0 0 72px; line-height: 1.45; }
+.jr-rule-card .jr-cbox { margin-left: 0; }
+.jr-issue { color: var(--st-overdue-ink, #c2261d); font-size: var(--fs-sm); margin: 4px 0 6px; }
+.jr-crow .jr-crow-issue { grid-column: 2 / -1; margin: -4px 0 0; }
+.jr-grp.has-issue { border-color: var(--st-overdue); }
+.jr-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 34px; padding: 3px 6px; border: 1px solid var(--field-border, var(--card-border)); border-radius: var(--radius-sm); background: #fff; }
+.jr-tags.is-invalid { border-color: var(--st-overdue); }
+.jr-tags input { flex: 1; min-width: 80px; border: 0; outline: 0; font: inherit; padding: 4px 2px; background: transparent; }
+.jr-tag-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); border: 1px solid var(--card-border); border-radius: 999px; padding: 1px 4px 1px 8px; font-size: var(--fs-sm); }
+.jr-tag-chip button { background: none; border: 0; padding: 0; cursor: pointer; color: var(--text-muted); display: flex; }
+.jr-rules-save { padding-top: 4px; }
+.jr-rules-blocked { color: var(--st-overdue-ink, #c2261d); font-size: var(--fs-sm); }
+.jr-rules-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.jr-rules-readonly { display: flex; flex-direction: column; gap: 8px; }
+.jr-rule-ro { border: 1px solid var(--card-border); border-radius: var(--radius); padding: 8px 12px; background: var(--surface-2); }
+.jr-rule-ro .jr-rule-summary { margin-left: 0; }
+.jr-rule-ro.is-off { opacity: .7; }
+.jr-rule-off { margin-left: 8px; font-size: 12px; color: var(--text-muted); border: 1px solid var(--card-border); border-radius: 999px; padding: 0 6px; }
+.jr-rules-project { display: flex; flex-direction: column; gap: 14px; }
+.jr-preview { border: 1px solid var(--card-border); border-radius: var(--radius); padding: 12px 14px; background: var(--surface-2); display: flex; flex-direction: column; gap: 10px; }
+.jr-preview-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.jr-preview-head > .jr-help { flex: 1 1 260px; }
+.jr-preview-count { margin: 0; }
+.jr-preview-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); background: #fff; }
+.jr-preview-table th, .jr-preview-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--card-border); }
+.jr-preview-table tr.is-skip td { color: var(--text-muted); }
+.jr-skip { font-family: var(--font-mono, monospace); font-size: 12px; }
+@media (max-width: 860px) { .jr-rules-choice { grid-template-columns: 1fr; } .jr-rule-summary { margin-left: 0; } }
