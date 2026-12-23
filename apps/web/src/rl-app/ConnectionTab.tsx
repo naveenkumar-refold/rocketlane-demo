@@ -83,18 +83,18 @@ function ConnectedSection({ view, rf, onSaved, banner }: { view: RlConnectionVie
   );
 }
 
-/** The Jira webhook that tells Refold about changes in Jira (made from the installation's "Jira webhook URL"). */
+/** The Jira admin webhook that tells Refold about changes in Jira (made from the installation's "Jira webhook URL"). */
 function WebhookLine({ hook }: { hook: RlJiraWebhook }) {
   const host = (u: string | null) => { try { return u ? new URL(u).host : ''; } catch { return ''; } };
-  const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-  if (hook.status === 'off') return <p className="jr-muted" data-testid="rl-jira-webhook">Jira webhook: not set up. Add a <b>Jira webhook URL</b> in the app's settings to have Jira send its changes.</p>;
   if (hook.status === 'not_connected') return null;
+  if (hook.status === 'off') return <p className="jr-muted" data-testid="rl-jira-webhook">Jira webhook: not set up. Add a <b>Jira webhook URL</b> in the app's settings to have Jira send its changes.</p>;
+  if (hook.status === 'needs_admin') return <p className="jr-muted" data-testid="rl-jira-webhook">Jira webhook: add a <b>Jira admin email</b> and <b>Jira admin API token</b> in the app's settings, so the app can create it in Jira.</p>;
   if (hook.status === 'failed') {
-    return <Banner tone="warning" icon={<span />}><span data-testid="rl-jira-webhook">The Jira webhook could not be set up: {hook.error}. It is tried again daily.</span></Banner>;
+    return <Banner tone="warning" icon={<span />}><span data-testid="rl-jira-webhook">The Jira webhook could not be set up: {hook.error}. It is tried again when this page loads (at most hourly).</span></Banner>;
   }
   return (
     <p className="jr-muted" data-testid="rl-jira-webhook">
-      Jira webhook active: every change{hook.jql ? <> in <code>{hook.jql}</code></> : null} is sent to {host(hook.url)}{hook.expiresAt ? <>, renewed daily (expires {day(hook.expiresAt)} otherwise)</> : null}.
+      Jira webhook active{hook.id != null ? ` (#${hook.id})` : ''}: every change {hook.jql ? <>in <code>{hook.jql}</code> </> : 'in every space '}is sent to {host(hook.url)}.
     </p>
   );
 }

@@ -8,12 +8,12 @@ import type { FastifyInstance } from 'fastify';
 import { testApp } from './helpers.js';
 import { clearJiraCaches } from '../src/refold/jira-actions.js';
 import { clearSessionTokenCache } from '../src/refold/client.js';
-import { jiraApi, onAppInstall, onAppUninstall, refreshJiraWebhook } from '../src/rl-app/index.js';
+import { jiraApi, onAppInstall, onAppUninstall } from '../src/rl-app/index.js';
 import { JIRA_WEBHOOK_EVENTS } from '../src/refold/jira-webhook.js';
 import { NO_LINKED_ACCOUNT } from '../src/rl-app/env.js';
 import { rocketlaneApiFieldStore, type ProjectFieldStore } from '../src/refold/project-work-item.js';
 import type { RliArgs, RliCore } from '../src/rl-app/types.js';
-import { ACCOUNT, CONNECTION, FAKE_SPACES, FIELD_MAPPING_FIELD_IDS, JIRA_SETUP_FIELD_ID, KEY, PROJECT_ITEM_FIELD_IDS, PROJECT_ID, SITE_URL, STRUCTURE_FIELD_IDS, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
+import { ACCOUNT, CONNECTION, FAKE_JIRA_ADMIN, FAKE_SPACES, FIELD_MAPPING_FIELD_IDS, JIRA_SETUP_FIELD_ID, KEY, PROJECT_ITEM_FIELD_IDS, PROJECT_ID, SITE_URL, STRUCTURE_FIELD_IDS, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
 
 /**
  * The Rocketlane app's server side (src/rl-app): the jiraApi dispatcher with a fake runtime `r` (in-memory kv, installation params)
@@ -137,72 +137,63 @@ describe('jiraApi: the project work item (below the Project row)', () => {
   });
 });
 
-describe('the linked account\'s Jira webhook', () => {
+describe('the linked account\'s Jira admin webhook', () => {
   const URL_TEMPLATE = 'https://hooks.example.test/webhook-trigger/org-test/wf-1/{linkedAccountId}';
-  const hookParams = (o: Record<string, unknown> = {}) => params({ jiraWebhookUrl: URL_TEMPLATE, ...o });
-  const hookCalls = () => fake.seen.filter((x) => /\/actions\/httprequest\/execute$/.test(x.path) && String(x.body?.url_path).startsWith('/rest/api/3/webhook'));
+  const HOOK_URL = `https://hooks.example.test/webhook-trigger/org-test/wf-1/${ACCOUNT}`;
+  const admin = () => ({ jiraAdminEmail: FAKE_JIRA_ADMIN.email, jiraAdminApiToken: { key: 'jiraAdminApiToken', value: FAKE_JIRA_ADMIN.token }, jiraSiteUrl: fake.base });
+  const hookParams = (o: Record<string, unknown> = {}) => params({ jiraWebhookUrl: URL_TEMPLATE, ...admin(), ...o });
+  const siteCalls = () => fake.seen.filter((x) => x.path.startsWith('/rest/webhooks/1.0/webhook'));
   const connection = async (rt: FakeRt) => (await call(rt, 'GET', '/app/rl/connection')).body;
 
-  it('without a webhook URL nothing is created', async () => {
-    const v = await connection(fakeR(params()));
-    expect(v.webhook).toMatchObject({ status: 'off' });
-    expect(hookCalls()).toHaveLength(0);
+  it('without a webhook URL nothing is created; without the Jira admin credentials it says what is missing', async () => {
+    expect((await connection(fakeR(params()))).webhook).toMatchObject({ status: 'off' });
+    expect((await connection(fakeR(params({ jiraWebhookUrl: URL_TEMPLATE })))).webhook).toMatchObject({ status: 'needs_admin' });
+    expect(siteCalls()).toHaveLength(0);
   });
 
-  it('the first page load with Jira connected registers it: the account\'s URL, every event, every space; later loads leave it', async () => {
+  it('the first page load with Jira connected creates it as the Jira admin: the account\'s URL, every event, every issue; later loads leave it', async () => {
     const rt = fakeR(hookParams());
     const v = await connection(rt);
-    expect(v.webhook).toMatchObject({ status: 'active', url: `https://hooks.example.test/webhook-trigger/org-test/wf-1/${ACCOUNT}`, jql: 'project IN (KAN)', error: null });
-    expect(fake.webhooks).toEqual([{ id: expect.any(Number), url: `https://hooks.example.test/webhook-trigger/org-test/wf-1/${ACCOUNT}`, jqlFilter: 'project IN (KAN)', events: [...JIRA_WEBHOOK_EVENTS], expirationDate: expect.any(String) }]);
-    expect(JIRA_WEBHOOK_EVENTS).toHaveLength(20);
-    expect(rt.kv.get('jira.jira-webhook')).toMatchObject({ linkedAccountId: ACCOUNT, ids: [fake.webhooks[0]!.id], error: null });
+    expect(v.webhook).toEqual({ status: 'active', url: HOOK_URL, jql: null, id: 70, error: null });
+    expect(fake.webhooks).toEqual([{ id: 70, name: `Rocketlane sync (${ACCOUNT})`, url: HOOK_URL, events: [...JIRA_WEBHOOK_EVENTS], filters: {}, enabled: true, excludeBody: false }]);
+    expect(siteCalls().map((x) => [x.method, x.path])).toEqual([['GET', '/rest/webhooks/1.0/webhook'], ['POST', '/rest/webhooks/1.0/webhook']]);
+    expect(rt.kv.get('jira.jira-webhook')).toMatchObject({ linkedAccountId: ACCOUNT, url: HOOK_URL, id: 70, error: null });
+    expect(JSON.stringify(rt.kv.get('jira.jira-webhook')) + JSON.stringify(v) + rt.logs.join('\n')).not.toContain(FAKE_JIRA_ADMIN.token);
     fake.seen.length = 0;
     expect((await connection(rt)).webhook.status).toBe('active');
-    expect(hookCalls()).toHaveLength(0);
+    expect(siteCalls()).toHaveLength(0);
   });
 
-  it('install registers it when the account\'s Jira is already connected; YOUR-LINKED-ACCOUNT-ID works as the placeholder', async () => {
+  it('install creates it when the account\'s Jira is already connected; YOUR-LINKED-ACCOUNT-ID works as the placeholder', async () => {
     const rt = fakeR(hookParams({ jiraWebhookUrl: 'https://hooks.example.test/t/YOUR-LINKED-ACCOUNT-ID' }));
-    const res = await onAppInstall(rt.r, { context: ctx('42') } as RliArgs);
-    expect(res).toMatchObject({ source: 'param', webhook: 'active' });
+    expect(await onAppInstall(rt.r, { context: ctx('42') } as RliArgs)).toMatchObject({ source: 'param', webhook: 'active' });
     expect(fake.webhooks.map((w) => w.url)).toEqual([`https://hooks.example.test/t/${ACCOUNT}`]);
   });
 
-  it('Jira refusing it shows on the page; a page load retries after an hour at the earliest, the daily run always', async () => {
+  it('a webhook made by hand with the same URL is adopted and given every event, not doubled; a new JQL or URL updates it in place', async () => {
+    fake.webhooks.push({ id: 5, name: 'manual', url: HOOK_URL, events: ['jira:issue_created'], filters: {}, enabled: true, excludeBody: false });
     const rt = fakeR(hookParams());
-    fake.opts.webhookRefuse = 'The webhook URL must use the app\'s base URL';
-    expect((await connection(rt)).webhook).toMatchObject({ status: 'failed', error: 'Jira did not register the webhook: The webhook URL must use the app\'s base URL' });
-    fake.seen.length = 0;
-    await connection(rt);
-    expect(hookCalls()).toHaveLength(0);
-    fake.opts.webhookRefuse = null;
-    expect(await refreshJiraWebhook(rt.r, { context: ctx('42') } as RliArgs)).toMatchObject({ status: 'active', error: null });
-    expect(fake.webhooks).toHaveLength(1);
+    expect((await connection(rt)).webhook).toMatchObject({ status: 'active', id: 5 });
+    expect(fake.webhooks).toEqual([expect.objectContaining({ id: 5, url: HOOK_URL, events: [...JIRA_WEBHOOK_EVENTS] })]);
+
+    const scoped = fakeR(hookParams({ jiraWebhookJql: 'project = KAN', jiraWebhookUrl: 'https://hooks.example.test/v2/{linkedAccountId}' }), Object.fromEntries(rt.kv));
+    expect((await connection(scoped)).webhook).toMatchObject({ status: 'active', id: 5, jql: 'project = KAN', url: `https://hooks.example.test/v2/${ACCOUNT}` });
+    expect(fake.webhooks).toEqual([expect.objectContaining({ id: 5, url: `https://hooks.example.test/v2/${ACCOUNT}`, filters: { 'issue-related-events-section': 'project = KAN' } })]);
   });
 
-  it('the daily run refreshes it before it expires, and follows a new scope (old webhook deleted)', async () => {
-    const rt = fakeR(hookParams());
-    await connection(rt);
-    const first = fake.webhooks[0]!.id;
-    rt.kv.set('jira.jira-webhook', { ...(rt.kv.get('jira.jira-webhook') as object), expiresAt: new Date(Date.now() + 3 * 24 * 3600_000).toISOString() });
+  it('wrong credentials or a non-admin user: the page says why, retries after an hour at the earliest; install always tries', async () => {
+    const wrong = fakeR(hookParams({ jiraAdminApiToken: { key: 'jiraAdminApiToken', value: 'not-the-token' } }));
+    expect((await connection(wrong)).webhook).toMatchObject({ status: 'failed', error: 'Jira refused the Jira admin email and API token (check both in the app\'s settings)' });
     fake.seen.length = 0;
-    expect(await refreshJiraWebhook(rt.r, { context: ctx('42') } as RliArgs)).toMatchObject({ status: 'active', ids: [first], expiresAt: '2027-02-01T10:00:00.000Z' });
-    expect(hookCalls().map((x) => [x.body.method, x.body.url_path, x.body.body])).toEqual([['PUT', '/rest/api/3/webhook/refresh', { webhookIds: [first] }]]);
+    await connection(wrong);
+    expect(siteCalls()).toHaveLength(0);
 
-    const scoped = fakeR(hookParams({ jiraWebhookJql: 'project = KAN' }), Object.fromEntries(rt.kv));
-    expect(await refreshJiraWebhook(scoped.r, { context: ctx('42') } as RliArgs)).toMatchObject({ status: 'active', jql: 'project = KAN' });
-    expect(fake.webhooks.map((w) => w.jqlFilter)).toEqual(['project = KAN']);   // the old one deleted
-  });
-
-  it('a webhook Jira already has (reinstall) is adopted, not doubled; a new URL replaces the old webhook', async () => {
-    await connection(fakeR(hookParams()));
-    const rt = fakeR(hookParams());                                    // fresh kv: the record is gone
-    expect((await connection(rt)).webhook.status).toBe('active');
+    fake.opts.adminForbidden = true;
+    const rt = fakeR(hookParams());
+    expect((await connection(rt)).webhook.error).toBe('The Jira admin user needs the Jira Administrators permission to manage webhooks');
+    fake.opts.adminForbidden = false;
+    expect(await onAppInstall(rt.r, { context: ctx('42') } as RliArgs)).toMatchObject({ webhook: 'active' });
     expect(fake.webhooks).toHaveLength(1);
-
-    const moved = fakeR(hookParams({ jiraWebhookUrl: 'https://hooks.example.test/v2/{linkedAccountId}' }), Object.fromEntries(rt.kv));
-    await connection(moved);
-    expect(fake.webhooks.map((w) => w.url)).toEqual([`https://hooks.example.test/v2/${ACCOUNT}`]);
   });
 });
 
@@ -577,7 +568,7 @@ describe('app-only routes', () => {
     expect(await call(rt, 'GET', '/app/rl/connection')).toEqual({ status: 200, body: {
       linkedAccountId: ACCOUNT, refold: { configured: true, error: null },
       jira: { status: 'connected', site: new URL(SITE_URL).host, account: 'fake-admin@acme-test.example', connectionId: CONNECTION }, setup: null,
-      webhook: { status: 'off', url: null, jql: null, ids: [], expiresAt: null, error: null },
+      webhook: { status: 'off', url: null, jql: null, id: null, error: null },
     } });
     fake.opts.connected = false;
     clearJiraCaches();
@@ -720,9 +711,9 @@ describe('bundle', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rl-app-'));
     try {
       const probe = `const l = require(${JSON.stringify(out)}); const w = require(${JSON.stringify(path.resolve(serverRoot, '../../rocketlane-app/server-actions/jira-api.js'))});
-        console.log(JSON.stringify([typeof l.jiraApi, typeof l.onAppInstall, typeof l.onAppUninstall, typeof l.refreshJiraWebhook, Object.keys(w).sort()]));`;
+        console.log(JSON.stringify([typeof l.jiraApi, typeof l.onAppInstall, typeof l.onAppUninstall, Object.keys(w).sort()]));`;
       const res = execFileSync(process.execPath, ['-e', probe], { cwd: dir, encoding: 'utf8' });
-      expect(JSON.parse(res)).toEqual(['function', 'function', 'function', 'function', ['jiraApi', 'onAppInstall', 'onAppUninstall', 'refreshJiraWebhook']]);
+      expect(JSON.parse(res)).toEqual(['function', 'function', 'function', ['jiraApi', 'onAppInstall', 'onAppUninstall']]);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 60_000);
 });

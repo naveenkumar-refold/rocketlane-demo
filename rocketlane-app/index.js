@@ -1,6 +1,6 @@
 // Rocketlane Marketplace app manifest (CommonJS; `rli build` bundles it with webpack into rli-dist/rli-server.js).
 // The server code is apps/server/src/rl-app, prebuilt by `npm run build:rl-app` (repo root) into server-actions/lib/jira-server.cjs.
-const { jiraApi, onAppInstall, onAppUninstall, refreshJiraWebhook } = require("./server-actions/jira-api");
+const { jiraApi, onAppInstall, onAppUninstall } = require("./server-actions/jira-api");
 
 const widgets = [
   {
@@ -91,27 +91,46 @@ const installationFields = [
     name: "jiraWebhookUrl",
     label: "Jira webhook URL",
     description:
-      "Where Jira sends its events (e.g. your Refold sync workflow's webhook trigger). Put {linkedAccountId} (or YOUR-LINKED-ACCOUNT-ID) where the linked account id goes. Empty: no webhook is created.",
+      "Where Jira sends its events (e.g. your Refold sync workflow's webhook trigger). Put {linkedAccountId} (or YOUR-LINKED-ACCOUNT-ID) where the linked account id goes. Empty: no webhook is created. Needs the Jira admin email and API token below.",
     type: "TEXT",
     required: false,
   },
   {
     name: "jiraWebhookJql",
     label: "Jira webhook JQL",
-    description: "Which issues the webhook covers, e.g. project = KAN. Empty: every Jira space the connection sees (updated daily).",
+    description: "Which issues the webhook covers, e.g. project = KAN. Empty: every issue in every space.",
+    type: "TEXT",
+    required: false,
+  },
+  {
+    name: "jiraAdminEmail",
+    label: "Jira admin email",
+    description: "Email of a Jira user with the Jira Administrators permission. The app creates the Jira webhook (Jira settings → System → Webhooks) as this user.",
+    type: "TEXT",
+    required: false,
+  },
+  {
+    name: "jiraAdminApiToken",
+    label: "Jira admin API token",
+    description: "That user's Atlassian API token (id.atlassian.com → Security → API tokens). Stored securely; used only for the webhook.",
+    type: "TEXT",
+    required: false,
+    secure: true,
+  },
+  {
+    name: "jiraSiteUrl",
+    label: "Jira site URL",
+    description: "e.g. https://your-company.atlassian.net. Empty: the site of the Jira connection.",
     type: "TEXT",
     required: false,
   },
 ];
 
-// Daily: create the Jira webhook if it is missing, follow new Jira spaces, and refresh it (Jira expires them after 30 days).
-const scheduledActions = [{ name: "jiraWebhook", run: refreshJiraWebhook, interval: 24 * 60 * 60 * 1000 }];
 
 module.exports = {
-  version: "0.3.7",
+  version: "0.3.8",
   widgets,
   serverActions,
   eventHandlers,
   installationFields,
-  scheduledActions,
 };

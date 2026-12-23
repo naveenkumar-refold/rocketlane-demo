@@ -11,7 +11,8 @@ import { JIRA_WEBHOOK_KEY } from '../refold/jira-webhook.js';
 export const PARAMS = {
   apiKey: 'refoldApiKey', baseUrl: 'refoldBaseUrl', project: 'refoldProject', linkedAccountId: 'refoldLinkedAccountId',
   /** Rocketlane's public API, for the project field "Jira Work Item ID". */ rocketlaneApiKey: 'rocketlaneApiKey', rocketlaneBaseUrl: 'rocketlaneApiBaseUrl',
-  /** The Jira webhook (refold/jira-webhook.ts): its URL template and optional JQL scope. */ jiraWebhookUrl: 'jiraWebhookUrl', jiraWebhookJql: 'jiraWebhookJql',
+  /** The Jira admin webhook (refold/jira-webhook.ts): its URL template, optional JQL, and the Jira admin who makes it. */
+  jiraWebhookUrl: 'jiraWebhookUrl', jiraWebhookJql: 'jiraWebhookJql', jiraAdminEmail: 'jiraAdminEmail', jiraAdminApiToken: 'jiraAdminApiToken', jiraSiteUrl: 'jiraSiteUrl',
 } as const;
 export const DEFAULT_ROCKETLANE_API = 'https://api.rocketlane.com/api';
 export const DEFAULT_REFOLD_BASE_URL = 'https://app.refold.ai';

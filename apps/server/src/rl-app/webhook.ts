@@ -1,37 +1,42 @@
 import type { RefoldEnv } from '../refold/env.js';
-import { RefoldError } from '../refold/errors.js';
-import { deriveJiraConnection } from '../refold/jira-connection-state.js';
+import { deriveJiraConnection, liveSiteOf, mockSiteOf } from '../refold/jira-connection-state.js';
 import { ensureJiraWebhook, type JiraWebhookView } from '../refold/jira-webhook.js';
 import { log, param, PARAMS } from './env.js';
 import type { RliCore } from './types.js';
 
 /**
- * The linked account's Jira webhook (see refold/jira-webhook.ts), from the installation's "Jira webhook URL" and "Jira webhook JQL".
- * Runs when the app is installed, when the Jira page loads (light: only registers a missing webhook, at most once an hour after a
- * failure) and daily (the scheduled action: registers, re-scopes or refreshes). It needs a connected Jira, so on a first install it
- * is created on the first page load after Jira is connected. Never throws.
+ * The linked account's Jira admin webhook (see refold/jira-webhook.ts), from the installation's "Jira webhook URL" and "Jira webhook
+ * JQL", made with the installation's Jira admin email + API token on the Jira site (the connection's site, or "Jira site URL").
+ * Runs when the app is installed and when the Jira page loads (light: only when it isn't recorded yet, or failed over an hour ago);
+ * a first install usually has no Jira connection yet, so the first page load after connecting makes it. Never throws.
  */
-export async function ensureWebhookFor(r: RliCore, env: RefoldEnv, o: { light?: boolean; connectionId?: string | null } = {}): Promise<JiraWebhookView> {
-  const off: JiraWebhookView = { status: 'off', url: null, jql: null, ids: [], expiresAt: null, error: null };
+export async function ensureWebhookFor(r: RliCore, env: RefoldEnv, o: { light?: boolean; site?: string | null } = {}): Promise<JiraWebhookView> {
+  const base: JiraWebhookView = { status: 'off', url: null, jql: null, id: null, error: null };
   const urlTemplate = param(r, PARAMS.jiraWebhookUrl);
-  if (!urlTemplate) return off;
-  const client = env.client();
-  const notConnected = { ...off, status: 'not_connected' as const };
-  if (!client) return notConnected;
+  if (!urlTemplate) return base;
+  const email = param(r, PARAMS.jiraAdminEmail), apiToken = param(r, PARAMS.jiraAdminApiToken);
+  if (!email || !apiToken) return { ...base, status: 'needs_admin' };
   try {
-    let connectionId = o.connectionId;
-    if (connectionId === undefined) {
-      const c = await deriveJiraConnection(env.settings, client, async () => '');
-      if (!c || c.status !== 'connected') return notConnected;
-      connectionId = c.connectionId;
+    let siteUrl = param(r, PARAMS.jiraSiteUrl);
+    if (!siteUrl) {
+      let host = o.site ?? null;
+      if (host === null) {
+        const client = env.client();
+        const s = env.settings;
+        const c = client ? await deriveJiraConnection(s, client, async (a) => (s.mode === 'mock' ? mockSiteOf(a.site_name) : liveSiteOf(client, s, a.connection_id))) : null;
+        if (!c || c.status !== 'connected') return { ...base, status: 'not_connected' };
+        host = c.site;
+      }
+      if (!host || host === 'unknown.atlassian.net') return { ...base, status: 'failed', error: 'The Jira site could not be found from the connection: set "Jira site URL" in the app\'s settings' };
+      siteUrl = /^https?:\/\//.test(host) ? host : `https://${host}`;
     }
     return await ensureJiraWebhook({
-      client, store: env.store, linkedAccountId: env.settings.linkedAccountId, connectionId, urlTemplate,
-      jql: param(r, PARAMS.jiraWebhookJql) || null, light: o.light, log: (m) => log(r, m),
+      store: env.store, linkedAccountId: env.settings.linkedAccountId, urlTemplate, jql: param(r, PARAMS.jiraWebhookJql) || null,
+      admin: { siteUrl, email, apiToken }, light: o.light, log: (m) => log(r, m),
     });
   } catch (e) {
-    const msg = e instanceof RefoldError || e instanceof Error ? e.message : String(e);
+    const msg = e instanceof Error ? e.message : String(e);
     log(r, `Jira webhook: ${msg}`);
-    return { ...off, status: 'failed', error: msg };
+    return { ...base, status: 'failed', error: msg };
   }
 }

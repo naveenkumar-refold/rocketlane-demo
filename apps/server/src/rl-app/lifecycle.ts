@@ -13,14 +13,6 @@ async function installWebhook(r: RliCore, args?: RliArgs): Promise<JiraWebhookVi
   try { return (await ensureWebhookFor(r, await envFrom(r, args))).status; } catch (e) { log(r, `onAppInstall: Jira webhook: ${(e as Error)?.message ?? String(e)}`); return 'failed'; }
 }
 
-/** The scheduled action (daily): registers a missing webhook, re-scopes it when the Jira spaces changed, refreshes it before it expires. */
-export async function refreshJiraWebhook(r: RliCore, args?: RliArgs): Promise<JiraWebhookView> {
-  try { return await ensureWebhookFor(r, await envFrom(r, args)); } catch (e) {
-    const msg = (e as Error)?.message ?? String(e);
-    log(r, `Jira webhook (scheduled): ${msg}`);
-    return { status: 'failed', url: null, jql: null, ids: [], expiresAt: null, error: msg };
-  }
-}
 
 /**
  * onAppInstall: without a `refoldLinkedAccountId` parameter, upserts the Refold linked account `rl-<Rocketlane account id>` (udf

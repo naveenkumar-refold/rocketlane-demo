@@ -113,7 +113,7 @@ async function connectionView(q: Req): Promise<ConnectionView> {
     refold: { configured: false, error: null },
     jira: { status: 'not_connected', site: null, account: null, connectionId: null },
     setup: await currentSetup(q.r, env),
-    webhook: { status: param(q.r, PARAMS.jiraWebhookUrl) ? 'not_connected' : 'off', url: null, jql: null, ids: [], expiresAt: null, error: null },
+    webhook: { status: param(q.r, PARAMS.jiraWebhookUrl) ? 'not_connected' : 'off', url: null, jql: null, id: null, error: null },
   };
   const client = env.client();
   if (!client) return view;
@@ -126,7 +126,7 @@ async function connectionView(q: Req): Promise<ConnectionView> {
     view.refold.error = e.message;
   }
   // The first page load after Jira is connected creates the linked account's Jira webhook (later loads only read its record).
-  if (view.jira.status === 'connected') view.webhook = await ensureWebhookFor(q.r, env, { light: true, connectionId: view.jira.connectionId });
+  if (view.jira.status === 'connected') view.webhook = await ensureWebhookFor(q.r, env, { light: true, site: view.jira.site });
   return view;
 }
 
