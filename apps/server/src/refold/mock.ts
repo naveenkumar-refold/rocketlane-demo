@@ -67,7 +67,21 @@ export const MOCK_PROJECT_WORKFLOWS = [
   { id: '64dddddddddddddddddddd08', name: 'Search Jira Work Items', description: 'Searches the saved space’s work items', associated_app_slugs: ['jira'], fields: [] },
   { id: '64dddddddddddddddddddd10', name: 'Jira Sync Rules Options API', description: 'Values for the sync rules’ field picker, and a project’s tasks for Preview', associated_app_slugs: ['rocketlane', 'jira'], fields: [] },
   { id: '64dddddddddddddddddddd09', name: 'Rocketlane Jira Work Item ID API', description: 'Reads and writes a Rocketlane project’s field Jira Work Item ID', associated_app_slugs: ['rocketlane'], fields: [] },
+  { id: '64dddddddddddddddddddd11', name: 'Jira Status Values API', description: 'Rocketlane and Jira statuses of a level and work type, with their categories', associated_app_slugs: ['rocketlane', 'jira'], fields: [] },
 ];
+
+/** "Jira Status Values API" of the mock: Rocketlane's statuses (two custom ones) and a Jira workflow with a review step. */
+export const MOCK_STATUS_VALUES = {
+  rocketlane_statuses: [
+    { value: 1, label: 'To do' }, { value: 2, label: 'In progress' }, { value: 3, label: 'Completed' },
+    { value: 4, label: 'Blocked', category: 'in_progress' }, { value: 5, label: 'Waiting on customer' },
+  ],
+  jira_statuses: [
+    { id: '10000', name: 'To Do', statusCategory: { key: 'new' } }, { id: '10001', name: 'In Progress', statusCategory: { key: 'indeterminate' } },
+    { id: '10002', name: 'In Review', statusCategory: { key: 'indeterminate' } }, { id: '10003', name: 'Done', statusCategory: { key: 'done' } },
+    { id: '10004', name: 'Won’t Do', statusCategory: { key: 'done' } },
+  ],
+};
 
 const MOCK_PROJECT_ITEMS = new Map<string, string>();
 
@@ -142,6 +156,7 @@ function runMockWorkflow(workflowId: string, payload: Record<string, unknown>): 
   if (name === 'Jira Field Mapping Validate API') return { ok: true, output: mockValidateFieldMapping(mockWorkTypes(payload.space_id), payload) };
   if (name === 'Search Jira Work Items') return { ok: true, output: mockSearchWorkItems(payload) };
   if (name === 'Jira Sync Rules Options API') return { ok: true, output: mockSyncRuleOptions(payload) };
+  if (name === 'Jira Status Values API') return { ok: true, output: MOCK_STATUS_VALUES };
   if (name === 'Rocketlane Jira Work Item ID API') {
     // The mock keeps each project's "Jira Work Item ID" in memory.
     const pid = String(payload.project_id ?? '');

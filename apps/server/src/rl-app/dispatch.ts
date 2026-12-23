@@ -4,7 +4,7 @@ import type { RefoldEnv } from '../refold/env.js';
 import { RefoldError } from '../refold/errors.js';
 import { clearJiraCaches } from '../refold/jira-actions.js';
 import { deriveJiraConnection, liveSiteOf, mockSiteOf } from '../refold/jira-connection-state.js';
-import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping, saveFieldMappings } from '../refold/jira-field-mapping.js';
+import { getFieldMappingOptions, getFieldMappingView, getStatusValues, saveFieldMapping, saveFieldMappings } from '../refold/jira-field-mapping.js';
 import { getSyncRulesPreviewTasks, getSyncRulesView, saveSyncRules } from '../refold/jira-sync-rules.js';
 import { getFieldMappingScreen, getMappingsScreen } from '../refold/jira-screens.js';
 import { getStructure, listJiraSpaces, listJiraWorkTypes, saveJiraSpace, saveStructure, searchJiraWorkItems } from '../refold/jira-structure.js';
@@ -49,6 +49,7 @@ route('GET', '/app/refold/jira/work-items', async (q) => searchJiraWorkItems(awa
 route('GET', '/app/refold/jira/field-mapping', async (q) => getFieldMappingView(await q.env()));
 route('GET', '/app/refold/jira/field-mapping/screen', async (q) => getFieldMappingScreen(await q.env()));
 route('GET', '/app/refold/jira/field-mapping/options', async (q) => getFieldMappingOptions(await q.env(), q.query));
+route('GET', '/app/refold/jira/field-mapping/status-values', async (q) => getStatusValues(await q.env(), q.query));
 route('POST', '/app/refold/jira/field-mapping', async (q) => saveFieldMapping(await q.env(), q.body));
 route('POST', '/app/refold/jira/field-mapping/batch', async (q) => saveFieldMappings(await q.env(), q.body));
 // Sync rules: with rl_project (shared), a project's own rules; see refold/jira-sync-rules.ts.

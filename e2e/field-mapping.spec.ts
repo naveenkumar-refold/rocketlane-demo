@@ -139,7 +139,7 @@ test('Field mapping: Map values on a custom choice field, saved with the row', a
   await pick(page, 'Rocketlane field, row 7', 'Task Risk');
   await pick(page, 'Jira field, row 7', 'Severity');
   await expect(page.getByTestId('jira-fm-map-values-7')).toHaveText('Map values (0)');
-  await expect(page.getByTestId('jira-fm-map-values-3')).toHaveCount(0);        // Status: no values from either side yet
+  await expect(page.getByTestId('jira-fm-map-values-3')).toHaveText('Map values (0)');   // Status: its values come from "Jira Status Values API"
 
   await page.getByTestId('jira-fm-map-values-7').click();
   const dialog = page.getByRole('dialog', { name: 'Map Task Risk values' });
@@ -170,6 +170,57 @@ test('Field mapping: Map values on a custom choice field, saved with the row', a
   await pill(page, 'Task ⇄ Task').click();
   await expectRow(page, 7, 'Task Risk', 'Rocketlane → Jira', 'Severity');
   await expect(page.getByTestId('jira-fm-map-values-7')).toHaveText('Map values (2)');
+});
+
+test('Field mapping: Map values on Status: both status lists, category defaults, ids saved in the row', async ({ page, admin }) => {
+  await toFieldMapping(page, admin);
+  await pill(page, 'Task ⇄ Task').click();
+  await expectRow(page, 3, 'Status', 'Both ways', 'Status');
+  await page.getByTestId('jira-fm-map-values-3').click();
+  const dialog = page.getByRole('dialog', { name: 'Map Status values' });
+  const r2j = dialog.getByTestId('jira-fm-status-r2j');
+  const j2r = dialog.getByTestId('jira-fm-status-j2r');
+  // Mock "Jira Status Values API": Rocketlane 1–5 (5 has no category), Jira To Do / In Progress / In Review / Done / Won’t Do
+  await expect(r2j.getByTestId('jira-fm-status-r2j-row')).toHaveCount(5);
+  await expect(j2r.getByTestId('jira-fm-status-j2r-row')).toHaveCount(5);
+  await expect(r2j).toContainText('Jira moves a work item only along its workflow’s transitions');
+  // Every row starts on its category default
+  await expect(combo(page, 'Jira status for Blocked')).toHaveText('Default (by category): In Progress');
+  await expect(combo(page, 'Jira status for Completed')).toHaveText('Default (by category): Done');
+  await expect(combo(page, 'Jira status for Waiting on customer')).toHaveText('Default (by category): no change');
+  await expect(combo(page, 'Rocketlane status for In Review')).toHaveText('Default (by category): In progress');
+  await expect(combo(page, 'Rocketlane status for Won’t Do')).toHaveText('Default (by category): Completed');
+
+  await pick(page, 'Jira status for Blocked', /^In Review/);
+  await pick(page, 'Jira status for Waiting on customer', /^In Review/);           // several statuses can map to one
+  await pick(page, 'Rocketlane status for In Review', /^Blocked/);
+  await pick(page, 'Rocketlane status for Done', /^Completed/);
+  await combo(page, 'Rocketlane status for Done').click();                          // back to the default: left out
+  await page.getByRole('option', { name: /^Default \(by category\)/ }).click();
+  if (process.env.FM_SHOTS) await page.screenshot({ path: `${process.env.FM_SHOTS}/status-map.png`, fullPage: true });
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByTestId('jira-fm-map-values-3')).toHaveText('Map values (3)');
+
+  // One way: only that direction's table
+  await pick(page, 'Direction, row 3', /^Jira → Rocketlane/);
+  await expect(page.getByTestId('jira-fm-map-values-3')).toHaveText('Map values (1)');
+  await page.getByTestId('jira-fm-map-values-3').click();
+  await expect(dialog.getByTestId('jira-fm-status-r2j')).toHaveCount(0);
+  await expect(dialog).toContainText('This row only syncs Jira → Rocketlane.');
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await pick(page, 'Direction, row 3', /^Both ways/);
+
+  await page.getByTestId('jira-fm-save').click();
+  await expect(page.getByText('Field mapping saved for Project ⇄ Epic, Task ⇄ Task, Subtask ⇄ Sub-task.')).toBeVisible();
+  // Saved in the row: Rocketlane numbers and Jira status ids, the row's other keys kept
+  const saved = await (await page.request.get('/app/refold/jira/field-mapping')).json();
+  expect(saved.saved.task.rows.find((r: { rl: string }) => r.rl === 'status')).toEqual({
+    rl: 'status', jira: 'status', direction: 'both', values: 'by_category',
+    value_map: { rl_to_jira: { 4: '10002', 5: '10002' }, jira_to_rl: { 10002: '4' } },
+  });
+  await page.reload();
+  await pill(page, 'Task ⇄ Task').click();
+  await expect(page.getByTestId('jira-fm-map-values-3')).toHaveText('Map values (3)');
 });
 
 test('Field mapping: Refold rejects a mapping with a field that is no longer available, and nothing is saved', async ({ page, admin }) => {
