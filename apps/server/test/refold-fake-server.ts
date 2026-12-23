@@ -97,7 +97,7 @@ export interface FakeRefold {
   /** `omitFields`: names the project does not declare; `omitWorkflows`: workflow names not declared; `noProject`: the project list is empty; `projectAccess`: 403 on config POST. */
   opts: { omitFields: string[]; omitWorkflows: string[]; noProject: boolean; putStatus: number | null; connected: boolean; failAction: Record<string, { http: number; data: any }>;
     /** Workflow runs: polls that answer RUNNING before COMPLETED; return the result with the execute call; make a run FAILED; the validate answer. */
-    runningPolls: number; syncReturn: boolean; failRun: string[]; validate: { valid: boolean; errors: string[] } | null;
+    runningPolls: number; syncReturn: boolean; /** Answer as an older Refold would: no result with sync_execution (the caller polls). */ ignoreSync: boolean; failRun: string[]; validate: { valid: boolean; errors: string[] } | null;
     /** Field Mapping: replace the Options output; answer mapped:false; the Field Mapping Validate answer. (Fail a run with `failRun`.) */
     fieldOptions: unknown; fieldOptionsUnmapped: boolean; fieldValidate: unknown | ((body: any) => unknown) };
   stamp: (n: number) => string;
@@ -109,10 +109,10 @@ export async function startFakeRefold(): Promise<FakeRefold> {
   let seq = 0;
   const f = {} as FakeRefold;
   f.seen = []; f.issues = new Map(); f.configs = new Map(); f.linkedAccounts = new Map();
-  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null };
+  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null };
   const runs = new Map<string, { polls: number; workflow: string; output: unknown; failed: boolean }>();
   f.stamp = (n) => new Date(Date.UTC(2026, 11, 10, 10, 0, 0) + n * 60_000).toISOString().replace('Z', '+0000');
-  f.reset = () => { f.seen.length = 0; f.issues.clear(); f.configs.clear(); f.linkedAccounts.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null }; runs.clear(); };
+  f.reset = () => { f.seen.length = 0; f.issues.clear(); f.configs.clear(); f.linkedAccounts.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null }; runs.clear(); };
 
   const issueJson = (i: JiraIssue) => ({
     id: i.id, key: i.key, self: `https://api.atlassian.com/ex/jira/cloud-test/rest/api/3/issue/${i.id}`,
@@ -282,6 +282,11 @@ export async function startFakeRefold(): Promise<FakeRefold> {
           : { ...(f.opts.validate ?? { valid: true, errors: [] }), structure: { project: b.project, phase: b.phase, task: b.task, subtask: b.subtask } };
         const id = `exec-${++seq}`;
         runs.set(id, { polls: 0, workflow: wf.name, output, failed: f.opts.failRun.includes(wf.name) });
+        // sync_execution: Refold answers once the run has finished, with its result (or errored).
+        if (s.headers.sync_execution === 'true' && !f.opts.ignoreSync) {
+          runs.get(id)!.polls = f.opts.runningPolls;
+          return send(200, f.opts.failRun.includes(wf.name) ? { execution_id: id, errored: true, execution_error: { message: 'Jira said no' } } : { execution_id: id, return_value: output, errored: false });
+        }
         return send(200, f.opts.syncReturn ? { execution_id: id, return_value: output, errored: false } : { execution_id: id });
       }
       const xm = p.match(/^\/api\/v2\/public\/execution\/([^/]+)$/);

@@ -19,19 +19,20 @@ interface Stored { baseUrl: string; linkedAccountId: string; projectId: string; 
 export interface MappingConfigView extends RefoldProjectView { resolvedBy: 'stored' | 'existing' | 'created' }
 
 
-export async function resolveMappingConfig(env: RefoldEnv): Promise<MappingConfigView> {
-  if (env.scope) return resolveProjectConfig(env, env.scope.rlProjectId);
+/** `lite`: see buildProjectView (the Mappings / Field mapping screens). */
+export async function resolveMappingConfig(env: RefoldEnv, o: { lite?: boolean } = {}): Promise<MappingConfigView> {
+  if (env.scope) return resolveProjectConfig(env, env.scope.rlProjectId, o);
   const s = env.settings;
   const client = env.client();
   if (!client) throw new RefoldError(401, 'REFOLD_NOT_CONFIGURED', 'Live mode needs a Refold Org API key. Open Configure and add one.');
-  const project = await lookupProject(s, client);
+  // The project and the stored config id are independent: read both at once.
+  const [project, stored] = await Promise.all([lookupProject(s, client), env.store.get<Stored>(MAPPING_CONFIG_KEY)]);
   const acct = s.linkedAccountId;
   const scope = { baseUrl: s.baseUrl, linkedAccountId: acct, projectId: project._id };
   const same = (x: Stored | null): x is Stored => !!x && x.baseUrl === scope.baseUrl && x.linkedAccountId === acct && x.projectId === project._id;
 
   let configId: string | null = null;
   let resolvedBy: MappingConfigView['resolvedBy'] = 'stored';
-  const stored = await env.store.get<Stored>(MAPPING_CONFIG_KEY);
   if (same(stored) && (await getConfigOrNull(client, acct, project._id, stored.configId))) configId = stored.configId;
 
   if (!configId) {
@@ -43,7 +44,7 @@ export async function resolveMappingConfig(env: RefoldEnv): Promise<MappingConfi
     resolvedBy = 'created';
   }
   if (!same(stored) || stored.configId !== configId) await env.store.set(MAPPING_CONFIG_KEY, { ...scope, configId, ...(resolvedBy === 'created' ? { createdAt: new Date().toISOString() } : {}) });
-  return { ...(await buildProjectView(env, configId)), resolvedBy };
+  return { ...(await buildProjectView(env, configId, o)), resolvedBy };
 }
 
 // ---------------------------------------------------------------- one Rocketlane project's own config ("Each project connects to its own space")
@@ -112,12 +113,12 @@ export async function linkProject(env: RefoldEnv, rlProjectId: string): Promise<
 }
 
 /** The project's config, for the Mappings / Field mapping code. 409 PROJECT_NOT_LINKED until linkProject ran. */
-async function resolveProjectConfig(env: RefoldEnv, rlProjectId: string): Promise<MappingConfigView> {
+async function resolveProjectConfig(env: RefoldEnv, rlProjectId: string, o: { lite?: boolean } = {}): Promise<MappingConfigView> {
   const s = env.settings;
   const client = env.client();
   if (!client) throw new RefoldError(401, 'REFOLD_NOT_CONFIGURED', 'This installation has no Refold API key.');
   const project = await lookupProject(s, client);
   const configId = projectConfigId(s.linkedAccountId, rlProjectId);
   if (!(await getConfigOrNull(client, s.linkedAccountId, project._id, configId))) throw new RlError(409, 'PROJECT_NOT_LINKED', PROJECT_NOT_LINKED);
-  return { ...(await buildProjectView(env, configId)), resolvedBy: 'stored' };
+  return { ...(await buildProjectView(env, configId, o)), resolvedBy: 'stored' };
 }

@@ -136,6 +136,70 @@ describe('jiraApi: the project work item (below the Project row)', () => {
   });
 });
 
+describe('jiraApi: one request per screen, and fewer Refold calls', () => {
+  const sel = { space_id: '20001', project: '30006', phase: '30008', task: '30009', subtask: '30007' };
+  const gets = () => fake.seen.filter((x) => x.method === 'GET').map((x) => `${x.path}?${new URLSearchParams(x.query)}`);
+  const lookups = () => fake.seen.filter((x) => x.method === 'GET' && /^\/api\/v2\/public\/projects(\/[^/]+(\/workflows)?)?$/.test(x.path)).length;
+  const runs = () => fake.seen.filter((x) => x.method === 'POST' && /\/workflow\/[^/]+\/execute$/.test(x.path));
+  /** A fresh installation process: nothing in memory, only what the app's storage (kv) holds. */
+  const newProcess = () => { clearJiraCaches(); fake.seen.length = 0; };
+
+  it('GET mappings: the structure, the spaces and the saved space\'s work types in one request; the next one skips the lookups', async () => {
+    await call(fakeR(params()), 'POST', '/app/refold/jira/structure', sel);
+    const rt = fakeR(params());
+    newProcess();
+    const a = await call(rt, 'GET', '/app/refold/jira/mappings');
+    expect(a.status).toBe(200);
+    expect(a.body.structure.saved).toMatchObject({ space: '20001', task: '30009' });
+    expect(a.body.spaces).toEqual({ value: { data: FAKE_SPACES }, error: null });
+    expect(a.body.workTypes.value.workTypes.map((t: any) => t.name)).toEqual(['Epic', 'Feature', 'Task', 'Subtask']);
+    // Each read once, though structure, spaces and work types all need the project, its workflows and the config.
+    expect(gets().length).toBe(new Set(gets()).size);
+    expect(lookups()).toBe(2);                                    // the project (by name) and its workflow list
+    expect(runs().map((x) => x.headers.sync_execution)).toEqual(['true', 'true']);
+    expect(fake.seen.filter((x) => x.path.startsWith('/api/v2/public/execution/'))).toHaveLength(0);
+    expect(rt.kv.get('jira.refold-lookups')).toMatchObject({ v: 1, scope: `${fake.base}|${ACCOUNT}` });
+
+    newProcess();
+    const b = await call(rt, 'GET', '/app/refold/jira/mappings');
+    expect([b.body.structure.saved, b.body.spaces, b.body.workTypes]).toEqual([a.body.structure.saved, a.body.spaces, a.body.workTypes]);
+    expect(lookups()).toBe(0);                                    // kept in the app's storage
+  });
+
+  it('GET mappings: a part that fails comes back as an error; only the structure fails the request', async () => {
+    await call(fakeR(params()), 'POST', '/app/refold/jira/structure', sel);
+    fake.opts.failRun = ['Jira Spaces Data Source'];
+    const r = await call(fakeR(params()), 'GET', '/app/refold/jira/mappings');
+    expect(r.status).toBe(200);
+    expect(r.body.spaces).toEqual({ value: null, error: expect.stringContaining('The Refold workflow "Jira Spaces Data Source" failed') });
+    expect(r.body.workTypes.error).toBeNull();
+  });
+
+  it('GET field-mapping/screen: the view, every pill\'s options and the spaces in one request', async () => {
+    await call(fakeR(params()), 'POST', '/app/refold/jira/structure', sel);
+    newProcess();
+    const r = await call(fakeR(params()), 'GET', '/app/refold/jira/field-mapping/screen');
+    expect(r.status).toBe(200);
+    expect(r.body.view.tabs.map((t: any) => t.level)).toEqual(['project', 'phase', 'task', 'subtask']);
+    expect(r.body.options.map((o: any) => [o.level, o.workTypeId, o.spaceId, o.error, o.value.mapped])).toEqual([
+      ['project', '30006', '20001', null, true], ['phase', '30008', '20001', null, true], ['task', '30009', '20001', null, true], ['subtask', '30007', '20001', null, true],
+    ]);
+    expect(r.body.spaces.value.data).toEqual(FAKE_SPACES);
+    expect(lookups()).toBe(2);
+    expect(gets().length).toBe(new Set(gets()).size);
+  });
+
+  it('a workflow the kept list lacks is looked up afresh on the next request', async () => {
+    const rt = fakeR(params());
+    fake.opts.omitWorkflows = ['Jira Spaces Data Source'];
+    expect((await call(rt, 'GET', '/app/refold/jira/spaces')).status).toBe(404);
+    expect(rt.kv.get('jira.refold-lookups') ?? null).toBeNull();   // forgotten
+    fake.opts.omitWorkflows = [];                                 // added in Refold meanwhile
+    newProcess();
+    expect((await call(rt, 'GET', '/app/refold/jira/spaces')).body).toEqual({ data: FAKE_SPACES });
+  });
+});
+
 describe('jiraApi: Save space, and the project owner\'s Jira work item', () => {
   const sel = { space_id: '20001', project: '30006', phase: '30008', task: '30009', subtask: '30007' };
   const fields = () => fake.configs.get(ACCOUNT)!.fields;
@@ -518,9 +582,9 @@ describe('lifecycle', () => {
   });
 
   it('onAppUninstall clears the app kv keys', async () => {
-    const rt = fakeR(params(), { 'refold.linkedAccountId': 'rl-1', 'jira.setup': 'single', 'jira.refold-jira-mapping-config': { configId: 'x' }, other: 1 });
+    const rt = fakeR(params(), { 'refold.linkedAccountId': 'rl-1', 'jira.setup': 'single', 'jira.refold-jira-mapping-config': { configId: 'x' }, 'jira.refold-lookups': { v: 1 }, other: 1 });
     const res = await onAppUninstall(rt.r, {});
-    expect(res.cleared).toEqual(['refold.linkedAccountId', 'jira.setup', 'jira.refold-jira-mapping-config']);
+    expect(res.cleared).toEqual(['refold.linkedAccountId', 'jira.setup', 'jira.refold-jira-mapping-config', 'jira.refold-lookups']);
     expect([...rt.kv.keys()]).toEqual(['other']);
   });
 });

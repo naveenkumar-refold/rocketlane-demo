@@ -14,6 +14,7 @@ import { getStructure, listJiraSpaces, listJiraWorkTypes, saveJiraSpace, saveStr
 import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping, saveFieldMappings } from './jira-field-mapping.js';
 import { loadSettings, loadStoredSettings, saveSettings, toView, withEnv } from './settings.js';
 import type { RefoldBackend, RefoldSettings } from './types.js';
+import { getFieldMappingScreen, getMappingsScreen } from './jira-screens.js';
 
 const ACCOUNT_ID = /^[A-Za-z0-9._:@-]{1,120}$/;
 
@@ -113,6 +114,7 @@ export async function refoldPlugin(app: FastifyInstance) {
     /** The Jira page's Mappings tab: the stored / existing / newly created project config, with its fields. */
     r.get('/app/refold/jira/mapping-config', async () => resolveMappingConfig(await dbEnv()));
     // Mappings tab, Jira Space + Structure: Refold workflows run on demand; Save validates, then writes five config fields.
+    r.get('/app/refold/jira/mappings', async () => getMappingsScreen(await dbEnv()));
     r.get('/app/refold/jira/structure', async () => getStructure(await dbEnv()));
     r.get('/app/refold/jira/spaces', async () => listJiraSpaces(await dbEnv()));
     r.get('/app/refold/jira/work-types', async (req: FastifyRequest<{ Querystring: { space_id?: string } }>) => listJiraWorkTypes(await dbEnv(), req.query.space_id));
@@ -121,6 +123,7 @@ export async function refoldPlugin(app: FastifyInstance) {
     r.get('/app/refold/jira/work-items', async (req) => searchJiraWorkItems(await dbEnv(), req.query as Record<string, unknown>));
     // Mappings tab, Field Mapping: one tab per level mapped to a Jira work type; Save validates, then writes "<Level> Field Mapping".
     r.get('/app/refold/jira/field-mapping', async () => getFieldMappingView(await dbEnv()));
+    r.get('/app/refold/jira/field-mapping/screen', async () => getFieldMappingScreen(await dbEnv()));
     r.get('/app/refold/jira/field-mapping/options', async (req) => getFieldMappingOptions(await dbEnv(), req.query));
     r.post('/app/refold/jira/field-mapping', async (req) => saveFieldMapping(await dbEnv(), req.body));
     r.post('/app/refold/jira/field-mapping/batch', async (req) => saveFieldMappings(await dbEnv(), req.body));

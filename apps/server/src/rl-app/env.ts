@@ -4,6 +4,7 @@ import type { RefoldEnv, RefoldStore } from '../refold/env.js';
 import { DEFAULT_PROJECT_NAME } from '../refold/settings-defaults.js';
 import type { RefoldBackend, RefoldSettings } from '../refold/types.js';
 import type { RliArgs, RliCore } from './types.js';
+import { LOOKUPS_KEY, onceClient } from '../refold/request-cache.js';
 
 /** Installation field names (rocketlane-app/index.js declares them). */
 export const PARAMS = {
@@ -18,7 +19,7 @@ export { DEFAULT_PROJECT_NAME };
 export const KV = { linkedAccountId: 'refold.linkedAccountId', setup: 'jira.setup' } as const;
 export const STORE_PREFIX = 'jira.';
 /** The settings store's own keys (without the prefix), so uninstall can clear them. */
-export const STORE_KEYS = ['refold-jira-mapping-config'] as const;
+export const STORE_KEYS = ['refold-jira-mapping-config', LOOKUPS_KEY] as const;
 
 export const NO_LINKED_ACCOUNT = 'This installation has no Refold linked account yet; reinstall the app or set Refold linked account ID';
 
@@ -135,10 +136,13 @@ export async function ensureLinkedAccount(r: RliCore, client: RefoldBackend, roc
  * (e.g. "could not find the resource: Linked Account") reaches the screen.
  */
 export async function envFrom(r: RliCore, args: RliArgs | undefined, o: EnvOptions = {}): Promise<RefoldEnv> {
+  const store = kvStore(r);
+  // The kept Refold lookups are read while the linked account is resolved, not after.
+  const prefetched = store.get<unknown>(LOOKUPS_KEY).catch(() => null);
   const la = await resolveLinkedAccount(r, args);
   if (!la) throw new RlError(400, 'BAD_REQUEST', NO_LINKED_ACCOUNT);
   const settings = settingsFrom(r, la.id, o.mode);
-  const client = o.client ?? (() => liveClient(settings));
+  const client = onceClient(o.client ?? (() => liveClient(settings)), () => ({ store, prefetched, scope: `${settings.baseUrl}|${settings.linkedAccountId}` }));
   if (la.source === 'derived') {
     const backend = client();
     if (backend) {
@@ -146,5 +150,5 @@ export async function envFrom(r: RliCore, args: RliArgs | undefined, o: EnvOptio
       catch (e) { log(r, `Could not create the Refold linked account ${la.id}: ${(e as Error)?.message ?? String(e)}`); }
     }
   }
-  return { settings, client, store: kvStore(r) };
+  return { settings, client, store };
 }

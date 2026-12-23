@@ -7,6 +7,7 @@ import { RefoldError } from './errors.js';
 import type { RefoldEnv } from './env.js';
 import { projectConfigId, resolveMappingConfig } from './mapping-config.js';
 import { lookupProject, updateProjectConfig } from './project.js';
+import { forgetLookups } from './request-cache.js';
 import { normName } from './project-model.js';
 import type { ExecutionDoc, RefoldBackend, RefoldSettings } from './types.js';
 
@@ -28,7 +29,8 @@ export const SEARCH_WORK_ITEMS_WORKFLOW = 'Search Jira Work Items';
 const DONE = new Set(['COMPLETED', 'COMPLETE', 'SUCCESS', 'SUCCEEDED', 'FINISHED']);
 const FAILED = new Set(['FAILED', 'FAILURE', 'ERRORED', 'ERROR', 'CANCELLED', 'CANCELED', 'TERMINATED', 'STOPPED', 'TIMED_OUT', 'TIMEOUT']);
 
-export interface CallOptions { pollMs?: number; timeoutMs?: number; sleep?: (ms: number) => Promise<void> }
+/** `sync: false`: start the run and poll it (the default asks Refold for the result at once, see callRefoldWorkflow). */
+export interface CallOptions { pollMs?: number; timeoutMs?: number; sleep?: (ms: number) => Promise<void>; sync?: boolean }
 
 /** The workflow's output: the response node's `latest_output` (the last node's, if there is no response node). */
 export function executionOutput(doc: ExecutionDoc): unknown {
@@ -44,15 +46,21 @@ function failureMessage(doc: ExecutionDoc, what: string): string {
 }
 
 /**
- * callRefoldWorkflow: run a project workflow and return its output. Execute starts a background run; the execution is then polled until
- * it completes (or fails / times out). If Refold already returned the result with the execute call, that is used.
+ * callRefoldWorkflow: run a project workflow and return its output. The run is synchronous (`sync_execution`): Refold answers when it
+ * has finished, with its return value, so there is nothing to poll. If the answer has no return value (Refold stopped waiting, or the
+ * workflow returns nothing), the execution is polled until it completes (or fails / times out), as for a background run.
  */
 export async function callRefoldWorkflow(client: RefoldBackend, accountId: string, projectId: string, workflow: { id: string; name: string }, payload: Record<string, unknown>, o: CallOptions = {}): Promise<unknown> {
   const pollMs = o.pollMs ?? 600;
   const timeoutMs = o.timeoutMs ?? (Number(process.env.REFOLD_WORKFLOW_TIMEOUT_MS) || 45_000);
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const run = await client.executeWorkflow(accountId, projectId, workflow.id, payload);
-  if (run.errored) throw new RefoldError(502, 'REFOLD_ERROR', `The Refold workflow "${workflow.name}" failed`);
+  const run = await client.executeWorkflow(accountId, projectId, workflow.id, payload, o.sync === false ? {} : { syncMs: timeoutMs });
+  if (run.errored) {
+    // The execution says which step failed and why.
+    const doc = await client.getExecution(accountId, run.executionId).catch(() => null);
+    const why = run.error && typeof run.error === 'object' ? String((run.error as Record<string, unknown>).message ?? '') : '';
+    throw new RefoldError(502, 'REFOLD_ERROR', doc && FAILED.has(doc.status.toUpperCase()) ? failureMessage(doc, workflow.name) : `The Refold workflow "${workflow.name}" failed${why ? `: ${why.slice(0, 200)}` : ''}`);
+  }
   if ('returnValue' in run) return run.returnValue;
   const started = Date.now();
   for (let i = 0; ; i++) {
@@ -153,7 +161,7 @@ export interface StructureView {
  * ('' when unset; objects, which text fields holding JSON decode to, are stringified back).
  */
 export async function configFieldsByName<K extends string>(env: RefoldEnv, names: Record<K, string>) {
-  const v = await resolveMappingConfig(env);
+  const v = await resolveMappingConfig(env, { lite: true });
   if (v.error) throw new RefoldError(502, v.error.code as never, v.error.message);
   const ids = {} as Record<K, string | null>;
   const saved = {} as Record<K, string>;
@@ -174,6 +182,8 @@ export async function getStructure(env: RefoldEnv): Promise<StructureView> {
     ...STRUCTURE_KEYS.filter((k) => !ids[k]).map((k) => `config field "${STRUCTURE_FIELDS[k]}"`),
     ...(Object.entries(ctx.workflows) as Array<[keyof typeof STRUCTURE_WORKFLOWS, unknown]>).filter(([, w]) => !w).map(([k]) => `workflow "${STRUCTURE_WORKFLOWS[k]}"`),
   ];
+  // Something missing may have been added in Refold since the workflow list was kept: read it fresh next time.
+  if (missing.length) await forgetLookups(env.client());
   return { configId: v.configId, resolvedBy: v.resolvedBy, projectName: v.project?.name ?? null, saved: { space: saved.space, project: saved.project, phase: saved.phase, task: saved.task, subtask: saved.subtask }, missing,
     projectItem: {
       available: !!ids.item_mode, mode: isProjectItemMode(saved.item_mode) ? saved.item_mode : DEFAULT_PROJECT_ITEM_MODE,

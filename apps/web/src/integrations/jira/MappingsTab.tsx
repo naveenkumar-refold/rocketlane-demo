@@ -26,10 +26,30 @@ interface StructureView { configId: string; resolvedBy: Resolved; projectName: s
 type SaveResult = { valid: false; errors: string[] } | ({ valid: true } & StructureView);
 
 export const STRUCTURE_KEY = ['refold', 'jira-structure'] as const;
-const useStructure = () => useQuery({ queryKey: STRUCTURE_KEY, queryFn: () => api<StructureView>('/app/refold/jira/structure'), retry: false, refetchOnWindowFocus: false, staleTime: Infinity });
-export const useSpaces = () => useQuery({ queryKey: ['refold', 'jira-spaces'], queryFn: () => api<{ data: Array<{ name: string; value: string }> }>('/app/refold/jira/spaces').then((r) => r.data), retry: false, staleTime: 60_000 });
+export const SPACES_KEY = ['refold', 'jira-spaces'] as const;
+export const workTypesKey = (space: string | null) => ['refold', 'jira-work-types', space] as const;
+type JiraSpace = { name: string; value: string };
+/** A part of a screen's one request: its value, or why it could not be read (the part's own request then tries again). */
+export interface ScreenPart<T> { value: T | null; error: string | null }
+interface MappingsScreen { structure: StructureView; spaces: ScreenPart<{ data: JiraSpace[] }>; workTypes: ScreenPart<{ spaceId: string; workTypes: JiraWorkType[] }> | null }
+
+/** One request for the tab: the structure, plus the spaces and the saved space's work types, which go straight into their own caches. */
+const useStructure = () => {
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: STRUCTURE_KEY, retry: false, refetchOnWindowFocus: false, staleTime: Infinity,
+    queryFn: async () => {
+      const s = await api<MappingsScreen>('/app/refold/jira/mappings');
+      if (s.spaces.value) qc.setQueryData(SPACES_KEY, s.spaces.value.data);
+      if (s.workTypes?.value) qc.setQueryData(workTypesKey(s.workTypes.value.spaceId), s.workTypes.value.workTypes);
+      return s.structure;
+    },
+  });
+};
+/** `enabled: false` while the screen's own request (which brings the spaces) is still loading. */
+export const useSpaces = (enabled = true) => useQuery({ queryKey: SPACES_KEY, enabled, queryFn: () => api<{ data: JiraSpace[] }>('/app/refold/jira/spaces').then((r) => r.data), retry: false, staleTime: 60_000 });
 export const useWorkTypes = (space: string | null) => useQuery({
-  queryKey: ['refold', 'jira-work-types', space], enabled: !!space, retry: false, staleTime: 30_000,
+  queryKey: workTypesKey(space), enabled: !!space, retry: false, staleTime: 30_000,
   queryFn: () => api<{ spaceId: string; workTypes: JiraWorkType[] }>(`/app/refold/jira/work-types?space_id=${encodeURIComponent(space!)}`).then((r) => r.workTypes),
 });
 
@@ -66,7 +86,7 @@ export function MappingsTab() {
   const scope = useJiraScope();
   const defaults = scope.projectName ? PROJECT_SPACE_DEFAULTS : STRUCTURE_DEFAULTS;
   const sq = useStructure();
-  const spacesQ = useSpaces();
+  const spacesQ = useSpaces(!sq.isPending);
   const qc = useQueryClient();
   const toast = useToast();
   const v = sq.data;

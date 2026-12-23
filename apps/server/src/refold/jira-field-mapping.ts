@@ -10,6 +10,7 @@ import {
   badWorkflowOutput, callRefoldWorkflow, configFieldsByName, needWorkflow, runWorkTypes, STRUCTURE_FIELDS, STRUCTURE_WORKFLOWS, workflowContext,
 } from './jira-structure.js';
 import type { RefoldEnv } from './env.js';
+import { forgetLookups } from './request-cache.js';
 
 /**
  * Field Mapping on the Jira page's Mappings tab (after Jira Space + Structure): one tab per Rocketlane level mapped to a real Jira work
@@ -64,6 +65,7 @@ export async function getFieldMappingView(env: RefoldEnv): Promise<FieldMappingV
     ...FIELD_LEVELS.filter((l) => !ids[`map_${l}`]).map((l) => `config field "${FIELD_MAPPING_FIELDS[l]}"`),
     ...[STRUCTURE_WORKFLOWS.workTypes, FIELD_MAPPING_WORKFLOWS.options, FIELD_MAPPING_WORKFLOWS.validate].filter((n) => !ctx.find(n)).map((n) => `workflow "${n}"`),
   ];
+  if (missing.length) await forgetLookups(env.client());
   return { configId: v.configId, spaceId, structure, tabs, workTypesError, saved, mappingDirection, missing };
 }
 
