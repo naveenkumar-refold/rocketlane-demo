@@ -1,7 +1,7 @@
 import { badRequest } from '../lib/errors.js';
 import {
-  fieldMappingTabs, FIELD_LEVELS, isRowDirection, isSyncDirection, parseSavedFieldMapping,
-  type FieldLevel, type FieldMappingOptions, type FieldMappingPayload, type FieldMappingRow, type FieldMappingTab, type FieldValue,
+  fieldMappingTabs, FIELD_LEVELS, isRowDirection, isSyncDirection, parseSavedFieldMapping, ROCKETLANE_STATUS_CATEGORY, statusCategory,
+  type FieldLevel, type StatusValue, type StatusValues, type FieldMappingOptions, type FieldMappingPayload, type FieldMappingRow, type FieldMappingTab, type FieldValue,
   type JiraFieldOption, type JiraWorkType, type RocketlaneFieldOption, type SavedFieldMapping, type StructureSelection, type SyncDirection,
 } from '@rl/shared';
 import { RefoldError } from './errors.js';
@@ -19,6 +19,8 @@ import { forgetLookups } from './request-cache.js';
  * level's "<Level> Field Mapping" config field. Workflows and fields are found by name.
  */
 export const FIELD_MAPPING_WORKFLOWS = { options: 'Jira Field Mapping Options API', validate: 'Jira Field Mapping Validate API' } as const;
+/** Optional: both status lists for a status row's "Map values" (see getStatusValues). */
+export const STATUS_VALUES_WORKFLOW = 'Jira Status Values API';
 export const FIELD_MAPPING_FIELDS: Record<FieldLevel, string> = {
   project: 'Project Field Mapping', phase: 'Phase Field Mapping', task: 'Task Field Mapping', subtask: 'Subtask Field Mapping',
 };
@@ -140,7 +142,52 @@ export async function getFieldMappingOptions(env: RefoldEnv, query: unknown): Pr
   return normaliseFieldMappingOptions(out, payload, w.name);
 }
 
+// ---------------------------------------------------------------- status values
+
+/** A Rocketlane status `{ value, label, category? }` or a Jira status `{ id, name, category | statusCategory: { key } }`. */
+function statusValue(x: unknown, rocketlane: boolean): StatusValue[] {
+  if (!obj(x)) return [];
+  const id = x.value ?? x.id;
+  if (id == null || String(id).trim() === '') return [];
+  const sc = obj(x.statusCategory) ? x.statusCategory.key ?? x.statusCategory.name : x.statusCategory;
+  const category = statusCategory(x.category ?? sc) ?? (rocketlane ? ROCKETLANE_STATUS_CATEGORY[String(id).trim()] ?? null : null);
+  return [{ id: String(id).trim(), name: str(x.label ?? x.name, String(id)), category }];
+}
+const unique = (xs: StatusValue[]) => xs.filter((x, i) => xs.findIndex((y) => y.id === x.id) === i);
+
+/** "Jira Status Values API"'s output: `{ rocketlane_statuses: [...], jira_statuses: [...] }`. Throws 502 when neither list is there. */
+export function normaliseStatusValues(out: unknown): StatusValues {
+  if (!obj(out) || (!Array.isArray(out.rocketlane_statuses) && !Array.isArray(out.jira_statuses))) throw badWorkflowOutput(STATUS_VALUES_WORKFLOW, 'no status lists');
+  const list = (raw: unknown, rl: boolean) => unique(Array.isArray(raw) ? raw.flatMap((x) => statusValue(x, rl)) : []);
+  return { rocketlane: list(out.rocketlane_statuses, true), jira: list(out.jira_statuses, false) };
+}
+
+/**
+ * GET status values: a status row's "Map values" dialog. Runs "Jira Status Values API" with {level, space_id, work_type_id}: the
+ * Rocketlane statuses of the level (number, name, category) and the Jira statuses of the work type in the space (id, name, category).
+ * 404 when the Refold project has no such workflow.
+ */
+export async function getStatusValues(env: RefoldEnv, query: unknown): Promise<StatusValues> {
+  const q = obj(query) ? query : {};
+  const level = param(q, 'level');
+  if (!isLevel(level)) throw badRequest(`level must be one of ${FIELD_LEVELS.join(', ')}`, 'level');
+  const payload = { level, space_id: param(q, 'space_id'), work_type_id: param(q, 'work_type_id') };
+  const ctx = await workflowContext(env);
+  const w = ctx.find(STATUS_VALUES_WORKFLOW);
+  if (!w) throw new RefoldError(404, 'REFOLD_NOT_FOUND', `Mapping status values needs the Refold workflow "${STATUS_VALUES_WORKFLOW}"`);
+  return normaliseStatusValues(await callRefoldWorkflow(ctx.client, ctx.acct, ctx.projectId, w, payload));
+}
+
 // ---------------------------------------------------------------- save
+
+/** Keys of the saved value this app doesn't know (e.g. added by a workflow): a save keeps them. */
+function savedExtras(raw: string): Record<string, unknown> {
+  let v: unknown;
+  try { v = raw.trim() ? JSON.parse(raw) : null; } catch { return {}; }
+  if (!obj(v)) return {};
+  const known = new Set(['version', 'level', 'space_id', 'work_type_id', 'mapping_direction', 'rows', 'defaults_for_unmapped']);
+  return Object.fromEntries(Object.entries(v).filter(([k]) => !known.has(k)));
+}
 export type SaveFieldMappingResult =
   | { valid: false; saved: false; errors: string[]; warnings: string[] }
   | { valid: true; saved: false; errors: []; warnings: string[] }
@@ -183,10 +230,10 @@ export async function saveFieldMapping(env: RefoldEnv, body: unknown): Promise<S
   if (!out.valid) return { valid: false, saved: false, errors: errors.length ? errors : ['The field mapping is not valid'], warnings };
   if (warnings.length && !force) return { valid: true, saved: false, errors: [], warnings };
 
-  const { v, ids } = await configFieldsByName<FieldLevel>(env, FIELD_MAPPING_FIELDS);
+  const { v, ids, saved } = await configFieldsByName<FieldLevel>(env, FIELD_MAPPING_FIELDS);
   const fieldId = ids[payload.level];
   if (!fieldId) throw new RefoldError(400, 'REFOLD_BAD_REQUEST', `The Refold project has no config field "${FIELD_MAPPING_FIELDS[payload.level]}"`);
-  const value: SavedFieldMapping = { version: 1, ...payload };
+  const value: SavedFieldMapping = { ...savedExtras(saved[payload.level]), version: 1, ...payload };
   await updateProjectConfig(env, { configId: v.configId, fields: { [fieldId]: value } });
   return { valid: true, saved: true, errors: [], warnings, view: await getFieldMappingView(env) };
 }
@@ -224,10 +271,10 @@ export async function saveFieldMappings(env: RefoldEnv, body: unknown): Promise<
   }));
   if (results.some((r) => !r.valid) || (results.some((r) => r.warnings.length) && b.force !== true)) return { saved: false, results };
 
-  const { v, ids } = await configFieldsByName<FieldLevel>(env, FIELD_MAPPING_FIELDS);
+  const { v, ids, saved } = await configFieldsByName<FieldLevel>(env, FIELD_MAPPING_FIELDS);
   const missing = payloads.filter((p) => !ids[p.level]).map((p) => `"${FIELD_MAPPING_FIELDS[p.level]}"`);
   if (missing.length) throw new RefoldError(400, 'REFOLD_BAD_REQUEST', `The Refold project has no config field ${missing.join(', ')}`);
-  const fields = Object.fromEntries(payloads.map((p) => [ids[p.level]!, { version: 1, ...p } satisfies SavedFieldMapping]));
+  const fields = Object.fromEntries(payloads.map((p) => [ids[p.level]!, { ...savedExtras(saved[p.level]), version: 1, ...p } satisfies SavedFieldMapping]));
   await updateProjectConfig(env, { configId: v.configId, fields });
   return { saved: true, results, view: await getFieldMappingView(env) };
 }

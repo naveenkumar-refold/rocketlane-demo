@@ -11,7 +11,7 @@ import { onJiraConnectionChanged } from './jira-connection.js';
 import { buildProjectView, listProjectsView, setWorkflowEnabled, updateProjectConfig } from './project.js';
 import { resolveMappingConfig } from './mapping-config.js';
 import { getStructure, listJiraSpaces, listJiraWorkTypes, saveJiraSpace, saveStructure, searchJiraWorkItems } from './jira-structure.js';
-import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping, saveFieldMappings } from './jira-field-mapping.js';
+import { getFieldMappingOptions, getFieldMappingView, getStatusValues, saveFieldMapping, saveFieldMappings } from './jira-field-mapping.js';
 import { getSyncRulesPreviewTasks, getSyncRulesView, saveSyncRules } from './jira-sync-rules.js';
 import { loadSettings, loadStoredSettings, saveSettings, toView, withEnv } from './settings.js';
 import type { RefoldBackend, RefoldSettings } from './types.js';
@@ -126,6 +126,7 @@ export async function refoldPlugin(app: FastifyInstance) {
     r.get('/app/refold/jira/field-mapping', async () => getFieldMappingView(await dbEnv()));
     r.get('/app/refold/jira/field-mapping/screen', async () => getFieldMappingScreen(await dbEnv()));
     r.get('/app/refold/jira/field-mapping/options', async (req) => getFieldMappingOptions(await dbEnv(), req.query));
+    r.get('/app/refold/jira/field-mapping/status-values', async (req) => getStatusValues(await dbEnv(), req.query));
     r.post('/app/refold/jira/field-mapping', async (req) => saveFieldMapping(await dbEnv(), req.body));
     r.post('/app/refold/jira/field-mapping/batch', async (req) => saveFieldMappings(await dbEnv(), req.body));
     // Sync rules (rl_project: a project's override of the workspace rules)

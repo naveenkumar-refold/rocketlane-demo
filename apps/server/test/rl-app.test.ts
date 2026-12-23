@@ -404,6 +404,15 @@ describe('jiraApi: Save config (every field mapping at once)', () => {
   });
 });
 
+describe('jiraApi: Status values', () => {
+  it('GET field-mapping/status-values runs "Jira Status Values API" inside the app too', async () => {
+    const rt = fakeR(params());
+    const r = await call(rt, 'GET', '/app/refold/jira/field-mapping/status-values?level=task&space_id=20001&work_type_id=30009');
+    expect(r.body.rocketlane.map((s: any) => s.id)).toEqual(['1', '2', '3', '7']);
+    expect(r.body.jira.map((s: any) => [s.id, s.category])).toEqual([['1', 'todo'], ['3', 'in_progress'], ['5', 'done']]);
+  });
+});
+
 describe('jiraApi: Sync rules', () => {
   const sel = { space_id: '20001', project: '30006', phase: '30008', task: '30009', subtask: '30007' };
   const saved = (d: 'rl_to_jira' | 'jira_to_rl' = 'rl_to_jira', cfg = ACCOUNT): any => fake.configs.get(cfg)?.fields[SYNC_RULE_FIELD_IDS[d]];

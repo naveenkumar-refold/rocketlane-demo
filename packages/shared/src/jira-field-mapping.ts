@@ -161,10 +161,56 @@ export function coerceDirection(d: RowDirection, mapping: SyncDirection, jira: J
   return a.includes(mapping) ? mapping : a[0];
 }
 
-/** Whether "Map values" is offered: both fields have values (never for Status: neither side returns its values yet). */
+/** A row mapping the Rocketlane status to Jira's status: its values come from "Jira Status Values API" (see StatusValues), not the options. */
+export function isStatusRow(rl: RocketlaneFieldOption | null | undefined, jira: JiraFieldOption | null | undefined): boolean {
+  return !!rl && !!jira && rl.id === 'status' && (jira.type === 'status' || jira.id === 'status');
+}
+
+/** Whether "Map values" is offered: a status row, or both fields have values. */
 export function canMapValues(rl: RocketlaneFieldOption | null | undefined, jira: JiraFieldOption | null | undefined): boolean {
+  if (isStatusRow(rl, jira)) return true;
   if (!rl || !jira || jira.type === 'status' || jira.id === 'status' || rl.id === 'status') return false;
   return rocketlaneValues(rl).length > 0 && (jira.values?.length ?? 0) > 0;
+}
+
+// ---------------------------------------------------------------- status values
+
+/** A status category: Jira's To Do / In Progress / Done (keys new / indeterminate / done), Rocketlane's To do / In progress / Completed. */
+export type StatusCategory = 'todo' | 'in_progress' | 'done';
+export const STATUS_CATEGORY_NAME: Record<StatusCategory, string> = { todo: 'To Do', in_progress: 'In Progress', done: 'Done' };
+/** A status: Rocketlane's number or Jira's status id, its name, and its category (null when unknown). */
+export interface StatusValue { id: string; name: string; category: StatusCategory | null }
+/** Both status lists of a level and work type ("Jira Status Values API"). */
+export interface StatusValues { rocketlane: StatusValue[]; jira: StatusValue[] }
+
+/** A category from what Jira or Rocketlane call it (Jira's key or name, Rocketlane's label); null when it's none of the three. */
+export function statusCategory(raw: unknown): StatusCategory | null {
+  const s = String(raw ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (['new', 'todo', 'to_do', 'not_started', 'open'].includes(s)) return 'todo';
+  if (['indeterminate', 'in_progress', 'inprogress', 'started'].includes(s)) return 'in_progress';
+  if (['done', 'completed', 'complete', 'closed'].includes(s)) return 'done';
+  return null;
+}
+/** Rocketlane's built-in task statuses: 1 To do, 2 In progress, 3 Completed. A status the workflow gives no category for uses these. */
+export const ROCKETLANE_STATUS_CATEGORY: Record<string, StatusCategory> = { '1': 'todo', '2': 'in_progress', '3': 'done' };
+
+/**
+ * The category default of each status ("Default (by category)"): what a status maps to when its row has no entry in value_map.
+ * Jira → Rocketlane: the Rocketlane status of the Jira status's category (the built-in one, 1 / 2 / 3, when it's in the list; else the
+ * first of that category). Rocketlane → Jira: the first Jira status of the category, in Jira's order. Null: no status of that category
+ * (or the status has none), so the sync leaves the status as it is.
+ */
+export function statusDefaults(v: StatusValues): { rl_to_jira: Record<string, string | null>; jira_to_rl: Record<string, string | null> } {
+  const rlFor = (c: StatusCategory | null): string | null => {
+    if (!c) return null;
+    const builtIn = v.rocketlane.find((r) => ROCKETLANE_STATUS_CATEGORY[r.id] === c && r.category === c);
+    return (builtIn ?? v.rocketlane.find((r) => r.category === c))?.id ?? null;
+  };
+  const jiraFor = (c: StatusCategory | null) => (c ? v.jira.find((j) => j.category === c)?.id ?? null : null);
+  return {
+    rl_to_jira: Object.fromEntries(v.rocketlane.map((r) => [r.id, jiraFor(r.category)])),
+    jira_to_rl: Object.fromEntries(v.jira.map((j) => [j.id, rlFor(j.category)])),
+  };
 }
 
 export interface JiraOptionState { field: JiraFieldOption; compatible: boolean; /** Another row already writes to it (no double writes). */ usedBy: number | null }

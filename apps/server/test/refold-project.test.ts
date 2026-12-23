@@ -52,7 +52,7 @@ describe('GET /app/refold/project (mock mode)', () => {
     expect(v.fields.find((f: any) => f.name === 'Setup Mode')).toMatchObject({ type: 'select', managedBy: 'setup_mode', options: [{ value: 'one_space' }, { value: 'space_per_project' }] });
     expect(v.fields.find((f: any) => f.name === 'Sync comments')).toMatchObject({ type: 'boolean' });
     expect(v.fields.find((f: any) => f.name === 'Sync comments').managedBy).toBeUndefined();
-    expect(v.workflows.map((w: any) => w.name)).toEqual(['Rocketlane to Jira', 'Jira to Rocketlane', 'Jira Spaces Data Source', 'Jira Work Types API', 'Jira Structure Validate API', 'Jira Field Mapping Options API', 'Jira Field Mapping Validate API', 'Search Jira Work Items', 'Jira Sync Rules Options API', 'Rocketlane Jira Work Item ID API']);
+    expect(v.workflows.map((w: any) => w.name)).toEqual(['Rocketlane to Jira', 'Jira to Rocketlane', 'Jira Spaces Data Source', 'Jira Work Types API', 'Jira Structure Validate API', 'Jira Field Mapping Options API', 'Jira Field Mapping Validate API', 'Search Jira Work Items', 'Jira Sync Rules Options API', 'Rocketlane Jira Work Item ID API', 'Jira Status Values API']);
     expect(v.workflows[0]).toMatchObject({ enabled: false, associatedApps: expect.arrayContaining(['jira']) });
     expect(v.apps.map((a: any) => a.slug)).toEqual(['jira', 'rocketlane', 'salesforce', 'hibob']);
     expect(v.apps[0]).toMatchObject({ slug: 'jira', name: 'Jira', connected: false, connections: [], selectedConnectionId: null });
@@ -71,7 +71,7 @@ describe('GET /app/refold/project (mock mode)', () => {
     expect(v.fields.find((x: any) => x.id === fm).value).toEqual({ rows: [1] });
     const wf = v.workflows[0].id;
     v = (await j('PATCH', `/app/refold/project/workflows/${wf}`, { enabled: true })).body;
-    expect(v.workflows.map((w: any) => w.enabled)).toEqual([true, false, false, false, false, false, false, false, false, false]);
+    expect(v.workflows.map((w: any) => w.enabled)).toEqual([true, false, false, false, false, false, false, false, false, false, false]);
     expect((await j('PATCH', `/app/refold/project/workflows/${wf}`, { enabled: 'yes' })).status).toBe(400);
     expect((await j('PUT', '/app/refold/project/config', { fields: { nope: 1 } })).status).toBe(400);
   });
@@ -132,7 +132,7 @@ describe('project via the live client (fake Refold server)', () => {
     expect(v).toMatchObject({ found: true, configExists: false, configId: ACCOUNT, configIds: [ACCOUNT] });   // the default config is always offered
     expect(v.fields).toHaveLength(20);
     expect(v.fields[0]).toMatchObject({ id: FIELD_IDS.setup_mode, name: 'Setup Mode', type: 'select', options: [{ value: 'one_space' }, { value: 'space_per_project' }] });
-    expect(v.workflows.map((w: any) => w.name)).toEqual(['Rocketlane to Jira', 'Jira to Rocketlane', 'Jira Spaces Data Source', 'Jira Work Types API', 'Jira Structure Validate API', 'Jira Field Mapping Options API', 'Jira Field Mapping Validate API', 'Search Jira Work Items', 'Rocketlane Jira Work Item ID API', 'Jira Sync Rules Options API']);
+    expect(v.workflows.map((w: any) => w.name)).toEqual(['Rocketlane to Jira', 'Jira to Rocketlane', 'Jira Spaces Data Source', 'Jira Work Types API', 'Jira Structure Validate API', 'Jira Field Mapping Options API', 'Jira Field Mapping Validate API', 'Search Jira Work Items', 'Rocketlane Jira Work Item ID API', 'Jira Sync Rules Options API', 'Jira Status Values API']);
     expect(v.bindings.every((b: any) => b.boundId)).toBe(true);
     expect(v.apps.map((a: any) => [a.slug, a.name])).toEqual([['jira', 'Jira'], ['rock-3233', 'Rocketlane']]);
     expect(v.apps[0]).toMatchObject({ connected: true, connections: [{ connectionId: CONNECTION, identifier: 'fake-admin@acme-test.example', profileName: 'Shared' }], selectedConnectionId: null });

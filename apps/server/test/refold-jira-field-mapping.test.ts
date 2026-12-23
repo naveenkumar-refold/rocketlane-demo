@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
-  buildFieldMappingPayload, canMapValues, fieldMappingBlockers, fieldMappingTabs, initialMapping, parseSavedFieldMapping, requiredUnmapped, resolveFieldRows,
+  buildFieldMappingPayload, canMapValues, cleanValueMap, fieldMappingBlockers, fieldMappingTabs, initialMapping, parseSavedFieldMapping, requiredUnmapped, resolveFieldRows,
+  statusCategory, statusDefaults,
   type FieldMappingOptions, type FieldMappingRow, type JiraFieldOption, type RocketlaneFieldOption,
 } from '@rl/shared';
 import { testApp } from './helpers.js';
@@ -104,16 +105,46 @@ describe('field mapping rules (shared)', () => {
     expect(resolveFieldRows(O, 'both', [row('taskName', 'summary'), row('taskName', 'summary', 'jira_to_rl')]).rows[1].issues).toEqual([]);
   });
 
-  it('canMapValues: both sides have values (yes_no has true/false); never for Status', () => {
+  it('canMapValues: both sides have values (yes_no has true/false); Status to Status always (its values come separately)', () => {
     const rl = (id: string) => RL.find((f) => f.id === id)!;
     const jf = (id: string) => JIRA.find((f) => f.id === id)!;
     expect(canMapValues(rl('cf_2'), jf('priority'))).toBe(true);
     expect(canMapValues(rl('cf_1'), jf('customfield_1'))).toBe(true);
     expect(canMapValues(rl('taskName'), jf('summary'))).toBe(false);
-    expect(canMapValues(rl('status'), jf('status'))).toBe(false);
+    expect(canMapValues(rl('status'), jf('status'))).toBe(true);
     expect(canMapValues(rl('status'), jf('priority'))).toBe(false);
     expect(canMapValues(rl('cf_2'), jf('status'))).toBe(false);
     expect(resolveFieldRows(O, 'both', [row('cf_1', 'customfield_1')]).rows[0].mapValues).toBe(true);
+  });
+
+  it('statusCategory: Jira keys and names, Rocketlane labels; anything else is null', () => {
+    expect(['new', 'To Do', 'todo', 'to-do'].map(statusCategory)).toEqual(['todo', 'todo', 'todo', 'todo']);
+    expect(['indeterminate', 'In Progress', 'in_progress'].map(statusCategory)).toEqual(['in_progress', 'in_progress', 'in_progress']);
+    expect(['done', 'Completed', 'DONE'].map(statusCategory)).toEqual(['done', 'done', 'done']);
+    expect([null, '', 'blocked', 7].map(statusCategory)).toEqual([null, null, null, null]);
+  });
+
+  it('statusDefaults: Jira → the built-in Rocketlane status of the category; Rocketlane → the first Jira status of the category', () => {
+    const d = statusDefaults({
+      rocketlane: [
+        { id: '4', name: 'Blocked', category: 'in_progress' }, { id: '1', name: 'To do', category: 'todo' }, { id: '2', name: 'In progress', category: 'in_progress' },
+        { id: '3', name: 'Completed', category: 'done' }, { id: '5', name: 'Waiting', category: null },
+      ],
+      jira: [
+        { id: '10', name: 'To Do', category: 'todo' }, { id: '11', name: 'In Review', category: 'in_progress' }, { id: '12', name: 'In Progress', category: 'in_progress' },
+        { id: '13', name: 'Done', category: 'done' }, { id: '14', name: 'Odd', category: null },
+      ],
+    });
+    expect(d.jira_to_rl).toEqual({ 10: '1', 11: '2', 12: '2', 13: '3', 14: null });
+    expect(d.rl_to_jira).toEqual({ 4: '11', 1: '10', 2: '11', 3: '13', 5: null });
+    // Without the built-in status, the first of the category.
+    expect(statusDefaults({ rocketlane: [{ id: '4', name: 'Blocked', category: 'in_progress' }], jira: [{ id: '12', name: 'In Progress', category: 'in_progress' }, { id: '13', name: 'Done', category: 'done' }] }))
+      .toEqual({ rl_to_jira: { 4: '12' }, jira_to_rl: { 12: '4', 13: null } });
+  });
+
+  it('a status row keeps its other keys; value_map keeps only the directions it syncs', () => {
+    const row: FieldMappingRow = { rl: 'status', jira: 'status', direction: 'jira_to_rl', values: 'by_category', value_map: { rl_to_jira: { 1: '10' }, jira_to_rl: { 11: '4', 12: '' } } };
+    expect(cleanValueMap(row)).toEqual({ rl: 'status', jira: 'status', direction: 'jira_to_rl', values: 'by_category', value_map: { jira_to_rl: { 11: '4' } } });
   });
 
   it('requiredUnmapped and fieldMappingBlockers', () => {
@@ -282,6 +313,37 @@ describe('Field Mapping endpoints (live client, fake Refold)', () => {
     // defaults_for_unmapped may be left out
     await j('POST', '/app/refold/jira/field-mapping', { level: 'project', space_id, work_type_id: '30006', mapping_direction: 'rl_to_jira', rows: [] });
     expect(puts()[1].body.fields[FIELD_MAPPING_FIELD_IDS.project]).toEqual({ version: 1, level: 'project', space_id, work_type_id: '30006', mapping_direction: 'rl_to_jira', rows: [], defaults_for_unmapped: {} });
+  });
+
+  it('GET status-values: runs "Jira Status Values API" with {level, space_id, work_type_id}; ids as text, categories from either shape', async () => {
+    await live();
+    const r = await j('GET', '/app/refold/jira/field-mapping/status-values?level=task&space_id=20001&work_type_id=30009');
+    expect(r.status).toBe(200);
+    expect(executes().at(-1)!.path).toBe(`/api/v2/public/workflow/${RUN_WORKFLOW_IDS.status_values}/execute`);
+    expect(executes().at(-1)!.body).toEqual({ level: 'task', space_id: '20001', work_type_id: '30009' });
+    expect(r.body).toEqual({
+      rocketlane: [{ id: '1', name: 'To do', category: 'todo' }, { id: '2', name: 'In progress', category: 'in_progress' }, { id: '3', name: 'Completed', category: 'done' }, { id: '7', name: 'On hold', category: null }],
+      jira: [{ id: '1', name: 'To Do', category: 'todo' }, { id: '3', name: 'In Progress', category: 'in_progress' }, { id: '5', name: 'Done', category: 'done' }],
+    });
+    expect((await j('GET', '/app/refold/jira/field-mapping/status-values?level=epic&space_id=1&work_type_id=2')).status).toBe(400);
+  });
+
+  it('GET status-values: without the workflow, a 404 that names it', async () => {
+    await live();
+    fake.opts.omitWorkflows = ['Jira Status Values API'];
+    const r = await j('GET', '/app/refold/jira/field-mapping/status-values?level=task&space_id=20001&work_type_id=30009');
+    expect(r.status).toBe(404);
+    expect(r.body.errors[0].errorMessage).toBe('Mapping status values needs the Refold workflow "Jira Status Values API"');
+  });
+
+  it('POST batch: a status row\'s value_map is saved in its row; other rows, row keys and unknown top-level keys stay', async () => {
+    await live();
+    const before = { version: 1, ...PAYLOAD, sync_note: 'kept', rows: [...PAYLOAD.rows] };
+    fake.configs.set(ACCOUNT, { fields: structure({ [FIELD_MAPPING_FIELD_IDS.task]: before }), workflows: {}, connections: {} });
+    const status = { rl: 'status', jira: 'status', direction: 'both', values: 'by_category', value_map: { rl_to_jira: { 7: '3' }, jira_to_rl: { 5: '7' } } };
+    const r = (await j('POST', '/app/refold/jira/field-mapping/batch', { mappings: [{ ...PAYLOAD, rows: [...PAYLOAD.rows, status] }] })).body;
+    expect(r.saved).toBe(true);
+    expect(puts()[0].body.fields[FIELD_MAPPING_FIELD_IDS.task]).toEqual({ sync_note: 'kept', version: 1, ...PAYLOAD, rows: [...PAYLOAD.rows, status] });
   });
 
   it('POST: a missing level field is a 400 naming it; bad shapes are 400s before any workflow runs', async () => {

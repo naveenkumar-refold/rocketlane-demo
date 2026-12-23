@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Lock, Plus, Trash2 } from 'lucide-react';
 import {
-  ROW_DIRECTIONS, buildFieldMappingPayload, cleanValueMap, fieldMappingBlockers, initialMapping, requiredUnmapped, resolveFieldRows,
+  ROW_DIRECTIONS, buildFieldMappingPayload, isStatusRow, cleanValueMap, fieldMappingBlockers, initialMapping, requiredUnmapped, resolveFieldRows,
   type FieldLevel, type FieldMappingOptions, type FieldMappingRow, type FieldMappingTab, type FieldRowState, type FieldValueMap,
   type FieldMappingPayload, type RowDirection, type SavedFieldMapping, type StructureSelection, type SyncDirection,
 } from '@rl/shared';
@@ -11,6 +11,7 @@ import { IconButton } from '../../ui/IconButton';
 import { Select, type SelectOption } from '../../ui/Select';
 import { TextInput } from '../../ui/TextInput';
 import { FieldValueMapDialog } from './FieldValueMapDialog';
+import { StatusValueMapDialog } from './StatusValueMapDialog';
 
 export interface FieldMappingView {
   configId: string; spaceId: string; structure: StructureSelection; tabs: FieldMappingTab[]; workTypesError: string | null;
@@ -149,7 +150,11 @@ export function FieldMappingPanel({ tab, options, view, direction, draft, setDra
         </div>
       )}
 
-      {vmState?.rlField && vmState.jiraField && (
+      {vmState?.rlField && vmState.jiraField && isStatusRow(vmState.rlField, vmState.jiraField) && (
+        <StatusValueMapDialog open onClose={() => setValueMapRow(null)} query={{ level: tab.level, spaceId: view.spaceId, workTypeId: tab.workTypeId }}
+          direction={vmState.row.direction} value={vmState.row.value_map} onChange={(vm: FieldValueMap) => setRow(vmState.index, { value_map: vm })} />
+      )}
+      {vmState?.rlField && vmState.jiraField && !isStatusRow(vmState.rlField, vmState.jiraField) && (
         <FieldValueMapDialog open onClose={() => setValueMapRow(null)} rl={vmState.rlField} jira={vmState.jiraField} direction={vmState.row.direction}
           value={vmState.row.value_map} onChange={(vm: FieldValueMap) => setRow(vmState.index, { value_map: vm })} />
       )}

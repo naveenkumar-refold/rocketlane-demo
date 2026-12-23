@@ -220,6 +220,24 @@ context menu (it says `top` by default), or type `Jira app` in the console filte
 Warnings on the Rocketlane page such as `Invalid origin 'https://s3.us-east-1.amazonaws.com' for comlink proxy` come from the host
 page, not from this app.
 
+## Status value mapping
+
+On each Field mapping pill (task, subtask, phase), the Status → Status row has **Map values**. The dialog reads both lists from the
+optional Refold workflow **Jira Status Values API** (`GET /app/refold/jira/field-mapping/status-values?level=&space_id=&work_type_id=`):
+
+```
+in:  { "level": "task", "space_id": "<Jira space id>", "work_type_id": "<Jira work type id>" }
+out: { "rocketlane_statuses": [{ "value": 1, "label": "To do", "category": "todo" }, ...],
+       "jira_statuses": [{ "id": "10001", "name": "In Review", "statusCategory": { "key": "indeterminate" } }, ...] }
+```
+
+A category is `todo` / `in_progress` / `done` or Jira's key (`new` / `indeterminate` / `done`); a Rocketlane status with none uses its
+built-in one (1 To do, 2 In progress, 3 Completed). One table per direction the row syncs in; every status starts on
+"Default (by category)": Jira → Rocketlane takes the built-in Rocketlane status of the category, Rocketlane → Jira the first Jira status
+of the category. Only statuses set to something else go into the row's `value_map` (Rocketlane number → Jira status id under
+`rl_to_jira`, Jira status id → Rocketlane number under `jira_to_rl`); the row's other keys (such as `values: "by_category"`), the other
+rows and any top-level keys the app doesn't know are kept when the tab's **Save config** writes the mapping.
+
 ## Sync rules
 
 The Jira page's **Sync rules** tab (one space for all projects) chooses which records sync, one tab per direction. Each tab reads and
