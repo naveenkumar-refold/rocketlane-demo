@@ -25,7 +25,7 @@ export const JIRA_SETUP_FIELD_ID = '64cccccccccccccccccccc16';
 export const PROJECT_ITEM_FIELD_IDS = { mode: '64cccccccccccccccccccc17', shared: '64cccccccccccccccccccc18' };
 export const FIELD_MAPPING_FIELD_IDS = { project: '64cccccccccccccccccccc12', phase: '64cccccccccccccccccccc13', task: '64cccccccccccccccccccc14', subtask: '64cccccccccccccccccccc15' };
 /** Workflows run on demand (execute + poll the execution). */
-export const RUN_WORKFLOW_IDS = { spaces: '64dddddddddddddddddddd03', work_types: '64dddddddddddddddddddd04', validate: '64dddddddddddddddddddd05', field_options: '64dddddddddddddddddddd06', field_validate: '64dddddddddddddddddddd07', search: '64dddddddddddddddddddd08' };
+export const RUN_WORKFLOW_IDS = { spaces: '64dddddddddddddddddddd03', work_types: '64dddddddddddddddddddd04', validate: '64dddddddddddddddddddd05', field_options: '64dddddddddddddddddddd06', field_validate: '64dddddddddddddddddddd07', search: '64dddddddddddddddddddd08', work_item: '64dddddddddddddddddddd09' };
 /** "Search Jira Work Items" of the fake: two Epics (30006) and a Task (30009) in space 20001. */
 export const FAKE_WORK_ITEMS = [
   { id: '50001', key: 'ACME-1', summary: 'All customers', label: 'ACME-1 — All customers', work_type: 'Epic', work_type_id: '30006' },
@@ -35,8 +35,19 @@ export const FAKE_WORK_ITEMS = [
 const RUN_WORKFLOWS = [
   { id: RUN_WORKFLOW_IDS.spaces, name: 'Jira Spaces Data Source' }, { id: RUN_WORKFLOW_IDS.work_types, name: 'Jira Work Types API' }, { id: RUN_WORKFLOW_IDS.validate, name: 'Jira Structure Validate API' },
   { id: RUN_WORKFLOW_IDS.field_options, name: 'Jira Field Mapping Options API' }, { id: RUN_WORKFLOW_IDS.field_validate, name: 'Jira Field Mapping Validate API' },
-  { id: RUN_WORKFLOW_IDS.search, name: 'Search Jira Work Items' },
+  { id: RUN_WORKFLOW_IDS.search, name: 'Search Jira Work Items' }, { id: RUN_WORKFLOW_IDS.work_item, name: 'Rocketlane Jira Work Item ID API' },
 ];
+/** "Rocketlane Jira Work Item ID API" of the fake: get / set the project field, answering { ok, ... } like the real workflow. */
+function fakeWorkItem(f: FakeRefold, b: any) {
+  const fail = (code: string, message: string) => ({ ok: false, error: { code, message } });
+  if (!['get', 'set'].includes(b.action) || !/^\d{1,20}$/.test(String(b.project_id))) return fail('BAD_REQUEST', 'action must be get or set and project_id digits');
+  if (f.opts.noWorkItemField) return fail('FIELD_MISSING', 'Create a text project field named Jira Work Item ID in Rocketlane.');
+  if (b.action === 'set') {
+    if (b.work_item_id !== null && !/^\d{1,20}$/.test(String(b.work_item_id))) return fail('BAD_REQUEST', 'work_item_id must be digits or null');
+    if (b.work_item_id === null) f.projectItems.delete(b.project_id); else f.projectItems.set(b.project_id, b.work_item_id);
+  }
+  return { ok: true, project_id: b.project_id, field_id: '777', work_item_id: f.projectItems.get(b.project_id) ?? null };
+}
 /** "Jira Field Mapping Options API" of the fake: a small task-level answer in the live shape. */
 export const fakeFieldOptions = (b: any, mapped = true) => ({
   level: b.level, mapped, work_type_id: b.work_type_id,
@@ -93,6 +104,8 @@ export const ACTION_SCHEMAS: Record<string, [string[], string[]]> = {
 export interface FakeRefold {
   base: string; seen: Seen[]; issues: Map<string, JiraIssue>;
   /** Jira's admin webhooks (/rest/webhooks/1.0/webhook on the site, basic auth as FAKE_JIRA_ADMIN). */
+  /** "Rocketlane Jira Work Item ID API": each Rocketlane project's field "Jira Work Item ID" (project id -> value). */
+  projectItems: Map<string, string>;
   webhooks: Array<{ id: number; name: string; url: string; events: string[]; filters: Record<string, string>; enabled: boolean; excludeBody: boolean }>;
   /** Linked accounts upserted with PUT /api/v2/public/linked-account, by id. */
   linkedAccounts: Map<string, { name?: string; udf?: Record<string, string> }>;
@@ -107,7 +120,9 @@ export interface FakeRefold {
     /** The Jira admin user lacks the Jira Administrators permission (403). */
     adminForbidden: boolean;
     /** Events this Jira site refuses (400 "Invalid event name", the first one only, like Jira). */
-    invalidEvents: string[] };
+    invalidEvents: string[];
+    /** Rocketlane has no project field "Jira Work Item ID" (the work item workflow answers FIELD_MISSING). */
+    noWorkItemField: boolean };
   stamp: (n: number) => string;
   close: () => Promise<void>;
   reset: () => void;
@@ -116,11 +131,11 @@ export interface FakeRefold {
 export async function startFakeRefold(): Promise<FakeRefold> {
   let seq = 0;
   const f = {} as FakeRefold;
-  f.seen = []; f.webhooks = []; f.issues = new Map(); f.configs = new Map(); f.linkedAccounts = new Map();
-  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null, adminForbidden: false, invalidEvents: [] };
+  f.seen = []; f.webhooks = []; f.projectItems = new Map(); f.issues = new Map(); f.configs = new Map(); f.linkedAccounts = new Map();
+  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null, adminForbidden: false, invalidEvents: [], noWorkItemField: false };
   const runs = new Map<string, { polls: number; workflow: string; output: unknown; failed: boolean }>();
   f.stamp = (n) => new Date(Date.UTC(2026, 11, 10, 10, 0, 0) + n * 60_000).toISOString().replace('Z', '+0000');
-  f.reset = () => { f.seen.length = 0; f.webhooks.length = 0; f.issues.clear(); f.configs.clear(); f.linkedAccounts.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null, adminForbidden: false, invalidEvents: [] }; runs.clear(); };
+  f.reset = () => { f.seen.length = 0; f.webhooks.length = 0; f.projectItems.clear(); f.issues.clear(); f.configs.clear(); f.linkedAccounts.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null, adminForbidden: false, invalidEvents: [], noWorkItemField: false }; runs.clear(); };
 
   const issueJson = (i: JiraIssue) => ({
     id: i.id, key: i.key, self: `https://api.atlassian.com/ex/jira/cloud-test/rest/api/3/issue/${i.id}`,
@@ -318,6 +333,7 @@ export async function startFakeRefold(): Promise<FakeRefold> {
           : wf.id === RUN_WORKFLOW_IDS.work_types ? { space_id: b.space_id, work_types: FAKE_WORK_TYPES[b.space_id] ?? [] }
           : wf.id === RUN_WORKFLOW_IDS.field_options ? (f.opts.fieldOptions !== undefined ? f.opts.fieldOptions : fakeFieldOptions(b, !f.opts.fieldOptionsUnmapped))
           : wf.id === RUN_WORKFLOW_IDS.search ? { items: FAKE_WORK_ITEMS.filter((i) => (!b.work_type_id || i.work_type_id === b.work_type_id) && (!b.query || i.summary.toLowerCase().includes(String(b.query).toLowerCase()) || i.key === b.query)).map(({ work_type_id: _w, ...i }) => i), has_more: false }
+          : wf.id === RUN_WORKFLOW_IDS.work_item ? fakeWorkItem(f, b)
           : wf.id === RUN_WORKFLOW_IDS.field_validate ? ((typeof f.opts.fieldValidate === 'function' ? f.opts.fieldValidate(b) : f.opts.fieldValidate) ?? { valid: true, errors: [], warnings: [] })
           : { ...(f.opts.validate ?? { valid: true, errors: [] }), structure: { project: b.project, phase: b.phase, task: b.task, subtask: b.subtask } };
         const id = `exec-${++seq}`;

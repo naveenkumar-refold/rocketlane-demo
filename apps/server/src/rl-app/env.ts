@@ -10,12 +10,10 @@ import { JIRA_WEBHOOK_KEY } from '../refold/jira-webhook.js';
 /** Installation field names (rocketlane-app/index.js declares them). */
 export const PARAMS = {
   apiKey: 'refoldApiKey', baseUrl: 'refoldBaseUrl', project: 'refoldProject', linkedAccountId: 'refoldLinkedAccountId',
-  /** Rocketlane's public API, for the project field "Jira Work Item ID". */ rocketlaneApiKey: 'rocketlaneApiKey', rocketlaneBaseUrl: 'rocketlaneApiBaseUrl',
   /** The Jira admin webhook (refold/jira-webhook.ts): its URL template, optional JQL, and the Jira admin who makes it. */
   jiraWebhookUrl: 'jiraWebhookUrl', jiraWebhookJql: 'jiraWebhookJql', jiraAdminEmail: 'jiraAdminEmail', jiraAdminApiToken: 'jiraAdminApiToken', jiraSiteUrl: 'jiraSiteUrl',
 } as const;
-export const DEFAULT_ROCKETLANE_API = 'https://api.rocketlane.com/api';
-export const DEFAULT_REFOLD_BASE_URL = 'https://app.refold.ai';
+export const DEFAULT_REFOLD_BASE_URL = 'https://rocketlane.refold.ai';
 export { DEFAULT_PROJECT_NAME };
 
 /** kv keys this app writes. `jira.*` belong to the settings store. */

@@ -64,7 +64,10 @@ export const MOCK_PROJECT_WORKFLOWS = [
   { id: '64dddddddddddddddddddd06', name: 'Jira Field Mapping Options API', description: 'Rocketlane and Jira fields of a level and work type, with defaults', associated_app_slugs: ['jira'], fields: [] },
   { id: '64dddddddddddddddddddd07', name: 'Jira Field Mapping Validate API', description: 'Checks a level’s field mapping', associated_app_slugs: ['jira'], fields: [] },
   { id: '64dddddddddddddddddddd08', name: 'Search Jira Work Items', description: 'Searches the saved space’s work items', associated_app_slugs: ['jira'], fields: [] },
+  { id: '64dddddddddddddddddddd09', name: 'Rocketlane Jira Work Item ID API', description: 'Reads and writes a Rocketlane project’s field Jira Work Item ID', associated_app_slugs: ['rocketlane'], fields: [] },
 ];
+
+const MOCK_PROJECT_ITEMS = new Map<string, string>();
 
 /** What the mock's "Search Jira Work Items" finds (any space): a few Epics and a Customer Implementation. */
 export const MOCK_WORK_ITEMS = [
@@ -110,6 +113,13 @@ function runMockWorkflow(workflowId: string, payload: Record<string, unknown>): 
   if (name === 'Jira Field Mapping Options API') return { ok: true, output: mockFieldMappingOptions(mockWorkTypes(payload.space_id), payload) };
   if (name === 'Jira Field Mapping Validate API') return { ok: true, output: mockValidateFieldMapping(mockWorkTypes(payload.space_id), payload) };
   if (name === 'Search Jira Work Items') return { ok: true, output: mockSearchWorkItems(payload) };
+  if (name === 'Rocketlane Jira Work Item ID API') {
+    // The mock keeps each project's "Jira Work Item ID" in memory.
+    const pid = String(payload.project_id ?? '');
+    if (!['get', 'set'].includes(String(payload.action)) || !/^\d{1,20}$/.test(pid)) return { ok: true, output: { ok: false, error: { code: 'BAD_REQUEST', message: 'action must be get or set and project_id digits' } } };
+    if (payload.action === 'set') { if (payload.work_item_id == null) MOCK_PROJECT_ITEMS.delete(pid); else MOCK_PROJECT_ITEMS.set(pid, String(payload.work_item_id)); }
+    return { ok: true, output: { ok: true, project_id: pid, field_id: 'mock', work_item_id: MOCK_PROJECT_ITEMS.get(pid) ?? null } };
+  }
   return { ok: false, error: 'This workflow has nothing to return' };
 }
 const mockProject = (): RefoldProject => ({

@@ -29,18 +29,18 @@ npm run deploy              # rli deploy (needs a Rocketlane developer login)
 
 ## Installation fields
 
-| Name | Type | Required | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `refoldApiKey` | TEXT, secure | yes | | Refold Org API key (`pk...` production, `tk...` test) |
-| `refoldBaseUrl` | TEXT | no | `https://app.refold.ai` | Refold API base URL |
-| `refoldProject` | TEXT | no | `Rocketlane - Jira Integration` | Refold project id (24 hex characters) or name |
-| `refoldLinkedAccountId` | TEXT | no | | Refold linked account to use. Empty: `rl-<Rocketlane account id>` |
-| `rocketlaneApiKey` | TEXT, secure | no | | Rocketlane API key, so project owners can link an existing Jira work item (project field **Jira Work Item ID**) |
-| `rocketlaneApiBaseUrl` | TEXT | no | `https://api.rocketlane.com/api` | Rocketlane API base URL (`https://api.eu.rocketlane.com/api` in the EU) |
-| `jiraWebhookJql` | TEXT | no | | The webhook's scope, e.g. `project = KAN`. Empty: every issue in every space |
-| `jiraAdminEmail` | TEXT | yes | | A Jira user with the Jira Administrators permission: the webhook is created as this user |
-| `jiraAdminApiToken` | TEXT, secure | yes | | That user's Atlassian API token; used only for the webhook API |
-| `jiraSiteUrl` | TEXT | no | | e.g. `https://your-company.atlassian.net`. Empty: the Jira connection's site |
+Only what differs per customer is asked:
+
+| Name | Type | Meaning |
+| --- | --- | --- |
+| `refoldApiKey` | TEXT, secure | Refold Org API key (`pk...` production, `tk...` test) |
+| `jiraAdminEmail` | TEXT | A Jira user with the Jira Administrators permission: the Jira webhook is created as this user |
+| `jiraAdminApiToken` | TEXT, secure | That user's Atlassian API token; used only for the webhook API |
+
+Everything else is fixed: Refold at `https://rocketlane.refold.ai`, the Refold project **Rocketlane - Jira Integration**, the linked
+account `rl-<Rocketlane account id>`, the Jira site from the Jira connection, a webhook for every issue. (The parameters
+`refoldBaseUrl`, `refoldProject`, `refoldLinkedAccountId`, `jiraWebhookJql`, `jiraSiteUrl` and `jiraWebhookUrl` are still read when
+present, for tests and `rli dev`.)
 
 A secure value may reach the action as a string or as `{ key, value }`; both are read.
 
@@ -192,7 +192,7 @@ reads `widgetId` from its URL and, for this widget, the project from `client.dat
   below the Project row). *Create a new {T} for each project* and *One {T} for all projects*: nothing to choose. *Project owner links
   an existing {T}* and *Project owner decides*: the owner searches Jira ("Search Jira Work Items") and links one, or unlinks it. The
   item's Jira id is saved in the Rocketlane project custom field **Jira Work Item ID** (create it as a text field of projects in
-  Rocketlane), through Rocketlane's API with the installation's `rocketlaneApiKey` (`GET /1.0/fields`, `GET`/`PUT /1.0/projects/{id}`).
+  Rocketlane), by the Refold workflow **Rocketlane Jira Work Item ID API** (`{ action: "get" | "set", project_id, work_item_id }`).
   Routes: `GET`/`PUT /app/rl/project/work-item?rl_project=<id>` `{ id | null }`.
 - **Each project connects to its own space**: the tab shows **Link to Jira**. It creates the project's own Refold config,
   `<linked account id>-project-<Rocketlane project id>`, copying the workspace's Jira connection from the linked account's default

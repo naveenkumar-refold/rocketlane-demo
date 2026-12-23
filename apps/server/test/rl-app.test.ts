@@ -11,9 +11,9 @@ import { clearSessionTokenCache } from '../src/refold/client.js';
 import { jiraApi, onAppInstall, onAppUninstall } from '../src/rl-app/index.js';
 import { JIRA_WEBHOOK_EVENTS } from '../src/refold/jira-webhook.js';
 import { NO_LINKED_ACCOUNT } from '../src/rl-app/env.js';
-import { rocketlaneApiFieldStore, type ProjectFieldStore } from '../src/refold/project-work-item.js';
+import type { ProjectFieldStore } from '../src/refold/project-work-item.js';
 import type { RliArgs, RliCore } from '../src/rl-app/types.js';
-import { ACCOUNT, CONNECTION, FAKE_JIRA_ADMIN, FAKE_SPACES, FIELD_MAPPING_FIELD_IDS, JIRA_SETUP_FIELD_ID, KEY, PROJECT_ITEM_FIELD_IDS, PROJECT_ID, SITE_URL, STRUCTURE_FIELD_IDS, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
+import { ACCOUNT, CONNECTION, FAKE_JIRA_ADMIN, RUN_WORKFLOW_IDS, FAKE_SPACES, FIELD_MAPPING_FIELD_IDS, JIRA_SETUP_FIELD_ID, KEY, PROJECT_ITEM_FIELD_IDS, PROJECT_ID, SITE_URL, STRUCTURE_FIELD_IDS, startFakeRefold, type FakeRefold } from './refold-fake-server.js';
 
 /**
  * The Rocketlane app's server side (src/rl-app): the jiraApi dispatcher with a fake runtime `r` (in-memory kv, installation params)
@@ -334,30 +334,26 @@ describe('jiraApi: Save space, and the project owner\'s Jira work item', () => {
     expect((await callWith(rt, broken, 'GET', P)).body).toMatchObject({ ownerPicks: true, linkedId: null, fieldError: 'no field' });
   });
 
-  it('the Rocketlane API store: finds the field by label across pages, reads and writes the project', async () => {
-    const seen: Array<{ method: string; url: string; body?: any; key?: string }> = [];
-    const fetchStub = (async (url: string, init: any) => {
-      seen.push({ method: init.method, url, key: init.headers['api-key'], ...(init.body ? { body: JSON.parse(init.body) } : {}) });
-      const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'content-type': 'application/json' } });
-      if (url.includes('/1.0/fields') && !url.includes('pageToken')) return json({ data: [{ fieldId: 1, fieldLabel: 'Region', objectType: 'PROJECT' }], pagination: { hasMore: true, nextPageToken: 't2' } });
-      if (url.includes('/1.0/fields')) return json({ data: [{ fieldId: 9, fieldLabel: 'Jira Work Item ID', objectType: 'TASK' }, { fieldId: 7, fieldLabel: 'jira work item id', objectType: 'PROJECT' }], pagination: { hasMore: false } });
-      if (init.method === 'GET') return json({ projectId: 5, fields: [{ fieldId: 7, fieldLabel: 'Jira Work Item ID', fieldValue: '10046' }] });
-      return json({ projectId: 5 });
-    }) as unknown as typeof fetch;
-    const st = rocketlaneApiFieldStore({ baseUrl: 'https://rl.example/api/', apiKey: 'rl-test-key', fetch: fetchStub });
-    expect(await st.read('5')).toBe('10046');
-    await st.write('5', null);
-    expect(seen.map((x) => `${x.method} ${x.url}`)).toEqual([
-      'GET https://rl.example/api/1.0/fields?pageSize=100', 'GET https://rl.example/api/1.0/fields?pageSize=100&pageToken=t2',
-      'GET https://rl.example/api/1.0/projects/5', 'PUT https://rl.example/api/1.0/projects/5',
+  it('the field goes through the Refold workflow "Rocketlane Jira Work Item ID API" (no Rocketlane API key)', async () => {
+    const rt = fakeR(params(), { 'jira.setup': 'single' });
+    await call(rt, 'POST', '/app/refold/jira/structure', { ...sel, project_item_mode: 'link_existing' });
+    const P = '/app/rl/project/work-item?rl_project=77';
+    const runs = () => fake.seen.filter((x) => x.method === 'POST' && x.path === `/api/v2/public/workflow/${RUN_WORKFLOW_IDS.work_item}/execute`);
+    expect((await call(rt, 'GET', P)).body).toMatchObject({ ownerPicks: true, linkedId: null, fieldError: null });
+    expect((await call(rt, 'PUT', P, { id: '50002' })).body.linkedId).toBe('50002');
+    expect(fake.projectItems.get('77')).toBe('50002');
+    expect((await call(rt, 'GET', P)).body.linkedId).toBe('50002');
+    expect((await call(rt, 'PUT', P, { id: null })).body.linkedId).toBeNull();
+    expect(runs().filter((x) => x.body.action === 'set').map((x) => x.body)).toEqual([
+      { action: 'set', project_id: '77', work_item_id: '50002' }, { action: 'set', project_id: '77', work_item_id: null },
     ]);
-    expect(seen.at(-1)!.body).toEqual({ fields: [{ fieldId: 7, fieldValue: null }] });
-    expect(seen.every((x) => x.key === 'rl-test-key')).toBe(true);
-    await expect(rocketlaneApiFieldStore({ baseUrl: 'https://rl.example/api', apiKey: null, fetch: fetchStub }).read('5')).rejects.toThrow(/Rocketlane API key/);
-    const none = (async () => new Response(JSON.stringify({ data: [], pagination: { hasMore: false } }), { status: 200 })) as unknown as typeof fetch;
-    await expect(rocketlaneApiFieldStore({ baseUrl: 'https://rl.example/api', apiKey: 'k', fetch: none }).read('5')).rejects.toThrow(/no project field "Jira Work Item ID"/);
-    const refused = (async () => new Response('{}', { status: 401 })) as unknown as typeof fetch;
-    await expect(rocketlaneApiFieldStore({ baseUrl: 'https://rl.example/api', apiKey: 'k', fetch: refused }).read('5')).rejects.toThrow(/API key was refused/);
+    expect(runs().filter((x) => x.body.action === 'get').every((x) => x.body.project_id === '77' && x.body.work_item_id === null)).toBe(true);
+    expect(runs().every((x) => x.headers.sync_execution === 'true')).toBe(true);
+
+    // The field missing in Rocketlane: the view says so; saving is refused with the same reason
+    fake.opts.noWorkItemField = true;
+    expect((await call(rt, 'GET', P)).body.fieldError).toMatch(/no project field "Jira Work Item ID"/);
+    expect(errorOf(await call(rt, 'PUT', P, { id: '50002' }))).toMatchObject({ errorCode: 'CONFLICT' });
   });
 });
 
