@@ -186,6 +186,19 @@ describe('the linked account\'s Jira admin webhook', () => {
     expect((await connection(rt)).webhook).toMatchObject({ status: 'active', error: null });
   });
 
+  it('events the Jira site refuses are dropped and remembered; the webhook is made without them in the same load', async () => {
+    fake.opts.invalidEvents = ['option_voting_changed', 'board_created'];
+    const rt = fakeR(hookParams());
+    const v = (await connection(rt)).webhook;
+    expect(v).toMatchObject({ status: 'active', skipped: ['option_voting_changed', 'board_created'] });
+    expect(fake.webhooks[0]!.events).toEqual(JIRA_WEBHOOK_EVENTS.filter((e) => !['option_voting_changed', 'board_created'].includes(e)));
+    expect(JIRA_WEBHOOK_EVENTS).not.toContain('option_attachments_changed');
+    // Next time they are left out from the start.
+    fake.seen.length = 0;
+    await onAppInstall(rt.r, { context: ctx('42') } as RliArgs);
+    expect(siteCalls().filter((x) => x.method !== 'GET')).toHaveLength(0);
+  });
+
   it('the update sends only the fields Jira documents', async () => {
     fake.webhooks.push({ id: 1, name: 'manual', url: HOOK_URL, events: ['jira:issue_created'], filters: {}, enabled: true, excludeBody: false });
     fake.opts.adminForbidden = false;

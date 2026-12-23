@@ -95,6 +95,7 @@ function WebhookLine({ hook }: { hook: RlJiraWebhook }) {
   return (
     <p className="jr-muted" data-testid="rl-jira-webhook">
       Jira webhook active{hook.id != null ? ` (#${hook.id})` : ''}: every change {hook.jql ? <>in <code>{hook.jql}</code> </> : 'in every space '}is sent to {host(hook.url)}.
+      {hook.skipped?.length ? <> Your Jira site doesn't offer {hook.skipped.join(', ')}, so those are left out.</> : null}
     </p>
   );
 }

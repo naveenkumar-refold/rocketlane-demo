@@ -105,7 +105,9 @@ export interface FakeRefold {
     /** Field Mapping: replace the Options output; answer mapped:false; the Field Mapping Validate answer. (Fail a run with `failRun`.) */
     fieldOptions: unknown; fieldOptionsUnmapped: boolean; fieldValidate: unknown | ((body: any) => unknown);
     /** The Jira admin user lacks the Jira Administrators permission (403). */
-    adminForbidden: boolean };
+    adminForbidden: boolean;
+    /** Events this Jira site refuses (400 "Invalid event name", the first one only, like Jira). */
+    invalidEvents: string[] };
   stamp: (n: number) => string;
   close: () => Promise<void>;
   reset: () => void;
@@ -115,10 +117,10 @@ export async function startFakeRefold(): Promise<FakeRefold> {
   let seq = 0;
   const f = {} as FakeRefold;
   f.seen = []; f.webhooks = []; f.issues = new Map(); f.configs = new Map(); f.linkedAccounts = new Map();
-  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null, adminForbidden: false };
+  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null, adminForbidden: false, invalidEvents: [] };
   const runs = new Map<string, { polls: number; workflow: string; output: unknown; failed: boolean }>();
   f.stamp = (n) => new Date(Date.UTC(2026, 11, 10, 10, 0, 0) + n * 60_000).toISOString().replace('Z', '+0000');
-  f.reset = () => { f.seen.length = 0; f.webhooks.length = 0; f.issues.clear(); f.configs.clear(); f.linkedAccounts.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null, adminForbidden: false }; runs.clear(); };
+  f.reset = () => { f.seen.length = 0; f.webhooks.length = 0; f.issues.clear(); f.configs.clear(); f.linkedAccounts.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null, adminForbidden: false, invalidEvents: [] }; runs.clear(); };
 
   const issueJson = (i: JiraIssue) => ({
     id: i.id, key: i.key, self: `https://api.atlassian.com/ex/jira/cloud-test/rest/api/3/issue/${i.id}`,
@@ -176,6 +178,8 @@ export async function startFakeRefold(): Promise<FakeRefold> {
         const ALLOWED = ['name', 'description', 'url', 'events', 'filters', 'excludeBody', 'secret'];
         const unknown = Object.keys(s.body ?? {}).filter((k) => !ALLOWED.includes(k));
         if ((s.method === 'POST' || s.method === 'PUT') && unknown.length) return send(400, { messages: [`Unrecognized field "${unknown[0]}"`] });
+        const invalid = (s.method === 'POST' || s.method === 'PUT') ? (s.body?.events ?? []).find((e: string) => f.opts.invalidEvents.includes(e)) : undefined;
+        if (invalid) return send(400, { messages: [{ key: `Invalid event name '${invalid}'.` }] });
         const bad = (x: any) => !/^https:\/\//.test(String(x?.url)) || !Array.isArray(x?.events) || !x.events.length || !x?.name;
         if (!hm[1] && s.method === 'GET') return send(200, f.webhooks.map(out));
         if (!hm[1] && s.method === 'POST') {

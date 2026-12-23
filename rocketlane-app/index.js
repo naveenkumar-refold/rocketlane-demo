@@ -120,7 +120,7 @@ const installationFields = [
 
 
 module.exports = {
-  version: "0.3.10",
+  version: "0.3.11",
   widgets,
   serverActions,
   eventHandlers,

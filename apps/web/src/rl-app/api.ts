@@ -11,7 +11,7 @@ export interface RlConnectionView {
   /** The linked account's Jira webhook (absent from an older server). */
   webhook?: RlJiraWebhook;
 }
-export interface RlJiraWebhook { status: 'off' | 'not_connected' | 'needs_admin' | 'active' | 'failed'; url: string | null; jql: string | null; id: number | null; error: string | null }
+export interface RlJiraWebhook { status: 'off' | 'not_connected' | 'needs_admin' | 'active' | 'failed'; url: string | null; jql: string | null; id: number | null; error: string | null; skipped?: string[] }
 
 export const CONNECTION_KEY = ['rl-app', 'connection'];
 /** The connection reply drives the whole app: check its shape, so an unexpected reply is a readable error, not a crash. */
