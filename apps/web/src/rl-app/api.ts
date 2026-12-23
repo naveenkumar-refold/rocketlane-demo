@@ -8,7 +8,10 @@ export interface RlConnectionView {
   refold: { configured: boolean; error: string | null };
   jira: { status: 'connected' | 'disconnected' | 'not_connected'; site: string | null; account: string | null; connectionId: string | null };
   setup: SetupMode | null;
+  /** The linked account's Jira webhook (absent from an older server). */
+  webhook?: RlJiraWebhook;
 }
+export interface RlJiraWebhook { status: 'off' | 'not_connected' | 'needs_admin' | 'active' | 'failed'; url: string | null; jql: string | null; id: number | null; error: string | null }
 
 export const CONNECTION_KEY = ['rl-app', 'connection'];
 /** The connection reply drives the whole app: check its shape, so an unexpected reply is a readable error, not a crash. */

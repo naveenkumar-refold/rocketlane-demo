@@ -87,10 +87,40 @@ const installationFields = [
     required: false,
     defaultValue: "https://api.rocketlane.com/api",
   },
+  {
+    name: "jiraWebhookJql",
+    label: "Jira webhook JQL",
+    description: "Which issues the webhook covers, e.g. project = KAN. Empty: every issue in every space.",
+    type: "TEXT",
+    required: false,
+  },
+  {
+    name: "jiraAdminEmail",
+    label: "Jira admin email",
+    description: "Email of a Jira user with the Jira Administrators permission. The app creates the Jira webhook that sends Jira changes to Refold (Jira settings → System → Webhooks) as this user.",
+    type: "TEXT",
+    required: true,
+  },
+  {
+    name: "jiraAdminApiToken",
+    label: "Jira admin API token",
+    description: "That user's Atlassian API token (id.atlassian.com → Security → API tokens). Stored securely; used only for the webhook.",
+    type: "TEXT",
+    required: true,
+    secure: true,
+  },
+  {
+    name: "jiraSiteUrl",
+    label: "Jira site URL",
+    description: "e.g. https://your-company.atlassian.net. Empty: the site of the Jira connection.",
+    type: "TEXT",
+    required: false,
+  },
 ];
 
+
 module.exports = {
-  version: "0.3.6",
+  version: "0.3.9",
   widgets,
   serverActions,
   eventHandlers,

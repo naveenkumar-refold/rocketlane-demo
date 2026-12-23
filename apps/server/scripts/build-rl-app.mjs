@@ -10,7 +10,20 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const serverRoot = path.resolve(here, '..');
 const outfile = path.resolve(serverRoot, '../../rocketlane-app/server-actions/lib/jira-server.cjs');
 
+// The Jira webhook URL ({linkedAccountId} is filled in per account) is built in, not asked at install. It holds real Refold ids, so
+// it comes from rocketlane-app/.env (git-ignored) or the JIRA_WEBHOOK_URL environment variable, never from the repo.
+function webhookUrl() {
+  if (process.env.JIRA_WEBHOOK_URL) return process.env.JIRA_WEBHOOK_URL.trim();
+  const env = path.resolve(serverRoot, '../../rocketlane-app/.env');
+  if (!fs.existsSync(env)) return '';
+  const line = fs.readFileSync(env, 'utf8').split(/\r?\n/).find((l) => l.startsWith('JIRA_WEBHOOK_URL='));
+  return line ? line.slice('JIRA_WEBHOOK_URL='.length).trim() : '';
+}
+const jiraWebhookUrl = webhookUrl();
+if (!jiraWebhookUrl) console.warn('build:rl-app: no JIRA_WEBHOOK_URL (rocketlane-app/.env): the app will create no Jira webhook');
+
 const result = await build({
+  define: { __JIRA_WEBHOOK_URL__: JSON.stringify(jiraWebhookUrl) },
   entryPoints: [path.join(serverRoot, 'src/rl-app/index.ts')],
   outfile,
   bundle: true,

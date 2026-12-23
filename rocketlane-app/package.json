@@ -1,6 +1,6 @@
 {
   "name": "rocketlane-jira-app",
-  "version": "0.3.6",
+  "version": "0.3.9",
   "private": true,
   "rocketlaneConfig": {
     "framework": "react-typescript"

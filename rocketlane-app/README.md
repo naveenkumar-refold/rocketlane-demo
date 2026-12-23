@@ -37,6 +37,10 @@ npm run deploy              # rli deploy (needs a Rocketlane developer login)
 | `refoldLinkedAccountId` | TEXT | no | | Refold linked account to use. Empty: `rl-<Rocketlane account id>` |
 | `rocketlaneApiKey` | TEXT, secure | no | | Rocketlane API key, so project owners can link an existing Jira work item (project field **Jira Work Item ID**) |
 | `rocketlaneApiBaseUrl` | TEXT | no | `https://api.rocketlane.com/api` | Rocketlane API base URL (`https://api.eu.rocketlane.com/api` in the EU) |
+| `jiraWebhookJql` | TEXT | no | | The webhook's scope, e.g. `project = KAN`. Empty: every issue in every space |
+| `jiraAdminEmail` | TEXT | yes | | A Jira user with the Jira Administrators permission: the webhook is created as this user |
+| `jiraAdminApiToken` | TEXT, secure | yes | | That user's Atlassian API token; used only for the webhook API |
+| `jiraSiteUrl` | TEXT | no | | e.g. `https://your-company.atlassian.net`. Empty: the Jira connection's site |
 
 A secure value may reach the action as a string or as `{ key, value }`; both are read.
 
@@ -215,6 +219,24 @@ context menu (it says `top` by default), or type `Jira app` in the console filte
 
 Warnings on the Rocketlane page such as `Invalid origin 'https://s3.us-east-1.amazonaws.com' for comlink proxy` come from the host
 page, not from this app.
+
+## Jira webhook
+
+The webhook URL is built in: `npm run build:rl-app` reads `JIRA_WEBHOOK_URL` from `rocketlane-app/.env` (git-ignored, as the URL holds
+real Refold ids) or the environment, with `{linkedAccountId}` where each account's id goes. Without it the build warns and the app
+makes no webhook. With the Jira admin's email and API token set, the app makes a Jira **admin webhook** (Jira settings → System →
+Webhooks) for the linked account with Jira's webhook REST API: `GET`, `POST` and `PUT /rest/webhooks/1.0/webhook`. Refold's OAuth Jira
+connection can't call that API (Jira answers 401 "scope does not match"), so these calls go straight to the Jira site as the admin
+(basic auth). Code: `apps/server/src/refold/jira-webhook.ts`, `apps/server/src/rl-app/webhook.ts`.
+
+- **Events:** every admin webhook event of Jira Cloud (issues, comments, worklogs, attachments, issue links, issue properties,
+  projects, versions, users, Jira settings, sprints, boards, work types, filters). **Scope:** `jiraWebhookJql`, or every issue.
+- **When:** at install if the account's Jira is already connected. Otherwise on the first Jira page load after Jira is connected.
+  Admin webhooks don't expire, so nothing runs on a schedule.
+- **One per linked account:** recorded in kv `jira.jira-webhook`. A webhook Jira already has with the same URL is adopted (also one
+  made by hand) and given every event. A new URL or JQL updates the same webhook (`PUT`).
+- If Jira refuses (wrong token, user not a Jira admin), the Connection tab says why; a page load tries again at most hourly.
+  The API token is never stored in kv, returned to the page or logged.
 
 ## Speed
 
