@@ -191,8 +191,8 @@ reads `widgetId` from its URL and, for this widget, the project from `client.dat
 - **Workspace uses one space for all projects**: the tab says so, and follows the admin's **Project Work Item Mode** (Mappings,
   below the Project row). *Create a new {T} for each project* and *One {T} for all projects*: nothing to choose. *Project owner links
   an existing {T}* and *Project owner decides*: the owner searches Jira ("Search Jira Work Items") and links one, or unlinks it. The
-  item's Jira id is saved in the Rocketlane project custom field **Jira Work Item ID** (create it as a text field of projects in
-  Rocketlane), by the Refold workflow **Rocketlane Jira Work Item ID API** (`{ action: "get" | "set", project_id, work_item_id }`).
+  item's Jira id is saved in the Rocketlane project custom field **Jira Work Item ID** (a text field of projects; the workflow creates
+  it the first time it is needed), by the Refold workflow **Rocketlane Jira Work Item ID API** (`{ action: "get" | "set", project_id, work_item_id }`).
   Routes: `GET`/`PUT /app/rl/project/work-item?rl_project=<id>` `{ id | null }`.
 - **Each project connects to its own space**: the tab shows **Link to Jira**. It creates the project's own Refold config,
   `<linked account id>-project-<Rocketlane project id>`, copying the workspace's Jira connection from the linked account's default

@@ -28,7 +28,8 @@ export const WORK_ITEM_WORKFLOW = 'Rocketlane Jira Work Item ID API';
 /**
  * Through the Refold workflow "Rocketlane Jira Work Item ID API" (run synchronously): payload { action: "get" | "set", project_id,
  * work_item_id }, answer { ok: true, work_item_id } or { ok: false, error: { code, message } } with code BAD_REQUEST, FIELD_MISSING,
- * NOT_FOUND, UNAUTHORIZED or UPSTREAM_ERROR. So the app needs no Rocketlane API key of its own.
+ * NOT_FOUND, UNAUTHORIZED or UPSTREAM_ERROR. So the app needs no Rocketlane API key of its own. The workflow creates the field when it is
+ * missing; FIELD_MISSING is still handled, for an older workflow.
  */
 export function refoldWorkflowFieldStore(env: RefoldEnv): ProjectFieldStore {
   const run = async (payload: { action: 'get' | 'set'; project_id: string; work_item_id: string | null }): Promise<string | null> => {
