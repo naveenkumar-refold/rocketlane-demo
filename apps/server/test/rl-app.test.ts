@@ -8,7 +8,8 @@ import type { FastifyInstance } from 'fastify';
 import { testApp } from './helpers.js';
 import { clearJiraCaches } from '../src/refold/jira-actions.js';
 import { clearSessionTokenCache } from '../src/refold/client.js';
-import { jiraApi, onAppInstall, onAppUninstall } from '../src/rl-app/index.js';
+import { jiraApi, onAppInstall, onAppUninstall, refreshJiraWebhook } from '../src/rl-app/index.js';
+import { JIRA_WEBHOOK_EVENTS } from '../src/refold/jira-webhook.js';
 import { NO_LINKED_ACCOUNT } from '../src/rl-app/env.js';
 import { rocketlaneApiFieldStore, type ProjectFieldStore } from '../src/refold/project-work-item.js';
 import type { RliArgs, RliCore } from '../src/rl-app/types.js';
@@ -133,6 +134,75 @@ describe('jiraApi: the project work item (below the Project row)', () => {
     const run = fake.seen.filter((x) => x.method === 'POST' && /\/execute$/.test(x.path)).at(-1)!;
     expect(run.body).toEqual({ work_type_id: '30006', query: 'acme' });
     expect((await call(rt, 'GET', '/app/refold/jira/work-items')).body.items).toHaveLength(3);
+  });
+});
+
+describe('the linked account\'s Jira webhook', () => {
+  const URL_TEMPLATE = 'https://hooks.example.test/webhook-trigger/org-test/wf-1/{linkedAccountId}';
+  const hookParams = (o: Record<string, unknown> = {}) => params({ jiraWebhookUrl: URL_TEMPLATE, ...o });
+  const hookCalls = () => fake.seen.filter((x) => /\/actions\/httprequest\/execute$/.test(x.path) && String(x.body?.url_path).startsWith('/rest/api/3/webhook'));
+  const connection = async (rt: FakeRt) => (await call(rt, 'GET', '/app/rl/connection')).body;
+
+  it('without a webhook URL nothing is created', async () => {
+    const v = await connection(fakeR(params()));
+    expect(v.webhook).toMatchObject({ status: 'off' });
+    expect(hookCalls()).toHaveLength(0);
+  });
+
+  it('the first page load with Jira connected registers it: the account\'s URL, every event, every space; later loads leave it', async () => {
+    const rt = fakeR(hookParams());
+    const v = await connection(rt);
+    expect(v.webhook).toMatchObject({ status: 'active', url: `https://hooks.example.test/webhook-trigger/org-test/wf-1/${ACCOUNT}`, jql: 'project IN (KAN)', error: null });
+    expect(fake.webhooks).toEqual([{ id: expect.any(Number), url: `https://hooks.example.test/webhook-trigger/org-test/wf-1/${ACCOUNT}`, jqlFilter: 'project IN (KAN)', events: [...JIRA_WEBHOOK_EVENTS], expirationDate: expect.any(String) }]);
+    expect(JIRA_WEBHOOK_EVENTS).toHaveLength(20);
+    expect(rt.kv.get('jira.jira-webhook')).toMatchObject({ linkedAccountId: ACCOUNT, ids: [fake.webhooks[0]!.id], error: null });
+    fake.seen.length = 0;
+    expect((await connection(rt)).webhook.status).toBe('active');
+    expect(hookCalls()).toHaveLength(0);
+  });
+
+  it('install registers it when the account\'s Jira is already connected; YOUR-LINKED-ACCOUNT-ID works as the placeholder', async () => {
+    const rt = fakeR(hookParams({ jiraWebhookUrl: 'https://hooks.example.test/t/YOUR-LINKED-ACCOUNT-ID' }));
+    const res = await onAppInstall(rt.r, { context: ctx('42') } as RliArgs);
+    expect(res).toMatchObject({ source: 'param', webhook: 'active' });
+    expect(fake.webhooks.map((w) => w.url)).toEqual([`https://hooks.example.test/t/${ACCOUNT}`]);
+  });
+
+  it('Jira refusing it shows on the page; a page load retries after an hour at the earliest, the daily run always', async () => {
+    const rt = fakeR(hookParams());
+    fake.opts.webhookRefuse = 'The webhook URL must use the app\'s base URL';
+    expect((await connection(rt)).webhook).toMatchObject({ status: 'failed', error: 'Jira did not register the webhook: The webhook URL must use the app\'s base URL' });
+    fake.seen.length = 0;
+    await connection(rt);
+    expect(hookCalls()).toHaveLength(0);
+    fake.opts.webhookRefuse = null;
+    expect(await refreshJiraWebhook(rt.r, { context: ctx('42') } as RliArgs)).toMatchObject({ status: 'active', error: null });
+    expect(fake.webhooks).toHaveLength(1);
+  });
+
+  it('the daily run refreshes it before it expires, and follows a new scope (old webhook deleted)', async () => {
+    const rt = fakeR(hookParams());
+    await connection(rt);
+    const first = fake.webhooks[0]!.id;
+    rt.kv.set('jira.jira-webhook', { ...(rt.kv.get('jira.jira-webhook') as object), expiresAt: new Date(Date.now() + 3 * 24 * 3600_000).toISOString() });
+    fake.seen.length = 0;
+    expect(await refreshJiraWebhook(rt.r, { context: ctx('42') } as RliArgs)).toMatchObject({ status: 'active', ids: [first], expiresAt: '2027-02-01T10:00:00.000Z' });
+    expect(hookCalls().map((x) => [x.body.method, x.body.url_path, x.body.body])).toEqual([['PUT', '/rest/api/3/webhook/refresh', { webhookIds: [first] }]]);
+
+    const scoped = fakeR(hookParams({ jiraWebhookJql: 'project = KAN' }), Object.fromEntries(rt.kv));
+    expect(await refreshJiraWebhook(scoped.r, { context: ctx('42') } as RliArgs)).toMatchObject({ status: 'active', jql: 'project = KAN' });
+    expect(fake.webhooks.map((w) => w.jqlFilter)).toEqual(['project = KAN']);   // the old one deleted
+  });
+
+  it('a webhook Jira already has (reinstall) is adopted, not doubled; a new URL replaces the old webhook', async () => {
+    await connection(fakeR(hookParams()));
+    const rt = fakeR(hookParams());                                    // fresh kv: the record is gone
+    expect((await connection(rt)).webhook.status).toBe('active');
+    expect(fake.webhooks).toHaveLength(1);
+
+    const moved = fakeR(hookParams({ jiraWebhookUrl: 'https://hooks.example.test/v2/{linkedAccountId}' }), Object.fromEntries(rt.kv));
+    await connection(moved);
+    expect(fake.webhooks.map((w) => w.url)).toEqual([`https://hooks.example.test/v2/${ACCOUNT}`]);
   });
 });
 
@@ -507,6 +577,7 @@ describe('app-only routes', () => {
     expect(await call(rt, 'GET', '/app/rl/connection')).toEqual({ status: 200, body: {
       linkedAccountId: ACCOUNT, refold: { configured: true, error: null },
       jira: { status: 'connected', site: new URL(SITE_URL).host, account: 'fake-admin@acme-test.example', connectionId: CONNECTION }, setup: null,
+      webhook: { status: 'off', url: null, jql: null, ids: [], expiresAt: null, error: null },
     } });
     fake.opts.connected = false;
     clearJiraCaches();
@@ -542,13 +613,13 @@ describe('lifecycle', () => {
   it('onAppInstall upserts rl-<account id> once (udf rocketlane_account_id) and stores it; idempotent', async () => {
     const rt = fakeR(params({ refoldLinkedAccountId: '' }));
     const args = { context: { installation: { productAccountId: 77 } } };
-    expect(await onAppInstall(rt.r, args)).toEqual({ linkedAccountId: 'rl-77', source: 'created' });
+    expect(await onAppInstall(rt.r, args)).toEqual({ linkedAccountId: 'rl-77', source: 'created', webhook: 'off' });
     expect(rt.kv.get('refold.linkedAccountId')).toBe('rl-77');
     expect(fake.linkedAccounts.get('rl-77')).toMatchObject({ udf: { rocketlane_account_id: '77' } });
     const upserts = () => fake.seen.filter((s) => s.method === 'PUT' && s.path === '/api/v2/public/linked-account');
     expect(upserts()).toHaveLength(1);
     expect(upserts()[0]!.body).toMatchObject({ account_id: 'rl-77', udf: { rocketlane_account_id: '77' } });
-    expect(await onAppInstall(rt.r, args)).toEqual({ linkedAccountId: 'rl-77', source: 'kv' });
+    expect(await onAppInstall(rt.r, args)).toEqual({ linkedAccountId: 'rl-77', source: 'kv', webhook: 'off' });
     expect(upserts()).toHaveLength(1);
     // The app then uses it.
     expect((await call(rt, 'GET', '/app/refold/applications', undefined, {})).body.linkedAccountId).toBe('rl-77');
@@ -570,7 +641,7 @@ describe('lifecycle', () => {
 
   it('onAppInstall: the param wins (no upsert); problems are reported, never thrown', async () => {
     const withParam = fakeR(params());
-    expect(await onAppInstall(withParam.r, { context: ctx('1') })).toEqual({ linkedAccountId: ACCOUNT, source: 'param' });
+    expect(await onAppInstall(withParam.r, { context: ctx('1') })).toEqual({ linkedAccountId: ACCOUNT, source: 'param', webhook: 'off' });
     expect(fake.seen).toHaveLength(0);
     const noCtx = fakeR(params({ refoldLinkedAccountId: '' }));
     expect(await onAppInstall(noCtx.r, {})).toMatchObject({ linkedAccountId: null, source: 'none' });
@@ -582,9 +653,9 @@ describe('lifecycle', () => {
   });
 
   it('onAppUninstall clears the app kv keys', async () => {
-    const rt = fakeR(params(), { 'refold.linkedAccountId': 'rl-1', 'jira.setup': 'single', 'jira.refold-jira-mapping-config': { configId: 'x' }, 'jira.refold-lookups': { v: 1 }, other: 1 });
+    const rt = fakeR(params(), { 'refold.linkedAccountId': 'rl-1', 'jira.setup': 'single', 'jira.refold-jira-mapping-config': { configId: 'x' }, 'jira.refold-lookups': { v: 1 }, 'jira.jira-webhook': { ids: [1] }, other: 1 });
     const res = await onAppUninstall(rt.r, {});
-    expect(res.cleared).toEqual(['refold.linkedAccountId', 'jira.setup', 'jira.refold-jira-mapping-config', 'jira.refold-lookups']);
+    expect(res.cleared).toEqual(['refold.linkedAccountId', 'jira.setup', 'jira.refold-jira-mapping-config', 'jira.refold-lookups', 'jira.jira-webhook']);
     expect([...rt.kv.keys()]).toEqual(['other']);
   });
 });
@@ -640,7 +711,7 @@ describe('dev route POST /app/rl-app/invoke', () => {
 });
 
 describe('bundle', () => {
-  it('esbuild bundles src/rl-app without the database; it loads with require() in a fresh Node and exports the three functions', () => {
+  it('esbuild bundles src/rl-app without the database; it loads with require() in a fresh Node and exports its functions', () => {
     const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
     const out = path.resolve(serverRoot, '../../rocketlane-app/server-actions/lib/jira-server.cjs');
     execFileSync(process.execPath, [path.join(serverRoot, 'scripts/build-rl-app.mjs')], { cwd: serverRoot, stdio: 'pipe' });
@@ -649,9 +720,9 @@ describe('bundle', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rl-app-'));
     try {
       const probe = `const l = require(${JSON.stringify(out)}); const w = require(${JSON.stringify(path.resolve(serverRoot, '../../rocketlane-app/server-actions/jira-api.js'))});
-        console.log(JSON.stringify([typeof l.jiraApi, typeof l.onAppInstall, typeof l.onAppUninstall, Object.keys(w).sort()]));`;
+        console.log(JSON.stringify([typeof l.jiraApi, typeof l.onAppInstall, typeof l.onAppUninstall, typeof l.refreshJiraWebhook, Object.keys(w).sort()]));`;
       const res = execFileSync(process.execPath, ['-e', probe], { cwd: dir, encoding: 'utf8' });
-      expect(JSON.parse(res)).toEqual(['function', 'function', 'function', ['jiraApi', 'onAppInstall', 'onAppUninstall']]);
+      expect(JSON.parse(res)).toEqual(['function', 'function', 'function', 'function', ['jiraApi', 'onAppInstall', 'onAppUninstall', 'refreshJiraWebhook']]);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }, 60_000);
 });

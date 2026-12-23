@@ -90,6 +90,8 @@ export const ACTION_SCHEMAS: Record<string, [string[], string[]]> = {
 
 export interface FakeRefold {
   base: string; seen: Seen[]; issues: Map<string, JiraIssue>;
+  /** Jira's dynamic webhooks (via the httprequest action on /rest/api/3/webhook). */
+  webhooks: Array<{ id: number; url: string; jqlFilter: string; events: string[]; expirationDate: string }>;
   /** Linked accounts upserted with PUT /api/v2/public/linked-account, by id. */
   linkedAccounts: Map<string, { name?: string; udf?: Record<string, string> }>;
   /** Project config store: key = configId. Values by field id. */
@@ -99,7 +101,9 @@ export interface FakeRefold {
     /** Workflow runs: polls that answer RUNNING before COMPLETED; return the result with the execute call; make a run FAILED; the validate answer. */
     runningPolls: number; syncReturn: boolean; /** Answer as an older Refold would: no result with sync_execution (the caller polls). */ ignoreSync: boolean; failRun: string[]; validate: { valid: boolean; errors: string[] } | null;
     /** Field Mapping: replace the Options output; answer mapped:false; the Field Mapping Validate answer. (Fail a run with `failRun`.) */
-    fieldOptions: unknown; fieldOptionsUnmapped: boolean; fieldValidate: unknown | ((body: any) => unknown) };
+    fieldOptions: unknown; fieldOptionsUnmapped: boolean; fieldValidate: unknown | ((body: any) => unknown);
+    /** Jira refuses webhook registrations with this error (e.g. the URL rule for OAuth apps). */
+    webhookRefuse: string | null };
   stamp: (n: number) => string;
   close: () => Promise<void>;
   reset: () => void;
@@ -108,11 +112,11 @@ export interface FakeRefold {
 export async function startFakeRefold(): Promise<FakeRefold> {
   let seq = 0;
   const f = {} as FakeRefold;
-  f.seen = []; f.issues = new Map(); f.configs = new Map(); f.linkedAccounts = new Map();
-  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null };
+  f.seen = []; f.webhooks = []; f.issues = new Map(); f.configs = new Map(); f.linkedAccounts = new Map();
+  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null, webhookRefuse: null };
   const runs = new Map<string, { polls: number; workflow: string; output: unknown; failed: boolean }>();
   f.stamp = (n) => new Date(Date.UTC(2026, 11, 10, 10, 0, 0) + n * 60_000).toISOString().replace('Z', '+0000');
-  f.reset = () => { f.seen.length = 0; f.issues.clear(); f.configs.clear(); f.linkedAccounts.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null }; runs.clear(); };
+  f.reset = () => { f.seen.length = 0; f.webhooks.length = 0; f.issues.clear(); f.configs.clear(); f.linkedAccounts.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null, webhookRefuse: null }; runs.clear(); };
 
   const issueJson = (i: JiraIssue) => ({
     id: i.id, key: i.key, self: `https://api.atlassian.com/ex/jira/cloud-test/rest/api/3/issue/${i.id}`,
@@ -195,7 +199,23 @@ export async function startFakeRefold(): Promise<FakeRefold> {
             ] });
           case 'get_project_statuses':
             return action([{ id: '10002', name: 'Task', statuses: STATUSES.map(([name, key], i) => ({ id: String(10000 + i), name, statusCategory: { key } })) }]);
-          case 'httprequest': return action([{ id: '1', name: 'High' }, { id: '2', name: 'Medium' }, { id: '3', name: 'Low' }]);
+          case 'httprequest': {
+            if (String(b.url_path).startsWith('/rest/api/3/webhook')) {
+              const hookId = () => 9000 + f.webhooks.length + f.seen.length;
+              if (b.method === 'GET') return action({ maxResults: 100, startAt: 0, total: f.webhooks.length, isLast: true, values: f.webhooks.map(({ url: _u, ...w }) => w) });
+              if (b.method === 'POST') {
+                const w = b.body?.webhooks?.[0];
+                if (!/^https:\/\//.test(String(b.body?.url)) || !w?.jqlFilter || !Array.isArray(w.events)) return action({ errorMessages: ['Invalid webhook request'] }, 400);
+                if (f.opts.webhookRefuse) return action({ webhookRegistrationResult: [{ errors: [f.opts.webhookRefuse] }] });
+                const id = hookId();
+                f.webhooks.push({ id, url: b.body.url, jqlFilter: w.jqlFilter, events: w.events, expirationDate: '2027-01-22T10:00:00.000+0000' });
+                return action({ webhookRegistrationResult: [{ createdWebhookId: id }] });
+              }
+              if (b.method === 'PUT' && b.url_path === '/rest/api/3/webhook/refresh') return action({ expirationDate: '2027-02-01T10:00:00.000+0000' });
+              if (b.method === 'DELETE') { const ids: number[] = b.body?.webhookIds ?? []; f.webhooks = f.webhooks.filter((w) => !ids.includes(w.id)); return action(null, 202); }
+            }
+            return action([{ id: '1', name: 'High' }, { id: '2', name: 'Medium' }, { id: '3', name: 'Low' }]);
+          }
           case 'find_users': return action(USERS.filter((x) => x.emailAddress === b.query));
           case 'create_issue': {
             const n = ++seq; const key = `KAN-${n}`;

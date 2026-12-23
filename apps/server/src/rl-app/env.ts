@@ -5,11 +5,13 @@ import { DEFAULT_PROJECT_NAME } from '../refold/settings-defaults.js';
 import type { RefoldBackend, RefoldSettings } from '../refold/types.js';
 import type { RliArgs, RliCore } from './types.js';
 import { LOOKUPS_KEY, onceClient } from '../refold/request-cache.js';
+import { JIRA_WEBHOOK_KEY } from '../refold/jira-webhook.js';
 
 /** Installation field names (rocketlane-app/index.js declares them). */
 export const PARAMS = {
   apiKey: 'refoldApiKey', baseUrl: 'refoldBaseUrl', project: 'refoldProject', linkedAccountId: 'refoldLinkedAccountId',
   /** Rocketlane's public API, for the project field "Jira Work Item ID". */ rocketlaneApiKey: 'rocketlaneApiKey', rocketlaneBaseUrl: 'rocketlaneApiBaseUrl',
+  /** The Jira webhook (refold/jira-webhook.ts): its URL template and optional JQL scope. */ jiraWebhookUrl: 'jiraWebhookUrl', jiraWebhookJql: 'jiraWebhookJql',
 } as const;
 export const DEFAULT_ROCKETLANE_API = 'https://api.rocketlane.com/api';
 export const DEFAULT_REFOLD_BASE_URL = 'https://app.refold.ai';
@@ -19,7 +21,7 @@ export { DEFAULT_PROJECT_NAME };
 export const KV = { linkedAccountId: 'refold.linkedAccountId', setup: 'jira.setup' } as const;
 export const STORE_PREFIX = 'jira.';
 /** The settings store's own keys (without the prefix), so uninstall can clear them. */
-export const STORE_KEYS = ['refold-jira-mapping-config', LOOKUPS_KEY] as const;
+export const STORE_KEYS = ['refold-jira-mapping-config', LOOKUPS_KEY, JIRA_WEBHOOK_KEY] as const;
 
 export const NO_LINKED_ACCOUNT = 'This installation has no Refold linked account yet; reinstall the app or set Refold linked account ID';
 

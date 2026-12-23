@@ -1,6 +1,6 @@
 // Rocketlane Marketplace app manifest (CommonJS; `rli build` bundles it with webpack into rli-dist/rli-server.js).
 // The server code is apps/server/src/rl-app, prebuilt by `npm run build:rl-app` (repo root) into server-actions/lib/jira-server.cjs.
-const { jiraApi, onAppInstall, onAppUninstall } = require("./server-actions/jira-api");
+const { jiraApi, onAppInstall, onAppUninstall, refreshJiraWebhook } = require("./server-actions/jira-api");
 
 const widgets = [
   {
@@ -87,12 +87,31 @@ const installationFields = [
     required: false,
     defaultValue: "https://api.rocketlane.com/api",
   },
+  {
+    name: "jiraWebhookUrl",
+    label: "Jira webhook URL",
+    description:
+      "Where Jira sends its events (e.g. your Refold sync workflow's webhook trigger). Put {linkedAccountId} (or YOUR-LINKED-ACCOUNT-ID) where the linked account id goes. Empty: no webhook is created.",
+    type: "TEXT",
+    required: false,
+  },
+  {
+    name: "jiraWebhookJql",
+    label: "Jira webhook JQL",
+    description: "Which issues the webhook covers, e.g. project = KAN. Empty: every Jira space the connection sees (updated daily).",
+    type: "TEXT",
+    required: false,
+  },
 ];
 
+// Daily: create the Jira webhook if it is missing, follow new Jira spaces, and refresh it (Jira expires them after 30 days).
+const scheduledActions = [{ name: "jiraWebhook", run: refreshJiraWebhook, interval: 24 * 60 * 60 * 1000 }];
+
 module.exports = {
-  version: "0.3.6",
+  version: "0.3.7",
   widgets,
   serverActions,
   eventHandlers,
   installationFields,
+  scheduledActions,
 };

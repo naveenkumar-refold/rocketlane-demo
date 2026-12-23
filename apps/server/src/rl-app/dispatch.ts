@@ -11,6 +11,7 @@ import { readSetupField, writeSetupField } from '../refold/jira-setup.js';
 import { getProjectLink, linkProject, resolveMappingConfig } from '../refold/mapping-config.js';
 import { getProjectWorkItem, rocketlaneApiFieldStore, setProjectWorkItem, type ProjectFieldStore } from '../refold/project-work-item.js';
 import { forgetLookups } from '../refold/request-cache.js';
+import { ensureWebhookFor } from './webhook.js';
 import { DEFAULT_ROCKETLANE_API, envFrom, KV, kvGet, kvSet, log, param, PARAMS, type EnvOptions } from './env.js';
 import type { ConnectionView, JiraApiRequest, JiraApiResponse, RliArgs, RliCore, SetupMode } from './types.js';
 
@@ -112,6 +113,7 @@ async function connectionView(q: Req): Promise<ConnectionView> {
     refold: { configured: false, error: null },
     jira: { status: 'not_connected', site: null, account: null, connectionId: null },
     setup: await currentSetup(q.r, env),
+    webhook: { status: param(q.r, PARAMS.jiraWebhookUrl) ? 'not_connected' : 'off', url: null, jql: null, ids: [], expiresAt: null, error: null },
   };
   const client = env.client();
   if (!client) return view;
@@ -123,6 +125,8 @@ async function connectionView(q: Req): Promise<ConnectionView> {
     if (!(e instanceof RefoldError)) throw e;
     view.refold.error = e.message;
   }
+  // The first page load after Jira is connected creates the linked account's Jira webhook (later loads only read its record).
+  if (view.jira.status === 'connected') view.webhook = await ensureWebhookFor(q.r, env, { light: true, connectionId: view.jira.connectionId });
   return view;
 }
 

@@ -37,6 +37,8 @@ npm run deploy              # rli deploy (needs a Rocketlane developer login)
 | `refoldLinkedAccountId` | TEXT | no | | Refold linked account to use. Empty: `rl-<Rocketlane account id>` |
 | `rocketlaneApiKey` | TEXT, secure | no | | Rocketlane API key, so project owners can link an existing Jira work item (project field **Jira Work Item ID**) |
 | `rocketlaneApiBaseUrl` | TEXT | no | `https://api.rocketlane.com/api` | Rocketlane API base URL (`https://api.eu.rocketlane.com/api` in the EU) |
+| `jiraWebhookUrl` | TEXT | no | | Where Jira sends its events, e.g. the Refold sync workflow's webhook trigger; `{linkedAccountId}` (or `YOUR-LINKED-ACCOUNT-ID`) is replaced by the linked account id. Empty: no webhook |
+| `jiraWebhookJql` | TEXT | no | | The webhook's scope (Jira requires one), e.g. `project = KAN`. Empty: every Jira space the connection sees, followed daily |
 
 A secure value may reach the action as a string or as `{ key, value }`; both are read.
 
@@ -215,6 +217,22 @@ context menu (it says `top` by default), or type `Jira app` in the console filte
 
 Warnings on the Rocketlane page such as `Invalid origin 'https://s3.us-east-1.amazonaws.com' for comlink proxy` come from the host
 page, not from this app.
+
+## Jira webhook
+
+With `jiraWebhookUrl` set, the app registers a Jira **dynamic webhook** for the linked account (`POST /rest/api/3/webhook`, through
+the Refold Jira connection's `httprequest` action), with all 20 events Jira allows for one (issue, comment, issue property,
+sprint, version). Code: `apps/server/src/refold/jira-webhook.ts`, `apps/server/src/rl-app/webhook.ts`.
+
+- **When:** at install if the account's Jira is already connected. Otherwise on the first Jira page load after Jira is connected,
+  since Jira can't be called before that. Then daily (scheduled action `jiraWebhook`): it registers a missing webhook,
+  re-scopes when the Jira spaces changed (new webhook, old deleted) and refreshes it (Jira expires dynamic webhooks after 30 days).
+- **One per linked account and URL:** recorded in kv `jira.jira-webhook`. A webhook Jira already has with the same scope and events is
+  adopted (reinstall). A new URL replaces the old webhook.
+- **Jira's limits:** an OAuth app may have 5 dynamic webhooks per user per site, and Jira says the URL "must use the same base URL as the
+  app" (here: Refold's Jira OAuth app). If Jira refuses, the Connection tab shows its reason and the app tries again daily (a page load
+  retries at most hourly).
+- The Connection tab shows the webhook's state. Uninstall forgets the record; the webhook itself expires in Jira within 30 days.
 
 ## Speed
 

@@ -3,4 +3,4 @@
  * Nothing reachable from here may import the database at runtime.
  */
 export { jiraApi } from './dispatch.js';
-export { onAppInstall, onAppUninstall } from './lifecycle.js';
+export { onAppInstall, onAppUninstall, refreshJiraWebhook } from './lifecycle.js';

@@ -8,7 +8,7 @@ import { useToast } from '../ui/Toast';
 import { siteHost } from '../integrations/jira/common';
 import { ConnectJiraSection, JiraConnectionCard, SetupChoice, setupSavedMessage } from '../integrations/jira/ConnectionParts';
 import type { JiraRefold } from '../integrations/jira/RefoldConnection';
-import { CONNECTION_KEY, saveSetup, type RlConnectionView } from './api';
+import { CONNECTION_KEY, saveSetup, type RlConnectionView, type RlJiraWebhook } from './api';
 
 /** The app's Connection tab: Log in to Jira (Refold connect), or the connection card plus "How projects connect to Jira" saved with PUT /app/rl/setup. */
 export function ConnectionTab({ view, rf, onSaved }: { view: RlConnectionView; rf: JiraRefold; onSaved: (mode: SetupMode) => void }) {
@@ -66,6 +66,7 @@ function ConnectedSection({ view, rf, onSaved, banner }: { view: RlConnectionVie
         onReconnect={reconnect}
         onDisconnect={disconnect}
       />
+      {view.webhook && <WebhookLine hook={view.webhook} />}
       <div className="jr-divider" role="separator" />
       <SetupChoice value={setup} onChange={setSetup} />
       {setup === 'per_project' && (
@@ -79,5 +80,21 @@ function ConnectedSection({ view, rf, onSaved, banner }: { view: RlConnectionVie
       </div>
       {rf.modals}
     </div>
+  );
+}
+
+/** The Jira webhook that tells Refold about changes in Jira (made from the installation's "Jira webhook URL"). */
+function WebhookLine({ hook }: { hook: RlJiraWebhook }) {
+  const host = (u: string | null) => { try { return u ? new URL(u).host : ''; } catch { return ''; } };
+  const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+  if (hook.status === 'off') return <p className="jr-muted" data-testid="rl-jira-webhook">Jira webhook: not set up. Add a <b>Jira webhook URL</b> in the app's settings to have Jira send its changes.</p>;
+  if (hook.status === 'not_connected') return null;
+  if (hook.status === 'failed') {
+    return <Banner tone="warning" icon={<span />}><span data-testid="rl-jira-webhook">The Jira webhook could not be set up: {hook.error}. It is tried again daily.</span></Banner>;
+  }
+  return (
+    <p className="jr-muted" data-testid="rl-jira-webhook">
+      Jira webhook active: every change{hook.jql ? <> in <code>{hook.jql}</code></> : null} is sent to {host(hook.url)}{hook.expiresAt ? <>, renewed daily (expires {day(hook.expiresAt)} otherwise)</> : null}.
+    </p>
   );
 }

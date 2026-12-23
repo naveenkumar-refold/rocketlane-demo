@@ -1,3 +1,4 @@
+import type { JiraWebhookView } from '../refold/jira-webhook.js';
 /**
  * The parts of the Rocketlane app runtime (`@rocketlane/rli`) the Jira app uses. Read defensively: the platform's shapes are not
  * guaranteed beyond what is listed here.
@@ -29,4 +30,6 @@ export interface ConnectionView {
   refold: { configured: boolean; error: string | null };
   jira: { status: 'connected' | 'disconnected' | 'not_connected'; site: string | null; account: string | null; connectionId: string | null };
   setup: SetupMode | null;
+  /** The linked account's Jira webhook (refold/jira-webhook.ts). */
+  webhook: JiraWebhookView;
 }
