@@ -410,12 +410,21 @@ describe('jiraApi: Sync rules', () => {
   const R = '/app/refold/jira/sync-rules';
   const rule = (id: string, value = 'Build') => ({ id, name: `Rule ${id}`, enabled: true, condition: { op: 'OR', children: [{ field: 'phase.phaseName', operator: 'eq', value }] } });
 
-  it('the view: both settings, and a field picker from Refold (custom fields once a Task Work Type is saved)', async () => {
+  it('the view: both settings at once; the field picker from Refold with /options (custom fields once a Task Work Type is saved)', async () => {
     const rt = fakeR(params());
+    const runsOf = () => fake.seen.filter((x) => x.path === `/api/v2/public/workflow/${RUN_WORKFLOW_IDS.rule_options}/execute`).length;
     let v = (await call(rt, 'GET', R)).body;
     expect(v.settings.rl_to_jira).toEqual({ available: true, value: { version: 1, default: { rules: [] }, projects: {} }, unreadable: null });
     expect(v.missing).toEqual([]);
     expect(v.project).toBeNull();
+    // The quick view runs no workflow: the built-in fields, typed values.
+    expect(v.preview).toBe(false);
+    expect(v.notes).toEqual([]);
+    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'status.label').values).toBeUndefined();
+    expect(runsOf()).toBe(0);
+
+    v = (await call(rt, 'GET', `${R}/options`)).body;
+    expect(runsOf()).toBe(1);
     expect(v.preview).toBe(true);
     expect(v.projects).toEqual([{ id: '77', name: 'Acme' }]);
     expect(v.notes).toEqual(['Rocketlane custom fields appear once a Jira space and a Task Work Type are saved on the Mappings tab.']);
@@ -423,7 +432,9 @@ describe('jiraApi: Sync rules', () => {
     expect(v.fields.rl_to_jira.find((f: any) => f.path === 'assignees.members.emailId').values).toEqual(['ana@acme-test.example']);
 
     await call(rt, 'POST', '/app/refold/jira/structure', sel);
-    v = (await call(rt, 'GET', R)).body;
+    v = (await call(rt, 'GET', `${R}/options`)).body;
+    expect(runsOf()).toBe(1);   // the options workflow's lists are kept for 10 minutes
+    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'status.label').values).toEqual(['To do', 'In progress', 'Done']);
     expect(v.notes).toEqual([]);
     expect(v.fields.rl_to_jira.find((f: any) => f.path === 'fields.1')).toEqual({ path: 'fields.1', label: 'At Risk', kind: 'yes_no', custom: true });
     expect(v.fields.jira_to_rl.find((f: any) => f.path === 'issuetype.name').values.length).toBeGreaterThan(0);
@@ -481,7 +492,7 @@ describe('jiraApi: Sync rules', () => {
 
     fake.opts.omitWorkflows = ['Jira Sync Rules Options API'];
     const fresh = fakeR(params());   // the workflow list is kept for 10 minutes: a new installation reads it now
-    const v = (await call(fresh, 'GET', R)).body;
+    const v = (await call(fresh, 'GET', `${R}/options`)).body;
     expect(v.preview).toBe(false);
     expect(v.notes).toContain('Statuses, phases and people are typed in: add the Refold workflow "Jira Sync Rules Options API" to pick them from lists.');
     expect(v.fields.rl_to_jira.find((f: any) => f.path === 'status.label').values).toBeUndefined();

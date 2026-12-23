@@ -76,13 +76,35 @@ function projectOf(env: RefoldEnv, rlProject: string | null): SyncRulesView['pro
   return { id: rlProject, mode: env.scope?.kind === 'project' ? 'own' : 'override' };
 }
 
+/** The options workflow reads all of Rocketlane and Jira (20–30 s), so a run may take longer than the usual 45 s budget. */
+const OPTIONS_TIMEOUT_MS = 90_000;
+/** Its lists (not the tasks) are kept in the store this long, per project: the page then opens with them at once. */
+export const SYNC_RULE_OPTIONS_TTL_MS = 10 * 60_000;
+const optionsKey = (rlProject: string | null) => `sync-rule-options.${rlProject ?? 'workspace'}`;
+
 async function runOptions(ctx: WorkflowContext, payload: Record<string, unknown>): Promise<RuleOptions | null> {
   const w = ctx.find(SYNC_RULES_OPTIONS_WORKFLOW);
   if (!w) return null;
-  return readOptions(await callRefoldWorkflow(ctx.client, ctx.acct, ctx.projectId, w, payload));
+  return readOptions(await callRefoldWorkflow(ctx.client, ctx.acct, ctx.projectId, w, payload, { timeoutMs: OPTIONS_TIMEOUT_MS }));
 }
 
-export async function getSyncRulesView(env: RefoldEnv, rlProject: string | null = null): Promise<SyncRulesView> {
+/** The lists, from the store when fresh, else from the workflow (then stored). */
+async function cachedOptions(env: RefoldEnv, ctx: WorkflowContext, rlProject: string | null): Promise<RuleOptions | null> {
+  if (!ctx.find(SYNC_RULES_OPTIONS_WORKFLOW)) return null;
+  const key = optionsKey(rlProject);
+  const hit = await env.store.get<{ at: number; value: RuleOptions }>(key).catch(() => null);
+  if (hit && Date.now() - hit.at < SYNC_RULE_OPTIONS_TTL_MS && Date.now() >= hit.at) return hit.value;
+  const o = await runOptions(ctx, rlProject ? { rl_project_id: rlProject } : {});
+  if (o) await env.store.set(key, { at: Date.now(), value: { ...o, tasks: null } }).catch(() => undefined);
+  return o;
+}
+
+/**
+ * The sync rules page. Without `lists` it answers at once: the saved rules and the built-in fields. With `lists` (GET
+ * /sync-rules/options, which the page asks for next) it also runs what fills the pickers: the Rocketlane custom fields, the
+ * Jira work types and the optional "Jira Sync Rules Options API" workflow, which is slow, so its answer is cached.
+ */
+export async function getSyncRulesView(env: RefoldEnv, rlProject: string | null = null, lists = false): Promise<SyncRulesView> {
   const project = projectOf(env, rlProject);
   const [{ v, ids, saved }, ctx] = await Promise.all([configFieldsByName(env, READ_FIELDS), workflowContext(env)]);
   const raw = (k: RuleDirection) => v.fields.find((f) => f.id === ids[k])?.value;
@@ -96,10 +118,11 @@ export async function getSyncRulesView(env: RefoldEnv, rlProject: string | null 
   const taskType = saved.task.trim();
   const realTaskType = taskType && taskType !== NO_WORK_ITEM ? taskType : '';
   // Everything the picker needs, at the same time; each part may fail on its own.
+  const none = Promise.resolve(null);
   const [fm, wt, opt] = await Promise.allSettled([
-    spaceId && realTaskType ? getFieldMappingOptions(env, { level: 'task', space_id: spaceId, work_type_id: realTaskType }) : Promise.resolve(null),
-    spaceId ? runWorkTypes(ctx, spaceId) : Promise.resolve(null),
-    runOptions(ctx, project ? { rl_project_id: project.id } : {}),
+    lists && spaceId && realTaskType ? getFieldMappingOptions(env, { level: 'task', space_id: spaceId, work_type_id: realTaskType }) : none,
+    lists && spaceId ? runWorkTypes(ctx, spaceId) : none,
+    lists ? cachedOptions(env, ctx, project?.id ?? null) : none,
   ]);
   const options = opt.status === 'fulfilled' ? opt.value : null;
   if (opt.status === 'rejected') notes.push(`"${SYNC_RULES_OPTIONS_WORKFLOW}" failed: ${errText(opt.reason)}`);
@@ -117,7 +140,7 @@ export async function getSyncRulesView(env: RefoldEnv, rlProject: string | null 
     set(jira, 'priority.name', vals('priority'));
     set(jira, 'status.name', vals('status'));
   } else if (fm.status === 'rejected') notes.push(`Rocketlane custom fields could not be loaded: ${errText(fm.reason)}`);
-  else notes.push('Rocketlane custom fields appear once a Jira space and a Task Work Type are saved on the Mappings tab.');
+  else if (lists) notes.push('Rocketlane custom fields appear once a Jira space and a Task Work Type are saved on the Mappings tab.');
   if (wt.status === 'fulfilled' && wt.value) set(jira, 'issuetype.name', wt.value.workTypes.map((t) => t.name).filter(Boolean));
   if (options) {
     set(rl, 'status.label', options.task_statuses);
@@ -125,7 +148,7 @@ export async function getSyncRulesView(env: RefoldEnv, rlProject: string | null 
     set(rl, 'assignees.members.emailId', options.users);
     if (options.jira_statuses.length) set(jira, 'status.name', options.jira_statuses);
     set(jira, 'labels', options.jira_labels);
-  } else if (opt.status === 'fulfilled') {
+  } else if (lists && opt.status === 'fulfilled') {
     notes.push(`Statuses, phases and people are typed in: add the Refold workflow "${SYNC_RULES_OPTIONS_WORKFLOW}" to pick them from lists.`);
   }
 

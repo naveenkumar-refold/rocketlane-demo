@@ -250,8 +250,12 @@ optional workflow **Jira Sync Rules Options API** adds lists to pick from (task 
 statuses and labels, projects) and, with `{ rl_project_id, include_tasks: true }`, a project's `tasks` for **Preview**, which runs the
 draft rules on them in the browser. Without it, those values are typed and Preview is hidden.
 
+That workflow takes 20–30 s, so the page doesn't wait for it: `GET /sync-rules` answers at once with the saved rules and the built-in
+fields, and the page then asks `GET /sync-rules/options` for the lists (values are typed until they arrive). The workflow's lists are
+kept in the app's storage for 10 minutes per project (`jira.sync-rule-options.<project | workspace>`); the Preview's tasks are not.
+
 Routes: `GET /app/refold/jira/sync-rules`, `PUT /app/refold/jira/sync-rules` `{ direction, scope: "default" | "project", rules | null }`,
-`GET /app/refold/jira/sync-rules/preview?project_id=` (all also with `rl_project`, from the project tab).
+`GET /app/refold/jira/sync-rules/options`, `GET /app/refold/jira/sync-rules/preview?project_id=` (all also with `rl_project`, from the project tab).
 
 ## Jira webhook
 

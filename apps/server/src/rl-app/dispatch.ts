@@ -54,6 +54,7 @@ route('POST', '/app/refold/jira/field-mapping/batch', async (q) => saveFieldMapp
 // Sync rules: with rl_project (shared), a project's own rules; see refold/jira-sync-rules.ts.
 route('GET', '/app/refold/jira/sync-rules', async (q) => getSyncRulesView(await q.env(), q.rlProject), { shared: true });
 route('PUT', '/app/refold/jira/sync-rules', async (q) => saveSyncRules(await q.env(), q.body, q.rlProject), { shared: true });
+route('GET', '/app/refold/jira/sync-rules/options', async (q) => getSyncRulesView(await q.env(), q.rlProject, true), { shared: true });
 route('GET', '/app/refold/jira/sync-rules/preview', async (q) => getSyncRulesPreviewTasks(await q.env(), q.rlProject ?? q.query.project_id ?? null), { shared: true });
 // ---- Refold applications (connect / disconnect Jira)
 route('GET', '/app/refold/applications', async (q) => listApplicationsView(await q.env()));

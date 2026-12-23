@@ -41,7 +41,25 @@ interface SaveResult { saved: boolean; issues: RuleIssue[]; setting?: SettingVie
 
 export const SYNC_RULES_KEY = ['refold', 'jira-sync-rules'] as const;
 const R = '/app/refold/jira/sync-rules';
-const useSyncRules = () => useQuery({ queryKey: SYNC_RULES_KEY, queryFn: () => api<SyncRulesView>(R), retry: false, refetchOnWindowFocus: false, staleTime: Infinity });
+/**
+ * The rules come first (GET sync-rules, quick); the lists that fill the pickers follow (GET sync-rules/options: the Rocketlane custom
+ * fields and the optional options workflow, which can take half a minute). Until they come, values are typed in.
+ */
+function useSyncRules() {
+  const base = useQuery({ queryKey: SYNC_RULES_KEY, queryFn: () => api<SyncRulesView>(R), retry: false, refetchOnWindowFocus: false, staleTime: Infinity });
+  const lists = useQuery({
+    queryKey: [...SYNC_RULES_KEY, 'lists'], queryFn: () => api<SyncRulesView>(`${R}/options`), enabled: !!base.data,
+    retry: false, refetchOnWindowFocus: false, staleTime: Infinity,
+  });
+  const data = useMemo<SyncRulesView | undefined>(() => {
+    const b = base.data;
+    if (!b) return undefined;
+    if (lists.data) return { ...b, fields: lists.data.fields, notes: lists.data.notes, projects: lists.data.projects, preview: lists.data.preview };
+    const note = lists.isError ? `The lists of fields and values could not be loaded: ${(lists.error as Error | null)?.message ?? 'unknown error'}` : 'Loading the lists of fields and values…';
+    return { ...b, notes: [...b.notes, note] };
+  }, [base.data, lists.data, lists.isError, lists.error]);
+  return { data, isLoading: base.isLoading, isError: base.isError, error: base.error, isFetching: base.isFetching, refetch: base.refetch };
+}
 
 const DIRECTIONS: Array<{ key: RuleDirection; label: ReactNode; text: string }> = [
   { key: 'rl_to_jira', label: <span className="jr-dir-label"><RocketlaneMark size={14} /> Rocketlane → Jira <JiraMark size={14} /></span>, text: 'Rocketlane → Jira' },
@@ -472,7 +490,9 @@ interface PreviewTask { taskId?: unknown; taskName?: unknown; phase?: { phaseNam
 
 /** Runs the rules (as drafted) against a project's tasks in the browser; nothing is changed or sent. */
 function Preview({ v, rules, projectId }: { v: SyncRulesView; rules: SyncRule[]; projectId?: string }) {
-  const [pick, setPick] = useState<string | null>(projectId ?? v.projects[0]?.id ?? null);
+  // The project list arrives with the pick-lists, after the first render: until one is picked, the first is used.
+  const [picked, setPick] = useState<string | null>(null);
+  const pick = picked ?? v.projects[0]?.id ?? null;
   const [shown, setShown] = useState(false);
   const pid = projectId ?? pick;
   const q = useQuery({
