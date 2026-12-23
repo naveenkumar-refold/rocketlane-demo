@@ -5,14 +5,19 @@ import { log, param, PARAMS } from './env.js';
 import type { RliCore } from './types.js';
 
 /**
- * The linked account's Jira admin webhook (see refold/jira-webhook.ts), from the installation's "Jira webhook URL" and "Jira webhook
- * JQL", made with the installation's Jira admin email + API token on the Jira site (the connection's site, or "Jira site URL").
+ * The linked account's Jira admin webhook (see refold/jira-webhook.ts), to the built-in webhook URL (the linked account id put in)
+ * and the installation's optional "Jira webhook JQL", made with the installation's Jira admin email + API token on the Jira site (the connection's site, or "Jira site URL").
  * Runs when the app is installed and when the Jira page loads (light: only when it isn't recorded yet, or failed over an hour ago);
  * a first install usually has no Jira connection yet, so the first page load after connecting makes it. Never throws.
  */
+/** Built in by `npm run build:rl-app` (rocketlane-app/.env, git-ignored); absent when run from source (tests, the dev route). */
+declare const __JIRA_WEBHOOK_URL__: string | undefined;
+const BUILT_IN_URL = typeof __JIRA_WEBHOOK_URL__ === 'string' ? __JIRA_WEBHOOK_URL__ : '';
+
 export async function ensureWebhookFor(r: RliCore, env: RefoldEnv, o: { light?: boolean; site?: string | null } = {}): Promise<JiraWebhookView> {
   const base: JiraWebhookView = { status: 'off', url: null, jql: null, id: null, error: null };
-  const urlTemplate = param(r, PARAMS.jiraWebhookUrl);
+  // Built in; the jiraWebhookUrl parameter (not shown at install) only overrides it, for tests.
+  const urlTemplate = param(r, PARAMS.jiraWebhookUrl) || BUILT_IN_URL;
   if (!urlTemplate) return base;
   const email = param(r, PARAMS.jiraAdminEmail), apiToken = param(r, PARAMS.jiraAdminApiToken);
   if (!email || !apiToken) return { ...base, status: 'needs_admin' };

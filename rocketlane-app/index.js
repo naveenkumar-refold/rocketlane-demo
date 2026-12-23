@@ -88,14 +88,6 @@ const installationFields = [
     defaultValue: "https://api.rocketlane.com/api",
   },
   {
-    name: "jiraWebhookUrl",
-    label: "Jira webhook URL",
-    description:
-      "Where Jira sends its events (e.g. your Refold sync workflow's webhook trigger). Put {linkedAccountId} (or YOUR-LINKED-ACCOUNT-ID) where the linked account id goes. Empty: no webhook is created. Needs the Jira admin email and API token below.",
-    type: "TEXT",
-    required: false,
-  },
-  {
     name: "jiraWebhookJql",
     label: "Jira webhook JQL",
     description: "Which issues the webhook covers, e.g. project = KAN. Empty: every issue in every space.",
@@ -105,16 +97,16 @@ const installationFields = [
   {
     name: "jiraAdminEmail",
     label: "Jira admin email",
-    description: "Email of a Jira user with the Jira Administrators permission. The app creates the Jira webhook (Jira settings → System → Webhooks) as this user.",
+    description: "Email of a Jira user with the Jira Administrators permission. The app creates the Jira webhook that sends Jira changes to Refold (Jira settings → System → Webhooks) as this user.",
     type: "TEXT",
-    required: false,
+    required: true,
   },
   {
     name: "jiraAdminApiToken",
     label: "Jira admin API token",
     description: "That user's Atlassian API token (id.atlassian.com → Security → API tokens). Stored securely; used only for the webhook.",
     type: "TEXT",
-    required: false,
+    required: true,
     secure: true,
   },
   {
@@ -128,7 +120,7 @@ const installationFields = [
 
 
 module.exports = {
-  version: "0.3.8",
+  version: "0.3.9",
   widgets,
   serverActions,
   eventHandlers,

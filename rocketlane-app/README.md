@@ -37,10 +37,9 @@ npm run deploy              # rli deploy (needs a Rocketlane developer login)
 | `refoldLinkedAccountId` | TEXT | no | | Refold linked account to use. Empty: `rl-<Rocketlane account id>` |
 | `rocketlaneApiKey` | TEXT, secure | no | | Rocketlane API key, so project owners can link an existing Jira work item (project field **Jira Work Item ID**) |
 | `rocketlaneApiBaseUrl` | TEXT | no | `https://api.rocketlane.com/api` | Rocketlane API base URL (`https://api.eu.rocketlane.com/api` in the EU) |
-| `jiraWebhookUrl` | TEXT | no | | Where Jira sends its events, e.g. the Refold sync workflow's webhook trigger; `{linkedAccountId}` (or `YOUR-LINKED-ACCOUNT-ID`) is replaced by the linked account id. Empty: no webhook |
 | `jiraWebhookJql` | TEXT | no | | The webhook's scope, e.g. `project = KAN`. Empty: every issue in every space |
-| `jiraAdminEmail` | TEXT | no | | A Jira user with the Jira Administrators permission: the webhook is created as this user |
-| `jiraAdminApiToken` | TEXT, secure | no | | That user's Atlassian API token; used only for the webhook API |
+| `jiraAdminEmail` | TEXT | yes | | A Jira user with the Jira Administrators permission: the webhook is created as this user |
+| `jiraAdminApiToken` | TEXT, secure | yes | | That user's Atlassian API token; used only for the webhook API |
 | `jiraSiteUrl` | TEXT | no | | e.g. `https://your-company.atlassian.net`. Empty: the Jira connection's site |
 
 A secure value may reach the action as a string or as `{ key, value }`; both are read.
@@ -223,7 +222,9 @@ page, not from this app.
 
 ## Jira webhook
 
-With `jiraWebhookUrl` and the Jira admin's email and API token set, the app makes a Jira **admin webhook** (Jira settings → System →
+The webhook URL is built in: `npm run build:rl-app` reads `JIRA_WEBHOOK_URL` from `rocketlane-app/.env` (git-ignored, as the URL holds
+real Refold ids) or the environment, with `{linkedAccountId}` where each account's id goes. Without it the build warns and the app
+makes no webhook. With the Jira admin's email and API token set, the app makes a Jira **admin webhook** (Jira settings → System →
 Webhooks) for the linked account with Jira's webhook REST API: `GET`, `POST` and `PUT /rest/webhooks/1.0/webhook`. Refold's OAuth Jira
 connection can't call that API (Jira answers 401 "scope does not match"), so these calls go straight to the Jira site as the admin
 (basic auth). Code: `apps/server/src/refold/jira-webhook.ts`, `apps/server/src/rl-app/webhook.ts`.

@@ -113,7 +113,7 @@ async function connectionView(q: Req): Promise<ConnectionView> {
     refold: { configured: false, error: null },
     jira: { status: 'not_connected', site: null, account: null, connectionId: null },
     setup: await currentSetup(q.r, env),
-    webhook: { status: param(q.r, PARAMS.jiraWebhookUrl) ? 'not_connected' : 'off', url: null, jql: null, id: null, error: null },
+    webhook: { status: 'not_connected', url: null, jql: null, id: null, error: null },
   };
   const client = env.client();
   if (!client) return view;
