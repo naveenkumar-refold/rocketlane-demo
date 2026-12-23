@@ -181,6 +181,20 @@ describe('the linked account\'s Jira admin webhook', () => {
     expect(fake.webhooks).toEqual([expect.objectContaining({ id: 5, url: `https://hooks.example.test/v2/${ACCOUNT}`, filters: { 'issue-related-events-section': 'project = KAN' } })]);
   });
 
+  it('a failure recorded by an older version is retried on the next page load, not an hour later', async () => {
+    const rt = fakeR(hookParams(), { 'jira.jira-webhook': { linkedAccountId: ACCOUNT, url: HOOK_URL, jql: '', id: null, registeredAt: null, error: 'Jira answered 400', triedAt: new Date().toISOString() } });
+    expect((await connection(rt)).webhook).toMatchObject({ status: 'active', error: null });
+  });
+
+  it('the update sends only the fields Jira documents', async () => {
+    fake.webhooks.push({ id: 1, name: 'manual', url: HOOK_URL, events: ['jira:issue_created'], filters: {}, enabled: true, excludeBody: false });
+    fake.opts.adminForbidden = false;
+    const rt = fakeR(hookParams());
+    expect((await connection(rt)).webhook).toMatchObject({ status: 'active', id: 1 });   // updated with the documented fields only
+    const put = siteCalls().find((x) => x.method === 'PUT')!;
+    expect(Object.keys(put.body).sort()).toEqual(['description', 'events', 'excludeBody', 'name', 'url']);
+  });
+
   it('wrong credentials or a non-admin user: the page says why, retries after an hour at the earliest; install always tries', async () => {
     const wrong = fakeR(hookParams({ jiraAdminApiToken: { key: 'jiraAdminApiToken', value: 'not-the-token' } }));
     expect((await connection(wrong)).webhook).toMatchObject({ status: 'failed', error: 'Jira refused the Jira admin email and API token (check both in the app\'s settings)' });

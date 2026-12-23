@@ -172,6 +172,10 @@ export async function startFakeRefold(): Promise<FakeRefold> {
         if (s.headers.authorization !== expected) return send(401, { errorMessages: ['Unauthorized'] });
         if (f.opts.adminForbidden) return send(403, { errorMessages: ['Forbidden'] });
         const out = (w: FakeRefold['webhooks'][number]) => ({ self: `${f.base}/rest/webhooks/1.0/webhook/${w.id}`, lastUpdated: 1, ...w, id: undefined });
+        // Like Jira: undocumented fields are refused with 400.
+        const ALLOWED = ['name', 'description', 'url', 'events', 'filters', 'excludeBody', 'secret'];
+        const unknown = Object.keys(s.body ?? {}).filter((k) => !ALLOWED.includes(k));
+        if ((s.method === 'POST' || s.method === 'PUT') && unknown.length) return send(400, { messages: [`Unrecognized field "${unknown[0]}"`] });
         const bad = (x: any) => !/^https:\/\//.test(String(x?.url)) || !Array.isArray(x?.events) || !x.events.length || !x?.name;
         if (!hm[1] && s.method === 'GET') return send(200, f.webhooks.map(out));
         if (!hm[1] && s.method === 'POST') {
@@ -184,7 +188,7 @@ export async function startFakeRefold(): Promise<FakeRefold> {
         if (!w) return send(404, { errorMessages: ['Webhook not found'] });
         if (s.method === 'PUT') {
           if (bad(s.body)) return send(400, { errorMessages: ['Invalid webhook'] });
-          Object.assign(w, { name: s.body.name, url: s.body.url, events: s.body.events, filters: s.body.filters ?? {}, enabled: s.body.enabled !== false });
+          Object.assign(w, { name: s.body.name, url: s.body.url, events: s.body.events, filters: s.body.filters ?? {} });
           return send(200, out(w));
         }
         if (s.method === 'GET') return send(200, out(w));

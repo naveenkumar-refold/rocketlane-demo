@@ -38,7 +38,11 @@ export const JIRA_WEBHOOK_EVENTS = [
 /** After a failure, a page load waits this long before trying again (install always tries). */
 export const RETRY_AFTER_MS = 60 * 60_000;
 
+/** Bumped when a fix may make a recorded failure go away: an older record's failure is retried at once. */
+export const RECORD_V = 2;
+
 export interface JiraWebhookRecord {
+  v?: number;
   linkedAccountId: string;
   url: string;
   jql: string;
@@ -97,9 +101,11 @@ async function adminCall<T>(a: JiraAdmin, method: string, path: string, body?: u
   if (res.status === 403) throw new Error('The Jira admin user needs the Jira Administrators permission to manage webhooks');
   if (!res.ok) {
     const d = data as { errorMessages?: unknown; errors?: unknown; message?: unknown } | null;
-    const why = [...(Array.isArray(d?.errorMessages) ? d!.errorMessages.map(String) : []), ...(d?.errors && typeof d.errors === 'object' ? Object.values(d.errors).map(String) : []), typeof d?.message === 'string' ? d.message : '']
+    const known = [...(Array.isArray(d?.errorMessages) ? d!.errorMessages.map(String) : []), ...(d?.errors && typeof d.errors === 'object' ? Object.values(d.errors).map(String) : []), typeof d?.message === 'string' ? d.message : '']
       .filter(Boolean).join('; ');
-    throw new Error(`Jira answered ${res.status} to ${method} ${path}${why ? `: ${why.slice(0, 200)}` : ''}`);
+    // Otherwise Jira's answer as it came (it never holds the credentials), so the reason is on the screen.
+    const why = known || (typeof data === 'string' ? data : data ? JSON.stringify(data) : '').replace(/\s+/g, ' ').trim();
+    throw new Error(`Jira answered ${res.status} to ${method} ${path}${why ? `: ${why.slice(0, 300)}` : ' with no reason'}`);
   }
   return data as T;
 }
@@ -134,7 +140,7 @@ export async function ensureJiraWebhook(o: EnsureOptions): Promise<JiraWebhookVi
   const mine = prev && prev.linkedAccountId === o.linkedAccountId ? prev : null;
   if (o.light && mine && mine.url === url && mine.jql === jql) {
     if (!mine.error && mine.id != null) return view(mine);
-    if (mine.error && now() - Date.parse(mine.triedAt) < RETRY_AFTER_MS) return view(mine);
+    if (mine.error && mine.v === RECORD_V && now() - Date.parse(mine.triedAt) < RETRY_AFTER_MS) return view(mine);
   }
 
   const save = async (rec: JiraWebhookRecord) => { await o.store.set(JIRA_WEBHOOK_KEY, rec).catch(() => undefined); return view(rec); };
@@ -152,8 +158,9 @@ export async function ensureJiraWebhook(o: EnsureOptions): Promise<JiraWebhookVi
     let hook: AdminHook;
     let what: string;
     if (found && idOf(found) != null) {
-      const upToDate = found.url === url && jqlOf(found) === jql && sameEvents(found.events) && found.enabled !== false;
-      hook = upToDate ? found : await adminCall<AdminHook>(o.admin, 'PUT', `${WEBHOOK_API}/${idOf(found)}`, { ...body, enabled: true });
+      const upToDate = found.url === url && jqlOf(found) === jql && sameEvents(found.events);
+      // Only the documented fields (name, description, url, events, filters, excludeBody): Jira refuses others with 400.
+      hook = upToDate ? found : await adminCall<AdminHook>(o.admin, 'PUT', `${WEBHOOK_API}/${idOf(found)}`, body);
       what = upToDate ? 'found in Jira' : 'updated';
     } else {
       hook = await adminCall<AdminHook>(o.admin, 'POST', WEBHOOK_API, body);
@@ -162,10 +169,10 @@ export async function ensureJiraWebhook(o: EnsureOptions): Promise<JiraWebhookVi
     const id = idOf(hook) ?? (found ? idOf(found) : null);
     if (id == null) throw new Error('Jira did not say which webhook it saved');
     o.log?.(`Jira webhook ${id} ${what} for ${o.linkedAccountId}`);
-    return save({ linkedAccountId: o.linkedAccountId, url, jql, id, registeredAt: mine?.id === id && mine.registeredAt ? mine.registeredAt : iso(), error: null, triedAt: iso() });
+    return save({ v: RECORD_V, linkedAccountId: o.linkedAccountId, url, jql, id, registeredAt: mine?.id === id && mine.registeredAt ? mine.registeredAt : iso(), error: null, triedAt: iso() });
   } catch (e) {
     o.log?.(`Jira webhook for ${o.linkedAccountId} failed: ${errText(e)}`);
-    return save({ linkedAccountId: o.linkedAccountId, url, jql, id: mine?.id ?? null, registeredAt: mine?.registeredAt ?? null, error: errText(e), triedAt: iso() });
+    return save({ v: RECORD_V, linkedAccountId: o.linkedAccountId, url, jql, id: mine?.id ?? null, registeredAt: mine?.registeredAt ?? null, error: errText(e), triedAt: iso() });
   }
 }
 
