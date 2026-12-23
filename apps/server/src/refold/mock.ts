@@ -54,6 +54,7 @@ export const MOCK_PROJECT_FIELDS = [
   fdef(16, 'Jira Setup', 'select', { possible_options: [{ value: 'one_space', label: 'One space for all projects' }, { value: 'per_project', label: 'Each project has its own space' }] }),
   fdef(17, 'Project Work Item Mode', 'select', { possible_options: ['create_per_project', 'link_existing', 'owner_decides', 'one_for_all'].map((v) => ({ value: v, label: v })) }),
   fdef(18, 'Shared Project Work Item'),
+  fdef(19, 'Jira Sync Rules', 'json'), fdef(20, 'Jira to Rocketlane Sync Rules', 'json'),
 ];
 export const MOCK_PROJECT_WORKFLOWS = [
   { id: '64dddddddddddddddddddd01', name: 'Rocketlane to Jira', description: 'Create and update Jira work items from Rocketlane', associated_app_slugs: ['rocketlane', 'jira'], fields: [fdef(21, 'Rules')] },
@@ -64,10 +65,37 @@ export const MOCK_PROJECT_WORKFLOWS = [
   { id: '64dddddddddddddddddddd06', name: 'Jira Field Mapping Options API', description: 'Rocketlane and Jira fields of a level and work type, with defaults', associated_app_slugs: ['jira'], fields: [] },
   { id: '64dddddddddddddddddddd07', name: 'Jira Field Mapping Validate API', description: 'Checks a level’s field mapping', associated_app_slugs: ['jira'], fields: [] },
   { id: '64dddddddddddddddddddd08', name: 'Search Jira Work Items', description: 'Searches the saved space’s work items', associated_app_slugs: ['jira'], fields: [] },
+  { id: '64dddddddddddddddddddd10', name: 'Jira Sync Rules Options API', description: 'Values for the sync rules’ field picker, and a project’s tasks for Preview', associated_app_slugs: ['rocketlane', 'jira'], fields: [] },
   { id: '64dddddddddddddddddddd09', name: 'Rocketlane Jira Work Item ID API', description: 'Reads and writes a Rocketlane project’s field Jira Work Item ID', associated_app_slugs: ['rocketlane'], fields: [] },
 ];
 
 const MOCK_PROJECT_ITEMS = new Map<string, string>();
+
+/** "Jira Sync Rules Options API" of the mock: the picker's values and, with include_tasks, a project's tasks (Rocketlane API shape). */
+export const MOCK_RULE_PROJECTS = [{ id: '5000000001', name: 'Acme onboarding' }, { id: '5000000002', name: 'Globex rollout' }];
+const mockTask = (taskId: number, taskName: string, status: string, phase: string, emails: string[], dueDate: string | null, team?: string) => ({
+  taskId, taskName, status: { label: status }, phase: { phaseName: phase }, assignees: { members: emails.map((emailId) => ({ emailId })) }, dueDate, startDate: null,
+  fields: team ? [{ fieldId: 'cf_team', fieldLabel: 'Team', fieldValue: team, fieldValueLabel: team }] : [],
+});
+function mockSyncRuleOptions(payload: Record<string, unknown>) {
+  const out: Record<string, unknown> = {
+    task_statuses: ['To do', 'In progress', 'Blocked', 'Completed'],
+    phases: ['Kickoff', 'Engineering setup', 'Data migration', 'Go-live'],
+    users: [{ email: 'priya@acme.example', name: 'Priya S.' }, { email: 'rachel@acme.example', name: 'Rachel K.' }, { email: 'sam@acme.example', name: 'Sam K.' }],
+    custom_field_options: {}, jira_statuses: ['To Do', 'In Progress', 'In Review', 'Done'], jira_labels: ['customer-facing', 'rocketlane', 'tech-debt'],
+    projects: MOCK_RULE_PROJECTS,
+  };
+  if (payload.include_tasks) {
+    out.tasks = [
+      mockTask(1, 'Kickoff call', 'Completed', 'Kickoff', ['priya@acme.example'], '2026-12-02'),
+      mockTask(2, 'Set up SSO', 'In progress', 'Engineering setup', ['rachel@acme.example'], '2026-12-18', 'Backend'),
+      mockTask(3, 'Build the data connector', 'To do', 'Engineering setup', ['sam@acme.example', 'rachel@acme.example'], '2027-01-08', 'Integrations'),
+      mockTask(4, 'Import historical data', 'To do', 'Data migration', ['sam@acme.example'], '2027-01-20', 'Data'),
+      mockTask(5, 'Go-live checklist', 'Blocked', 'Go-live', [], null),
+    ];
+  }
+  return out;
+}
 
 /** What the mock's "Search Jira Work Items" finds (any space): a few Epics and a Customer Implementation. */
 export const MOCK_WORK_ITEMS = [
@@ -113,6 +141,7 @@ function runMockWorkflow(workflowId: string, payload: Record<string, unknown>): 
   if (name === 'Jira Field Mapping Options API') return { ok: true, output: mockFieldMappingOptions(mockWorkTypes(payload.space_id), payload) };
   if (name === 'Jira Field Mapping Validate API') return { ok: true, output: mockValidateFieldMapping(mockWorkTypes(payload.space_id), payload) };
   if (name === 'Search Jira Work Items') return { ok: true, output: mockSearchWorkItems(payload) };
+  if (name === 'Jira Sync Rules Options API') return { ok: true, output: mockSyncRuleOptions(payload) };
   if (name === 'Rocketlane Jira Work Item ID API') {
     // The mock keeps each project's "Jira Work Item ID" in memory.
     const pid = String(payload.project_id ?? '');

@@ -220,6 +220,39 @@ context menu (it says `top` by default), or type `Jira app` in the console filte
 Warnings on the Rocketlane page such as `Invalid origin 'https://s3.us-east-1.amazonaws.com' for comlink proxy` come from the host
 page, not from this app.
 
+## Sync rules
+
+The Jira page's **Sync rules** tab (one space for all projects) chooses which records sync, one tab per direction. Each tab reads and
+writes one JSON config field of the Refold project, like the field mappings: **Jira Sync Rules** (Rocketlane tasks, Rocketlane → Jira)
+and **Jira to Rocketlane Sync Rules** (Jira work items, Jira → Rocketlane). Saved as a JSON object:
+
+```json
+{ "version": 1, "default": { "rules": [] }, "projects": { "<rocketlane project id>": { "rules": [] } } }
+```
+
+- `default` holds the workspace rules. A project's entry in `projects` replaces them for that project (no merging). On the project's
+  Jira tab: *Use workspace rules* (no entry; choosing it deletes the entry) or *Custom rules for this project* (starts from a copy).
+  A project with its own Jira settings ("Each project connects to its own space") edits its own config's `default`.
+- A rule is `{ id, name, enabled, condition }` (Rocketlane → Jira may also carry `action`, kept but not shown). Rules are checked top
+  to bottom, the first enabled match wins; they can be dragged (or moved with the arrows) and turned off.
+- A condition is a group `{ op: "AND" | "OR", children }` of groups and leaves `{ field, operator, value }`, two levels of nesting below
+  the rule. Operators: `eq neq contains not_contains starts_with` (one value), `in not_in` (a list), `gt gte lt lte` (a number or
+  YYYY-MM-DD), `is_empty is_not_empty` (no value). Text ignores case and surrounding spaces; on a list field any one item may match.
+- No rules, no enabled rules, or an empty, missing or unreadable setting: everything syncs.
+- Save is blocked until every rule passes the checks (an empty group never matches; every leaf needs a field, an operator and, except
+  the empty checks, a value). The server checks again and writes nothing otherwise, so the setting is always valid JSON.
+- The logic (checks, matching, the plain-English summary) is `packages/shared/src/sync-rules.ts`, used by the page, its Preview and
+  the server.
+
+The field picker comes from what Refold already gives: the Rocketlane task custom fields (`fields.<fieldId>`) and Jira's priorities from
+**Jira Field Mapping Options API** (for the saved space and Task Work Type), and the work types from **Jira Work Types API**. The
+optional workflow **Jira Sync Rules Options API** adds lists to pick from (task statuses, phases, people, dropdown options, Jira
+statuses and labels, projects) and, with `{ rl_project_id, include_tasks: true }`, a project's `tasks` for **Preview**, which runs the
+draft rules on them in the browser. Without it, those values are typed and Preview is hidden.
+
+Routes: `GET /app/refold/jira/sync-rules`, `PUT /app/refold/jira/sync-rules` `{ direction, scope: "default" | "project", rules | null }`,
+`GET /app/refold/jira/sync-rules/preview?project_id=` (all also with `rl_project`, from the project tab).
+
 ## Jira webhook
 
 The webhook URL is built in: `npm run build:rl-app` reads `JIRA_WEBHOOK_URL` from `rocketlane-app/.env` (git-ignored, as the URL holds

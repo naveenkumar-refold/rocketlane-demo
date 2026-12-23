@@ -12,6 +12,7 @@ import { buildProjectView, listProjectsView, setWorkflowEnabled, updateProjectCo
 import { resolveMappingConfig } from './mapping-config.js';
 import { getStructure, listJiraSpaces, listJiraWorkTypes, saveJiraSpace, saveStructure, searchJiraWorkItems } from './jira-structure.js';
 import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping, saveFieldMappings } from './jira-field-mapping.js';
+import { getSyncRulesPreviewTasks, getSyncRulesView, saveSyncRules } from './jira-sync-rules.js';
 import { loadSettings, loadStoredSettings, saveSettings, toView, withEnv } from './settings.js';
 import type { RefoldBackend, RefoldSettings } from './types.js';
 import { getFieldMappingScreen, getMappingsScreen } from './jira-screens.js';
@@ -127,6 +128,12 @@ export async function refoldPlugin(app: FastifyInstance) {
     r.get('/app/refold/jira/field-mapping/options', async (req) => getFieldMappingOptions(await dbEnv(), req.query));
     r.post('/app/refold/jira/field-mapping', async (req) => saveFieldMapping(await dbEnv(), req.body));
     r.post('/app/refold/jira/field-mapping/batch', async (req) => saveFieldMappings(await dbEnv(), req.body));
+    // Sync rules (rl_project: a project's override of the workspace rules)
+    type RuleQ = FastifyRequest<{ Querystring: { rl_project?: string; project_id?: string } }>;
+    const rlp = (req: RuleQ) => (req.query.rl_project && /^\d{1,20}$/.test(req.query.rl_project) ? req.query.rl_project : null);
+    r.get('/app/refold/jira/sync-rules', async (req: RuleQ) => getSyncRulesView(await dbEnv(), rlp(req)));
+    r.put('/app/refold/jira/sync-rules', async (req: RuleQ) => saveSyncRules(await dbEnv(), req.body, rlp(req)));
+    r.get('/app/refold/jira/sync-rules/preview', async (req: RuleQ) => getSyncRulesPreviewTasks(await dbEnv(), rlp(req) ?? req.query.project_id ?? null));
 
     await jiraRefoldRoutes(r);
   });

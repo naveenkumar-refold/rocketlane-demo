@@ -5,6 +5,7 @@ import { RefoldError } from '../refold/errors.js';
 import { clearJiraCaches } from '../refold/jira-actions.js';
 import { deriveJiraConnection, liveSiteOf, mockSiteOf } from '../refold/jira-connection-state.js';
 import { getFieldMappingOptions, getFieldMappingView, saveFieldMapping, saveFieldMappings } from '../refold/jira-field-mapping.js';
+import { getSyncRulesPreviewTasks, getSyncRulesView, saveSyncRules } from '../refold/jira-sync-rules.js';
 import { getFieldMappingScreen, getMappingsScreen } from '../refold/jira-screens.js';
 import { getStructure, listJiraSpaces, listJiraWorkTypes, saveJiraSpace, saveStructure, searchJiraWorkItems } from '../refold/jira-structure.js';
 import { readSetupField, writeSetupField } from '../refold/jira-setup.js';
@@ -50,6 +51,10 @@ route('GET', '/app/refold/jira/field-mapping/screen', async (q) => getFieldMappi
 route('GET', '/app/refold/jira/field-mapping/options', async (q) => getFieldMappingOptions(await q.env(), q.query));
 route('POST', '/app/refold/jira/field-mapping', async (q) => saveFieldMapping(await q.env(), q.body));
 route('POST', '/app/refold/jira/field-mapping/batch', async (q) => saveFieldMappings(await q.env(), q.body));
+// Sync rules: with rl_project (shared), a project's own rules; see refold/jira-sync-rules.ts.
+route('GET', '/app/refold/jira/sync-rules', async (q) => getSyncRulesView(await q.env(), q.rlProject), { shared: true });
+route('PUT', '/app/refold/jira/sync-rules', async (q) => saveSyncRules(await q.env(), q.body, q.rlProject), { shared: true });
+route('GET', '/app/refold/jira/sync-rules/preview', async (q) => getSyncRulesPreviewTasks(await q.env(), q.rlProject ?? q.query.project_id ?? null), { shared: true });
 // ---- Refold applications (connect / disconnect Jira)
 route('GET', '/app/refold/applications', async (q) => listApplicationsView(await q.env()));
 route('GET', '/app/refold/applications/:slug', async (q) => getApplicationView(await q.env(), q.params.slug));

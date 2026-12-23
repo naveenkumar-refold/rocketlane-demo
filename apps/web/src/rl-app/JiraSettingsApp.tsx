@@ -8,13 +8,14 @@ import { Tabs } from '../ui/Tabs';
 import { useJiraRefold } from '../integrations/jira/RefoldConnection';
 import { MappingsTab } from '../integrations/jira/MappingsTab';
 import { FieldMappingTab } from '../integrations/jira/FieldMappingTab';
+import { SyncRulesTab } from '../integrations/jira/SyncRulesTab';
 import { CONNECTION_KEY, getConnection, useRlConnection } from './api';
 import { ConnectionTab } from './ConnectionTab';
 
 /** Same paths as the web app's Jira page, so links inside the shared tabs (e.g. "Go to Mappings") keep working in the MemoryRouter. */
 export const BASE = '/settings/integrations/jira';
 
-/** Rocketlane app: Jira settings. Connection · Mappings · Field mapping (the last two once "One space for all projects" is saved). */
+/** Rocketlane app: Jira settings. Connection · Mappings · Field mapping · Sync rules (the last three once "One space for all projects" is saved). */
 function JiraSettingsScreen() {
   const { tab = 'connection' } = useParams();
   const nav = useNavigate();
@@ -28,7 +29,7 @@ function JiraSettingsScreen() {
   const go = (k: string) => nav(`${BASE}/${k === 'connection' ? '' : k}`);
 
   const single = view?.setup === 'single' && view.jira.status !== 'not_connected';
-  const tabs = [{ key: 'connection', label: 'Connection' }, ...(single ? [{ key: 'mappings', label: 'Mappings' }, { key: 'field-mapping', label: 'Field mapping' }] : [])];
+  const tabs = [{ key: 'connection', label: 'Connection' }, ...(single ? [{ key: 'mappings', label: 'Mappings' }, { key: 'field-mapping', label: 'Field mapping' }, { key: 'sync-rules', label: 'Sync rules' }] : [])];
   if (q.isSuccess && !tabs.some((t) => t.key === tab)) return <Navigate to={BASE} replace />;
 
   let body;
@@ -42,6 +43,7 @@ function JiraSettingsScreen() {
   } else if (!view) body = <div className="jr-proto"><Skeleton h={120} r={10} /><Skeleton h={180} r={10} /></div>;
   else if (tab === 'mappings') body = <MappingsTab />;
   else if (tab === 'field-mapping') body = <FieldMappingTab />;
+  else if (tab === 'sync-rules') body = <SyncRulesTab />;
   else body = <ConnectionTab view={view} rf={rf} onSaved={(m) => { if (m === 'single') go('mappings'); }} />;
 
   return (

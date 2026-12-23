@@ -23,9 +23,10 @@ export const FIELD_IDS = { setup_mode: '64cccccccccccccccccccc01', jira_space: '
 export const STRUCTURE_FIELD_IDS = { project: '64cccccccccccccccccccc08', phase: '64cccccccccccccccccccc09', task: '64cccccccccccccccccccc10', subtask: '64cccccccccccccccccccc11' };
 export const JIRA_SETUP_FIELD_ID = '64cccccccccccccccccccc16';
 export const PROJECT_ITEM_FIELD_IDS = { mode: '64cccccccccccccccccccc17', shared: '64cccccccccccccccccccc18' };
+export const SYNC_RULE_FIELD_IDS = { rl_to_jira: '64cccccccccccccccccccc19', jira_to_rl: '64cccccccccccccccccccc20' };
 export const FIELD_MAPPING_FIELD_IDS = { project: '64cccccccccccccccccccc12', phase: '64cccccccccccccccccccc13', task: '64cccccccccccccccccccc14', subtask: '64cccccccccccccccccccc15' };
 /** Workflows run on demand (execute + poll the execution). */
-export const RUN_WORKFLOW_IDS = { spaces: '64dddddddddddddddddddd03', work_types: '64dddddddddddddddddddd04', validate: '64dddddddddddddddddddd05', field_options: '64dddddddddddddddddddd06', field_validate: '64dddddddddddddddddddd07', search: '64dddddddddddddddddddd08', work_item: '64dddddddddddddddddddd09' };
+export const RUN_WORKFLOW_IDS = { spaces: '64dddddddddddddddddddd03', work_types: '64dddddddddddddddddddd04', validate: '64dddddddddddddddddddd05', field_options: '64dddddddddddddddddddd06', field_validate: '64dddddddddddddddddddd07', search: '64dddddddddddddddddddd08', work_item: '64dddddddddddddddddddd09', rule_options: '64dddddddddddddddddddd10' };
 /** "Search Jira Work Items" of the fake: two Epics (30006) and a Task (30009) in space 20001. */
 export const FAKE_WORK_ITEMS = [
   { id: '50001', key: 'ACME-1', summary: 'All customers', label: 'ACME-1 — All customers', work_type: 'Epic', work_type_id: '30006' },
@@ -36,6 +37,7 @@ const RUN_WORKFLOWS = [
   { id: RUN_WORKFLOW_IDS.spaces, name: 'Jira Spaces Data Source' }, { id: RUN_WORKFLOW_IDS.work_types, name: 'Jira Work Types API' }, { id: RUN_WORKFLOW_IDS.validate, name: 'Jira Structure Validate API' },
   { id: RUN_WORKFLOW_IDS.field_options, name: 'Jira Field Mapping Options API' }, { id: RUN_WORKFLOW_IDS.field_validate, name: 'Jira Field Mapping Validate API' },
   { id: RUN_WORKFLOW_IDS.search, name: 'Search Jira Work Items' }, { id: RUN_WORKFLOW_IDS.work_item, name: 'Rocketlane Jira Work Item ID API' },
+  { id: RUN_WORKFLOW_IDS.rule_options, name: 'Jira Sync Rules Options API' },
 ];
 /** "Rocketlane Jira Work Item ID API" of the fake: get / set the project field, answering { ok, ... } like the real workflow. */
 function fakeWorkItem(f: FakeRefold, b: any) {
@@ -76,6 +78,7 @@ const FIELD_DEFS: Array<{ _id: string; name: string; type: string }> = [
   { _id: FIELD_MAPPING_FIELD_IDS.task, name: 'Task Field Mapping', type: 'json' }, { _id: FIELD_MAPPING_FIELD_IDS.subtask, name: 'Subtask Field Mapping', type: 'json' },
   { _id: JIRA_SETUP_FIELD_ID, name: 'Jira Setup', type: 'select' },
   { _id: PROJECT_ITEM_FIELD_IDS.mode, name: 'Project Work Item Mode', type: 'select' }, { _id: PROJECT_ITEM_FIELD_IDS.shared, name: 'Shared Project Work Item', type: 'text' },
+  { _id: SYNC_RULE_FIELD_IDS.rl_to_jira, name: 'Jira Sync Rules', type: 'json' }, { _id: SYNC_RULE_FIELD_IDS.jira_to_rl, name: 'Jira to Rocketlane Sync Rules', type: 'json' },
 ];
 const WORKFLOW_DEFS = [
   { id: WORKFLOW_IDS_FAKE.rocketlane_to_jira, name: 'Rocketlane to Jira', rules: RULES_FIELD_IDS.rocketlane_to_jira }, { id: WORKFLOW_IDS_FAKE.jira_to_rocketlane, name: 'Jira to Rocketlane', rules: RULES_FIELD_IDS.jira_to_rocketlane },
@@ -334,6 +337,9 @@ export async function startFakeRefold(): Promise<FakeRefold> {
           : wf.id === RUN_WORKFLOW_IDS.field_options ? (f.opts.fieldOptions !== undefined ? f.opts.fieldOptions : fakeFieldOptions(b, !f.opts.fieldOptionsUnmapped))
           : wf.id === RUN_WORKFLOW_IDS.search ? { items: FAKE_WORK_ITEMS.filter((i) => (!b.work_type_id || i.work_type_id === b.work_type_id) && (!b.query || i.summary.toLowerCase().includes(String(b.query).toLowerCase()) || i.key === b.query)).map(({ work_type_id: _w, ...i }) => i), has_more: false }
           : wf.id === RUN_WORKFLOW_IDS.work_item ? fakeWorkItem(f, b)
+          : wf.id === RUN_WORKFLOW_IDS.rule_options ? { task_statuses: ['To do', 'In progress', 'Done'], phases: ['Kickoff', 'Build'], users: [{ email: 'ana@acme-test.example' }], projects: [{ id: '77', name: 'Acme' }],
+            ...(b.include_tasks ? { tasks: [{ taskId: 1, taskName: 'Build API', status: { label: 'In progress' }, phase: { phaseName: 'Build' }, assignees: { members: [{ emailId: 'ana@acme-test.example' }] }, fields: [] },
+              { taskId: 2, taskName: 'Kickoff', status: { label: 'Done' }, phase: { phaseName: 'Kickoff' }, assignees: { members: [] }, fields: [] }] } : {}) }
           : wf.id === RUN_WORKFLOW_IDS.field_validate ? ((typeof f.opts.fieldValidate === 'function' ? f.opts.fieldValidate(b) : f.opts.fieldValidate) ?? { valid: true, errors: [], warnings: [] })
           : { ...(f.opts.validate ?? { valid: true, errors: [] }), structure: { project: b.project, phase: b.phase, task: b.task, subtask: b.subtask } };
         const id = `exec-${++seq}`;

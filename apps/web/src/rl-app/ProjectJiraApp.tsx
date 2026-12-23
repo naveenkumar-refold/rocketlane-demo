@@ -11,6 +11,7 @@ import { useToast } from '../ui/Toast';
 import { siteHost, Tag } from '../integrations/jira/common';
 import { MappingsTab } from '../integrations/jira/MappingsTab';
 import { FieldMappingTab } from '../integrations/jira/FieldMappingTab';
+import { ProjectSyncRules } from '../integrations/jira/SyncRulesTab';
 import { JiraScopeProvider } from '../integrations/jira/scope';
 import { ProjectWorkItem } from './ProjectWorkItem';
 import { CONNECTION_KEY, getProjectLink, linkProject, PROJECT_LINK_KEY, useRlConnection, type RlConnectionView, type RlProjectLink } from './api';
@@ -51,6 +52,7 @@ function Gate({ view, link, projectName, onLinked }: { view: RlConnectionView; l
           <p className="jr-flush"><b>This workspace uses one Jira space for all projects.</b> Every project syncs with the same space and mapping, which your admin manages on the Jira page in the left navigation.</p>
         </div>
         <ProjectWorkItem projectName={projectName} />
+        <ProjectSyncRules projectName={projectName} />
       </div>
     );
   }
@@ -122,7 +124,7 @@ function ProjectJiraScreen({ projectName }: { projectName: string }) {
   const go = (k: string) => nav(`${PROJECT_BASE}/${k === 'link' ? '' : k}`);
 
   const linked = perProject && !!link?.linked;
-  const tabs = [{ key: 'link', label: 'Jira link' }, ...(linked ? [{ key: 'mappings', label: 'Mappings' }, { key: 'field-mapping', label: 'Field mapping' }] : [])];
+  const tabs = [{ key: 'link', label: 'Jira link' }, ...(linked ? [{ key: 'mappings', label: 'Mappings' }, { key: 'field-mapping', label: 'Field mapping' }, { key: 'sync-rules', label: 'Sync rules' }] : [])];
   if (conn.isSuccess && (!perProject || linkQ.isSuccess) && !tabs.some((t) => t.key === tab)) return <Navigate to={PROJECT_BASE} replace />;
 
   const error = conn.error ?? linkQ.error;
@@ -138,6 +140,7 @@ function ProjectJiraScreen({ projectName }: { projectName: string }) {
   else if (!linked) body = <div className="jr-proto"><Gate view={view} link={link} projectName={projectName} onLinked={() => go('mappings')} /></div>;
   else if (tab === 'mappings') body = <MappingsTab />;
   else if (tab === 'field-mapping') body = <FieldMappingTab />;
+  else if (tab === 'sync-rules') body = <div className="jr-proto"><ProjectSyncRules projectName={projectName} /></div>;
   else body = <LinkedOverview view={view} link={link!} go={go} />;
 
   return (
