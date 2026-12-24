@@ -117,6 +117,8 @@ export interface FakeRefold {
   /** `omitFields`: names the project does not declare; `omitWorkflows`: workflow names not declared; `noProject`: the project list is empty; `projectAccess`: 403 on config POST. */
   opts: { omitFields: string[]; omitWorkflows: string[]; noProject: boolean; putStatus: number | null; connected: boolean; failAction: Record<string, { http: number; data: any }>;
     /** Workflow runs: polls that answer RUNNING before COMPLETED; return the result with the execute call; make a run FAILED; the validate answer. */
+    /** Merged into the "Jira Sync Rules Options API" answer (e.g. `schema`, `operators`, `project`, `phase_records`, `subtasks`). */
+    ruleOptionsExtra: Record<string, unknown> | null;
     runningPolls: number; syncReturn: boolean; /** Answer as an older Refold would: no result with sync_execution (the caller polls). */ ignoreSync: boolean; failRun: string[]; validate: { valid: boolean; errors: string[] } | null;
     /** Field Mapping: replace the Options output; answer mapped:false; the Field Mapping Validate answer. (Fail a run with `failRun`.) */
     fieldOptions: unknown; fieldOptionsUnmapped: boolean; fieldValidate: unknown | ((body: any) => unknown);
@@ -135,10 +137,10 @@ export async function startFakeRefold(): Promise<FakeRefold> {
   let seq = 0;
   const f = {} as FakeRefold;
   f.seen = []; f.webhooks = []; f.projectItems = new Map(); f.issues = new Map(); f.configs = new Map(); f.linkedAccounts = new Map();
-  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null, adminForbidden: false, invalidEvents: [], noWorkItemField: false };
+  f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null, adminForbidden: false, invalidEvents: [], noWorkItemField: false, ruleOptionsExtra: null };
   const runs = new Map<string, { polls: number; workflow: string; output: unknown; failed: boolean }>();
   f.stamp = (n) => new Date(Date.UTC(2026, 11, 10, 10, 0, 0) + n * 60_000).toISOString().replace('Z', '+0000');
-  f.reset = () => { f.seen.length = 0; f.webhooks.length = 0; f.projectItems.clear(); f.issues.clear(); f.configs.clear(); f.linkedAccounts.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null, adminForbidden: false, invalidEvents: [], noWorkItemField: false }; runs.clear(); };
+  f.reset = () => { f.seen.length = 0; f.webhooks.length = 0; f.projectItems.clear(); f.issues.clear(); f.configs.clear(); f.linkedAccounts.clear(); seq = 0; f.opts = { omitFields: [], omitWorkflows: [], noProject: false, putStatus: null, connected: true, failAction: {}, runningPolls: 1, syncReturn: false, ignoreSync: false, failRun: [], validate: null, fieldOptions: undefined, fieldOptionsUnmapped: false, fieldValidate: null, adminForbidden: false, invalidEvents: [], noWorkItemField: false, ruleOptionsExtra: null }; runs.clear(); };
 
   const issueJson = (i: JiraIssue) => ({
     id: i.id, key: i.key, self: `https://api.atlassian.com/ex/jira/cloud-test/rest/api/3/issue/${i.id}`,
@@ -339,7 +341,7 @@ export async function startFakeRefold(): Promise<FakeRefold> {
           : wf.id === RUN_WORKFLOW_IDS.work_item ? fakeWorkItem(f, b)
           : wf.id === RUN_WORKFLOW_IDS.rule_options ? { task_statuses: ['To do', 'In progress', 'Done'], phases: ['Kickoff', 'Build'], users: [{ email: 'ana@acme-test.example' }], projects: [{ id: '77', name: 'Acme' }],
             ...(b.include_tasks ? { tasks: [{ taskId: 1, taskName: 'Build API', status: { label: 'In progress' }, phase: { phaseName: 'Build' }, assignees: { members: [{ emailId: 'ana@acme-test.example' }] }, fields: [] },
-              { taskId: 2, taskName: 'Kickoff', status: { label: 'Done' }, phase: { phaseName: 'Kickoff' }, assignees: { members: [] }, fields: [] }] } : {}) }
+              { taskId: 2, taskName: 'Kickoff', status: { label: 'Done' }, phase: { phaseName: 'Kickoff' }, assignees: { members: [] }, fields: [] }] } : {}), ...(f.opts.ruleOptionsExtra ?? {}) }
           : wf.id === RUN_WORKFLOW_IDS.status_values ? { rocketlane_statuses: [{ value: 1, label: 'To do' }, { value: 2, label: 'In progress' }, { value: 3, label: 'Completed' }, { value: 7, label: 'On hold' }],
             jira_statuses: [{ id: '1', name: 'To Do', statusCategory: { key: 'new' } }, { id: '3', name: 'In Progress', statusCategory: { key: 'indeterminate' } }, { id: '5', name: 'Done', category: 'done' }] }
           : wf.id === RUN_WORKFLOW_IDS.field_validate ? ((typeof f.opts.fieldValidate === 'function' ? f.opts.fieldValidate(b) : f.opts.fieldValidate) ?? { valid: true, errors: [], warnings: [] })

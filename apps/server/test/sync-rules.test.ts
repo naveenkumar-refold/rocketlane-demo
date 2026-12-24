@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  checkRules, cleanRules, decide, describeGroup, evaluateGroup, evaluateLeaf, newRuleId, parseSyncRules, RL_TASK_RULE_FIELDS, rulesFor, valuesAt,
+  builtInRuleFields, checkRules, cleanRules, decide, decideWorkItem, describeGroup, evaluateGroup, evaluateLeaf, fieldOperators, kindOfRuleType, newRuleId, parseSyncRules,
+  RL_TASK_RULE_FIELDS, ruleWorkItem, rulesFor, valuesAt,
   type RuleGroup, type SyncRule,
 } from '@rl/shared';
 
@@ -144,5 +145,57 @@ describe('sync rules: reading, checks, summary', () => {
     const ids = new Set(Array.from({ length: 200 }, newRuleId));
     expect(ids.size).toBe(200);
     expect([...ids].every((id) => /^r_[a-z0-9]{10}$/.test(id))).toBe(true);
+  });
+});
+
+describe('sync rules: work items (Rocketlane → Jira)', () => {
+  const project = { projectName: 'Acme', status: { label: 'In progress' } };
+  const phase = { phaseName: 'Build', status: { label: 'In progress' } };
+  const t = { taskName: 'Build API', status: { label: 'To do' }, phase: { phaseName: 'Build' } };
+  const sub = { taskName: 'Write tests', status: { label: 'Done' }, parent: { taskName: 'Build API' } };
+  const on = (id: string, work_item: SyncRule['work_item'], field: string, value: string): SyncRule => ({ id, name: id, enabled: true, work_item, condition: { op: 'AND', children: [{ field, operator: 'eq', value }] } });
+
+  it('a rule saved without a work item is a task rule', () => {
+    expect(ruleWorkItem({})).toBe('task');
+    expect(ruleWorkItem({ work_item: 'phase' })).toBe('phase');
+    expect(ruleWorkItem({ work_item: 'epic' })).toBe('task');
+  });
+
+  it('a record passes its own rules and those of every kind above it', () => {
+    const rules = [on('p', 'project', 'status.label', 'In progress'), on('ph', 'phase', 'phaseName', 'Build'), on('t', undefined, 'status.label', 'To do')];
+    expect(decideWorkItem(rules, 'task', { project, phase, task: t })).toEqual({ syncs: true, rule: rules[2] });
+    // The project doesn't match: none of its records sync, whatever their own rules say.
+    const done = { ...project, status: { label: 'Completed' } };
+    expect(decideWorkItem(rules, 'task', { project: done, phase, task: t })).toEqual({ syncs: false, rule: null, stoppedAt: 'project', reason: 'no_rule_matched' });
+    expect(decideWorkItem(rules, 'phase', { project, phase: { phaseName: 'Kickoff' } })).toMatchObject({ syncs: false, stoppedAt: 'phase' });
+    // No sub-task rules: a sub-task follows its parent task (and everything above it).
+    expect(decideWorkItem(rules, 'subtask', { project, phase, task: t, subtask: sub })).toEqual({ syncs: true, rule: null });
+    expect(decideWorkItem(rules, 'subtask', { project, phase, task: { ...t, status: { label: 'Blocked' } }, subtask: sub })).toMatchObject({ syncs: false, stoppedAt: 'task' });
+    // Rules of a kind below don't apply: a project is only checked against project rules.
+    expect(decideWorkItem([on('t', 'task', 'taskName', 'nope')], 'project', { project })).toEqual({ syncs: true, rule: null });
+    // A turned-off kind lets everything through; a missing record is checked as an empty one.
+    expect(decideWorkItem([{ ...rules[1]!, enabled: false }], 'task', { project, task: t })).toEqual({ syncs: true, rule: null });
+    expect(decideWorkItem([on('ph', 'phase', 'phaseName', 'Build')], 'task', { project, task: t })).toMatchObject({ syncs: false, stoppedAt: 'phase' });
+  });
+
+  it('checks each rule against its own work item\'s fields and operators', () => {
+    const fields = builtInRuleFields();
+    fields.phase.push({ path: 'private', label: 'Private', kind: 'yes_no', operators: ['eq'] });
+    const rules = [
+      { ...on('a', 'phase', 'private', 'x'), condition: { op: 'AND' as const, children: [{ field: 'private', operator: 'neq' as const, value: true }] } },
+      { ...on('b', 'task', 'private', 'x'), condition: { op: 'AND' as const, children: [{ field: 'private', operator: 'neq' as const, value: true }] } },
+    ];
+    // The phase's "private" offers only "is"; on the task the field is unknown, so any operator is accepted.
+    expect(checkRules(rules, fields)).toEqual([{ path: 'rules.0.condition.children.0', message: '“is not” doesn’t apply to Private' }]);
+    expect(checkRules([{ ...rules[0]!, condition: { op: 'AND', children: [{ field: 'private', operator: 'eq', value: false }] } }], fields)).toEqual([]);   // false is a value
+    expect(checkRules([{ ...rules[0]!, work_item: 'board' as never }], fields)[0]).toEqual({ path: 'rules.0.work_item', message: 'work_item must be project, phase, task or subtask' });
+  });
+
+  it('reads the workflow\'s types and offers the operators Refold lists', () => {
+    expect(['single_choice', 'multi_choice', 'user', 'date', 'number', 'yes_no', 'text', 'currency'].map(kindOfRuleType)).toEqual(['choice', 'labels', 'user', 'date', 'number', 'yes_no', 'text', 'number']);
+    expect(fieldOperators({ path: 'x', label: 'X', kind: 'yes_no', operators: ['eq'] })).toEqual(['eq']);
+    expect(fieldOperators({ path: 'x', label: 'X', kind: 'yes_no' })).toEqual(['eq', 'neq', 'is_empty', 'is_not_empty']);
+    expect(evaluateLeaf({ field: 'private', operator: 'eq', value: false }, { private: false })).toBe(true);
+    expect(evaluateLeaf({ field: 'private', operator: 'eq', value: true }, { private: false })).toBe(false);
   });
 });

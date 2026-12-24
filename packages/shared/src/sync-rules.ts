@@ -6,6 +6,10 @@
  * default rules for that project (no merging). Rules are checked top to bottom; the first enabled rule whose condition matches wins.
  * No enabled rules (or an empty, missing or unreadable setting) means everything syncs.
  *
+ * Rocketlane → Jira rules each decide about one work item (`work_item`: project, phase, task or subtask; a rule saved without one is a
+ * task rule). A record syncs only when it passes its own kind's rules and those of every kind above it (project → phase → task →
+ * sub-task): a project rule stops all of a project's tasks, a phase rule the tasks in that phase. A kind with no enabled rules passes.
+ *
  * The matching here (evaluateGroup) is what the backend does, so the page's Preview shows what would sync.
  */
 
@@ -31,10 +35,21 @@ export interface RuleGroup { op: 'AND' | 'OR'; children: RuleNode[] }
 export type RuleNode = RuleGroup | RuleLeaf;
 export const isRuleGroup = (n: unknown): n is RuleGroup => !!n && typeof n === 'object' && Array.isArray((n as RuleGroup).children);
 
+/** What a Rocketlane → Jira rule decides about. Jira → Rocketlane rules have none (they decide about Jira work items). */
+export type RuleWorkItem = 'project' | 'phase' | 'task' | 'subtask';
+/** Top to bottom: each kind's rules also apply to everything below it. */
+export const RULE_WORK_ITEMS: RuleWorkItem[] = ['project', 'phase', 'task', 'subtask'];
+export const WORK_ITEM_LABELS: Record<RuleWorkItem, string> = { project: 'Project', phase: 'Phase', task: 'Task', subtask: 'Sub-task' };
+export const isRuleWorkItem = (x: unknown): x is RuleWorkItem => typeof x === 'string' && (RULE_WORK_ITEMS as string[]).includes(x);
+/** A rule's work item: a rule saved before work items (none) is a task rule. */
+export const ruleWorkItem = (r: { work_item?: unknown }): RuleWorkItem => (isRuleWorkItem(r.work_item) ? r.work_item : 'task');
+
 export interface SyncRule {
   id: string;
   name: string;
   enabled: boolean;
+  /** Rocketlane → Jira only; missing means `task`. */
+  work_item?: RuleWorkItem;
   condition: RuleGroup;
   /** Rocketlane → Jira only, kept as saved; not shown yet (the target comes from the mapping settings). */
   action?: { jira_project_id?: string; issuetype_id?: string };
@@ -48,15 +63,23 @@ export const emptySyncRules = (): SyncRulesSetting => ({ version: 1, default: { 
 
 /** How a field's value is entered and compared. */
 export type RuleFieldKind = 'text' | 'choice' | 'user' | 'date' | 'number' | 'labels' | 'yes_no';
+/** A value to pick: `value` is what is saved and compared (a status label, an email, true / false), `label` what is shown. */
+export interface RuleOption { value: string | number | boolean; label: string }
 export interface RuleField {
   /** The saved path, e.g. `status.label` or `fields.5000001184266`. */
   path: string;
   label: string;
   kind: RuleFieldKind;
-  /** Values to pick from (choice, labels, user emails). Without them the value is typed. */
-  values?: string[];
+  /** Values to pick from (choices, labels, people). Without them the value is typed. */
+  options?: RuleOption[];
+  /** The operators this field offers, when Refold says (else OPERATORS_BY_KIND of its kind). */
+  operators?: RuleOperator[];
   custom?: boolean;
 }
+/** The field pickers of Rocketlane → Jira rules, one per work item. */
+export type RuleFieldsByItem = Record<RuleWorkItem, RuleField[]>;
+/** Strings as options (the value is also the label). */
+export const toOptions = (values: string[]): RuleOption[] => values.map((v) => ({ value: v, label: v }));
 export const OPERATORS_BY_KIND: Record<RuleFieldKind, RuleOperator[]> = {
   text: ['eq', 'neq', 'contains', 'not_contains', 'starts_with', 'in', 'not_in', 'is_empty', 'is_not_empty'],
   choice: ['eq', 'neq', 'in', 'not_in', 'is_empty', 'is_not_empty'],
@@ -66,6 +89,17 @@ export const OPERATORS_BY_KIND: Record<RuleFieldKind, RuleOperator[]> = {
   number: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'is_empty', 'is_not_empty'],
   yes_no: ['eq', 'neq', 'is_empty', 'is_not_empty'],
 };
+/** The operators a field offers. */
+export const fieldOperators = (f: RuleField): RuleOperator[] => (f.operators?.length ? f.operators : OPERATORS_BY_KIND[f.kind]);
+/** A type as "Jira Sync Rules Options API" names it (`single_choice`, `multi_choice`, …) as a rule field kind. */
+export function kindOfRuleType(type: unknown): RuleFieldKind {
+  const t = String(type ?? '').toLowerCase();
+  if (t === 'single_choice' || t === 'choice') return 'choice';
+  if (t === 'multi_choice' || t === 'labels') return 'labels';
+  if (t === 'text' || t === 'user' || t === 'date' || t === 'number' || t === 'yes_no') return t;
+  return kindOfRocketlaneType(t);
+}
+
 /** Plain-English operator words for a kind (dates read "is before", numbers "is less than"). */
 export function operatorLabel(op: RuleOperator, kind?: RuleFieldKind): string {
   if (kind === 'date') return ({ gt: 'is after', gte: 'is on or after', lt: 'is before', lte: 'is on or before' } as Partial<Record<RuleOperator, string>>)[op] ?? OPERATOR_LABELS[op];
@@ -82,6 +116,27 @@ export const RL_TASK_RULE_FIELDS: RuleField[] = [
   { path: 'dueDate', label: 'Due date', kind: 'date' },
   { path: 'startDate', label: 'Start date', kind: 'date' },
 ];
+/** What each work item offers before Refold's lists arrive (sub-tasks have the task fields and their parent's name). */
+export const RL_PHASE_RULE_FIELDS: RuleField[] = [
+  { path: 'phaseName', label: 'Name', kind: 'choice' },
+  { path: 'status.label', label: 'Status', kind: 'choice' },
+  { path: 'startDate', label: 'Start date', kind: 'date' },
+  { path: 'dueDate', label: 'Due date', kind: 'date' },
+];
+export const RL_PROJECT_RULE_FIELDS: RuleField[] = [
+  { path: 'projectName', label: 'Name', kind: 'text' },
+  { path: 'status.label', label: 'Status', kind: 'choice' },
+  { path: 'owner.emailId', label: 'Owner', kind: 'user' },
+  { path: 'customer.companyName', label: 'Customer', kind: 'text' },
+  { path: 'startDate', label: 'Start date', kind: 'date' },
+  { path: 'dueDate', label: 'Due date', kind: 'date' },
+];
+export const builtInRuleFields = (): RuleFieldsByItem => ({
+  project: RL_PROJECT_RULE_FIELDS.map((f) => ({ ...f })),
+  phase: RL_PHASE_RULE_FIELDS.map((f) => ({ ...f })),
+  task: RL_TASK_RULE_FIELDS.map((f) => ({ ...f })),
+  subtask: [...RL_TASK_RULE_FIELDS.map((f) => ({ ...f })), { path: 'parent.taskName', label: 'Parent task', kind: 'text' }],
+});
 /** Jira work item fields (Jira → Rocketlane). */
 export const JIRA_RULE_FIELDS: RuleField[] = [
   { path: 'labels', label: 'Labels', kind: 'labels' },
@@ -148,8 +203,11 @@ export interface RuleIssue {
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const present = (v: unknown) => v !== undefined && v !== null && !(typeof v === 'string' && v.trim() === '');
 
-/** Everything that must hold before a save (section 7). `fields` (optional) adds per-field operator checks for known fields. */
-export function checkRules(rules: unknown, fields: RuleField[] = []): RuleIssue[] {
+/**
+ * Everything that must hold before a save (section 7). `fields` (optional) adds per-field operator checks for known fields: one list,
+ * or one per work item (Rocketlane → Jira), when each rule is checked against its own work item's fields.
+ */
+export function checkRules(rules: unknown, fields: RuleField[] | Partial<RuleFieldsByItem> = []): RuleIssue[] {
   const issues: RuleIssue[] = [];
   if (!Array.isArray(rules)) return [{ path: 'rules', message: 'rules must be a list' }];
   const ids = new Set<string>();
@@ -162,7 +220,9 @@ export function checkRules(rules: unknown, fields: RuleField[] = []): RuleIssue[
     if (typeof r.name !== 'string') issues.push({ path: `${at}.name`, message: 'The rule needs a name' });
     if (typeof r.enabled !== 'boolean') issues.push({ path: `${at}.enabled`, message: 'enabled must be true or false' });
     if (r.action != null && !obj(r.action)) issues.push({ path: `${at}.action`, message: 'action must be an object' });
-    checkNode(r.condition, `${at}.condition`, issues, fields, true);
+    if (r.work_item != null && !isRuleWorkItem(r.work_item)) issues.push({ path: `${at}.work_item`, message: 'work_item must be project, phase, task or subtask' });
+    const list = Array.isArray(fields) ? fields : fields[ruleWorkItem(r)] ?? [];
+    checkNode(r.condition, `${at}.condition`, issues, list, true);
   });
   return issues;
 }
@@ -179,7 +239,7 @@ function checkNode(n: unknown, at: string, issues: RuleIssue[], fields: RuleFiel
   if (typeof n.field !== 'string' || !n.field.trim()) { issues.push({ path: at, message: 'Choose a field' }); return; }
   if (!isRuleOperator(n.operator)) { issues.push({ path: at, message: 'Choose an operator' }); return; }
   const f = fields.find((x) => x.path === n.field);
-  if (f && !OPERATORS_BY_KIND[f.kind].includes(n.operator)) issues.push({ path: at, message: `“${operatorLabel(n.operator, f.kind)}” doesn’t apply to ${f.label}` });
+  if (f && !fieldOperators(f).includes(n.operator)) issues.push({ path: at, message: `“${operatorLabel(n.operator, f.kind)}” doesn’t apply to ${f.label}` });
   const kind = operatorValue(n.operator);
   if (kind === 'none') return;
   if (kind === 'list') {
@@ -290,6 +350,31 @@ export function decide(rules: SyncRule[], record: unknown): { syncs: boolean; ru
   if (!on.length) return { syncs: true, rule: null };
   const rule = on.find((r) => evaluateGroup(r.condition, record)) ?? null;
   return rule ? { syncs: true, rule } : { syncs: false, rule: null, reason: 'no_rule_matched' };
+}
+
+/** The records a Rocketlane item is checked with: itself and everything above it (a sub-task's `task` is its parent task). */
+export type WorkItemChain = Partial<Record<RuleWorkItem, unknown>>;
+export interface WorkItemDecision {
+  syncs: boolean;
+  /** The rule of the item's own kind that matched (null: that kind has no rules on). */
+  rule: SyncRule | null;
+  /** Skipped: the kind whose rules didn't match (the item's own, or one above it). */
+  stoppedAt?: RuleWorkItem;
+  reason?: 'no_rule_matched';
+}
+/**
+ * Whether a Rocketlane item syncs (Rocketlane → Jira): it must pass the rules of every kind from project down to its own. Each kind is
+ * checked as `decide` does (no enabled rules: passes; else the first matching rule), against that kind's record in `chain`; a missing
+ * record is checked as an empty one.
+ */
+export function decideWorkItem(rules: SyncRule[], item: RuleWorkItem, chain: WorkItemChain): WorkItemDecision {
+  let own: SyncRule | null = null;
+  for (const level of RULE_WORK_ITEMS.slice(0, RULE_WORK_ITEMS.indexOf(item) + 1)) {
+    const d = decide(rules.filter((r) => ruleWorkItem(r) === level), chain[level] ?? {});
+    if (!d.syncs) return { syncs: false, rule: null, stoppedAt: level, reason: 'no_rule_matched' };
+    if (level === item) own = d.rule;
+  }
+  return { syncs: true, rule: own };
 }
 
 // ---------------------------------------------------------------- summary

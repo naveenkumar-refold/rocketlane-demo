@@ -253,6 +253,12 @@ and **Jira to Rocketlane Sync Rules** (Jira work items, Jira → Rocketlane). Sa
   A project with its own Jira settings ("Each project connects to its own space") edits its own config's `default`.
 - A rule is `{ id, name, enabled, condition }` (Rocketlane → Jira may also carry `action`, kept but not shown). Rules are checked top
   to bottom, the first enabled match wins; they can be dragged (or moved with the arrows) and turned off.
+- Rocketlane → Jira rules each say which work item they decide about: `work_item` is `project`, `phase`, `task` or `subtask` (a rule
+  saved without one is a task rule). The work item is picked once per rule; its conditions use that work item's fields. A record syncs
+  only when it passes its own work item's rules and those of every work item above it (project → phase → task → sub-task), each
+  checked as above; a work item with no enabled rules lets everything through. So a project rule stops all of a project's records and
+  a phase rule the tasks in its phases (phases that stay in Rocketlane are never sent themselves). Sub-task rules are shown disabled
+  while the Mappings tab's Sub-task is "Don't sync". Jira → Rocketlane rules have no work item.
 - A condition is a group `{ op: "AND" | "OR", children }` of groups and leaves `{ field, operator, value }`, two levels of nesting below
   the rule. Operators: `eq neq contains not_contains starts_with` (one value), `in not_in` (a list), `gt gte lt lte` (a number or
   YYYY-MM-DD), `is_empty is_not_empty` (no value). Text ignores case and surrounding spaces; on a list field any one item may match.
@@ -262,15 +268,23 @@ and **Jira to Rocketlane Sync Rules** (Jira work items, Jira → Rocketlane). Sa
 - The logic (checks, matching, the plain-English summary) is `packages/shared/src/sync-rules.ts`, used by the page, its Preview and
   the server.
 
-The field picker comes from what Refold already gives: the Rocketlane task custom fields (`fields.<fieldId>`) and Jira's priorities from
-**Jira Field Mapping Options API** (for the saved space and Task Work Type), and the work types from **Jira Work Types API**. The
-optional workflow **Jira Sync Rules Options API** adds lists to pick from (task statuses, phases, people, dropdown options, Jira
-statuses and labels, projects) and, with `{ rl_project_id, include_tasks: true }`, a project's `tasks` for **Preview**, which runs the
-draft rules on them in the browser. Without it, those values are typed and Preview is hidden.
+The field pickers come from the workflow **Jira Sync Rules Options API**: its `schema` gives each work item's fields
+(`{ key, label, type, options?, custom? }`, `type` one of `text single_choice multi_choice user date number yes_no`; `options` are
+`{ value, label }`, the value is what is saved) and `operators` the operators of each type, which the page offers and the checks
+enforce. Values a field comes without are filled from the workflow's flat lists (`task_statuses`, `phases`, `users`,
+`custom_field_options`). With `{ rl_project_id, include_tasks: true }` it also gives a project's `project`, `phase_records`, `tasks`
+and `subtasks` for **Preview**, which runs the draft rules on every record, with its parents, in the browser. Without a `schema` (an
+older workflow, or before it answers) each work item has built-in fields, the task custom fields come from **Jira Field Mapping
+Options API** (for the saved space and Task Work Type), and values are typed. Jira → Rocketlane takes Jira's priorities from that
+answer and the work types from **Jira Work Types API**.
 
-That workflow takes 20–30 s, so the page doesn't wait for it: `GET /sync-rules` answers at once with the saved rules and the built-in
-fields, and the page then asks `GET /sync-rules/options` for the lists (values are typed until they arrive). The workflow's lists are
-kept in the app's storage for 10 minutes per project (`jira.sync-rule-options.<project | workspace>`); the Preview's tasks are not.
+That workflow can take minutes (about 3 on a large workspace), longer than Refold's synchronous answer allows (HTTP 500 after about a
+minute). So it runs in Refold's background: `GET /sync-rules` answers at once with the saved rules and the built-in fields; the page
+then asks `GET /sync-rules/options`, which starts the run (or checks the one it started; the execution id is kept in the app's
+storage under `<key>.run`) and answers `pending: true` until it has finished. The page asks again every 4 s; no request waits for
+the workflow. Its lists are kept per project (`jira.sync-rule-options.v2.<project | workspace>`): fresh for 10 minutes; older ones are
+shown at once while a new run fetches them. Preview runs the same way (`pending` until the project's records arrive); its records are
+not kept.
 
 Routes: `GET /app/refold/jira/sync-rules`, `PUT /app/refold/jira/sync-rules` `{ direction, scope: "default" | "project", rules | null }`,
 `GET /app/refold/jira/sync-rules/options`, `GET /app/refold/jira/sync-rules/preview?project_id=` (all also with `rl_project`, from the project tab).

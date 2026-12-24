@@ -87,25 +87,75 @@ const MOCK_PROJECT_ITEMS = new Map<string, string>();
 
 /** "Jira Sync Rules Options API" of the mock: the picker's values and, with include_tasks, a project's tasks (Rocketlane API shape). */
 export const MOCK_RULE_PROJECTS = [{ id: '5000000001', name: 'Acme onboarding' }, { id: '5000000002', name: 'Globex rollout' }];
-const mockTask = (taskId: number, taskName: string, status: string, phase: string, emails: string[], dueDate: string | null, team?: string) => ({
-  taskId, taskName, status: { label: status }, phase: { phaseName: phase }, assignees: { members: emails.map((emailId) => ({ emailId })) }, dueDate, startDate: null,
-  fields: team ? [{ fieldId: 'cf_team', fieldLabel: 'Team', fieldValue: team, fieldValueLabel: team }] : [],
+const MOCK_PHASES = [
+  { phaseId: 801, phaseName: 'Kickoff', status: { label: 'Completed' }, startDate: '2026-11-30', dueDate: '2026-12-04' },
+  { phaseId: 802, phaseName: 'Engineering setup', status: { label: 'In progress' }, startDate: '2026-12-07', dueDate: '2027-01-09' },
+  { phaseId: 803, phaseName: 'Data migration', status: { label: 'Not started' }, startDate: '2027-01-11', dueDate: '2027-01-22' },
+  { phaseId: 804, phaseName: 'Go-live', status: { label: 'Not started' }, startDate: '2027-01-25', dueDate: '2027-01-29' },
+];
+const mockTask = (taskId: number, taskName: string, status: string, phase: string, emails: string[], dueDate: string | null, team?: string, parent?: { taskId: number; taskName: string }) => ({
+  taskId, taskName, status: { label: status }, phase: { phaseId: MOCK_PHASES.find((p) => p.phaseName === phase)?.phaseId, phaseName: phase },
+  assignees: { members: emails.map((emailId) => ({ emailId })) }, dueDate, startDate: null,
+  fields: team ? [{ fieldId: 'cf_team', fieldLabel: 'Team', fieldValue: team, fieldValueLabel: team }] : [], ...(parent ? { parent } : {}),
 });
+const opts = (...v: string[]) => v.map((x) => ({ value: x, label: x }));
+const MOCK_TASK_SCHEMA = [
+  { key: 'taskName', label: 'Name', type: 'text' },
+  { key: 'status.label', label: 'Status', type: 'single_choice', options: opts('To do', 'In progress', 'Blocked', 'Completed') },
+  { key: 'assignees.members.emailId', label: 'Assignee', type: 'user' },
+  { key: 'phase.phaseName', label: 'Phase', type: 'single_choice' },
+  { key: 'startDate', label: 'Start date', type: 'date' },
+  { key: 'dueDate', label: 'Due date', type: 'date' },
+  { key: 'atRisk', label: 'At risk', type: 'yes_no', options: [{ value: true, label: 'Yes' }, { value: false, label: 'No' }] },
+  { key: 'fields.cf_team', label: 'Team', type: 'single_choice', custom: true, options: opts('Backend', 'Integrations', 'Data') },
+];
+/** Like the live workflow: each work item's fields (some values come from the flat lists instead) and each type's operators. */
+const MOCK_RULE_SCHEMA = {
+  project: { label: 'Project', fields: [
+    { key: 'projectName', label: 'Name', type: 'text' },
+    { key: 'status.label', label: 'Status', type: 'single_choice', options: opts('Not started', 'In progress', 'Completed') },
+    { key: 'owner.emailId', label: 'Owner', type: 'user' },
+    { key: 'fields.cf_tier', label: 'Customer Tier', type: 'single_choice', custom: true, options: opts('Platinum', 'Gold', 'Silver') },
+  ] },
+  phase: { label: 'Phase', fields: [
+    { key: 'phaseName', label: 'Name', type: 'single_choice' },
+    { key: 'status.label', label: 'Status', type: 'single_choice', options: opts('Not started', 'In progress', 'Completed') },
+    { key: 'startDate', label: 'Start date', type: 'date' }, { key: 'dueDate', label: 'Due date', type: 'date' },
+  ] },
+  task: { label: 'Task', fields: MOCK_TASK_SCHEMA },
+  subtask: { label: 'Sub-task', fields: [...MOCK_TASK_SCHEMA, { key: 'parent.taskName', label: 'Parent task', type: 'text' }] },
+};
+const MOCK_RULE_OPERATORS = {
+  text: ['eq', 'neq', 'contains', 'not_contains', 'starts_with', 'is_empty', 'is_not_empty'],
+  single_choice: ['eq', 'neq', 'in', 'not_in', 'is_empty', 'is_not_empty'],
+  multi_choice: ['contains', 'not_contains', 'in', 'not_in', 'is_empty', 'is_not_empty'],
+  user: ['eq', 'neq', 'in', 'not_in', 'is_empty', 'is_not_empty'],
+  date: ['eq', 'gt', 'gte', 'lt', 'lte', 'is_empty', 'is_not_empty'],
+  number: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'is_empty', 'is_not_empty'],
+  yes_no: ['eq'],
+};
 function mockSyncRuleOptions(payload: Record<string, unknown>) {
   const out: Record<string, unknown> = {
     task_statuses: ['To do', 'In progress', 'Blocked', 'Completed'],
-    phases: ['Kickoff', 'Engineering setup', 'Data migration', 'Go-live'],
+    phases: MOCK_PHASES.map((p) => p.phaseName),
     users: [{ email: 'priya@acme.example', name: 'Priya S.' }, { email: 'rachel@acme.example', name: 'Rachel K.' }, { email: 'sam@acme.example', name: 'Sam K.' }],
     custom_field_options: {}, jira_statuses: ['To Do', 'In Progress', 'In Review', 'Done'], jira_labels: ['customer-facing', 'rocketlane', 'tech-debt'],
-    projects: MOCK_RULE_PROJECTS,
+    projects: MOCK_RULE_PROJECTS, schema: MOCK_RULE_SCHEMA, operators: MOCK_RULE_OPERATORS,
   };
   if (payload.include_tasks) {
+    const p = MOCK_RULE_PROJECTS.find((x) => x.id === String(payload.rl_project_id)) ?? MOCK_RULE_PROJECTS[0]!;
+    out.project = { projectId: Number(p.id), projectName: p.name, status: { label: 'In progress' }, owner: { emailId: 'priya@acme.example' }, fields: [{ fieldId: 'cf_tier', fieldValue: 'Gold', fieldValueLabel: 'Gold' }] };
+    out.phase_records = MOCK_PHASES;
     out.tasks = [
       mockTask(1, 'Kickoff call', 'Completed', 'Kickoff', ['priya@acme.example'], '2026-12-02'),
       mockTask(2, 'Set up SSO', 'In progress', 'Engineering setup', ['rachel@acme.example'], '2026-12-18', 'Backend'),
       mockTask(3, 'Build the data connector', 'To do', 'Engineering setup', ['sam@acme.example', 'rachel@acme.example'], '2027-01-08', 'Integrations'),
       mockTask(4, 'Import historical data', 'To do', 'Data migration', ['sam@acme.example'], '2027-01-20', 'Data'),
       mockTask(5, 'Go-live checklist', 'Blocked', 'Go-live', [], null),
+    ];
+    out.subtasks = [
+      mockTask(6, 'Configure SAML', 'To do', 'Engineering setup', ['rachel@acme.example'], '2026-12-16', undefined, { taskId: 2, taskName: 'Set up SSO' }),
+      mockTask(7, 'Load sample records', 'To do', 'Data migration', ['sam@acme.example'], '2027-01-15', undefined, { taskId: 4, taskName: 'Import historical data' }),
     ];
   }
   return out;

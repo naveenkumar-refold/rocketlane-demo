@@ -73,6 +73,27 @@ export async function callRefoldWorkflow(client: RefoldBackend, accountId: strin
   }
 }
 
+/**
+ * A background run, for a workflow slower than Refold's synchronous answer allows (it gives HTTP 500 after about a minute): start it,
+ * then check it on later requests with checkRefoldRun. No request has to wait for it.
+ */
+export async function startRefoldWorkflow(client: RefoldBackend, accountId: string, projectId: string, workflow: { id: string; name: string }, payload: Record<string, unknown>): Promise<string> {
+  const run = await client.executeWorkflow(accountId, projectId, workflow.id, payload, {});
+  if (run.errored) {
+    const why = run.error && typeof run.error === 'object' ? String((run.error as Record<string, unknown>).message ?? '') : '';
+    throw new RefoldError(502, 'REFOLD_ERROR', `The Refold workflow "${workflow.name}" failed${why ? `: ${why.slice(0, 200)}` : ''}`);
+  }
+  return run.executionId;
+}
+/** A background run's state: finished (with the workflow's output) or still running; a failed run throws why. */
+export async function checkRefoldRun(client: RefoldBackend, accountId: string, executionId: string, workflow: { name: string }): Promise<{ done: true; output: unknown } | { done: false }> {
+  const doc = await client.getExecution(accountId, executionId);
+  const st = doc.status.toUpperCase();
+  if (DONE.has(st)) return { done: true, output: executionOutput(doc) };
+  if (FAILED.has(st)) throw new RefoldError(502, 'REFOLD_ERROR', failureMessage(doc, workflow.name));
+  return { done: false };
+}
+
 // ---------------------------------------------------------------- context
 export type WorkflowRef = { id: string; name: string };
 /** The Refold client, account and project, and the project's workflows (found by name with `find`). */

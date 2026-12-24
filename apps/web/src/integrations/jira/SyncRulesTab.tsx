@@ -2,8 +2,9 @@ import { useMemo, useState, type DragEvent, type KeyboardEvent, type ReactNode }
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, GripVertical, Trash2, X } from 'lucide-react';
 import {
-  checkRules, decide, describeGroup, isRuleGroup, newRuleId, operatorLabel, operatorValue, OPERATORS_BY_KIND,
-  type RuleDirection, type RuleField, type RuleGroup, type RuleIssue, type RuleLeaf, type RuleNode, type RuleOperator, type SyncRule, type SyncRulesSetting,
+  checkRules, decideWorkItem, describeGroup, fieldOperators, isRuleGroup, newRuleId, operatorLabel, operatorValue, RULE_WORK_ITEMS, ruleWorkItem, WORK_ITEM_LABELS,
+  type RuleDirection, type RuleField, type RuleFieldsByItem, type RuleGroup, type RuleIssue, type RuleLeaf, type RuleNode, type RuleOperator, type RuleOption,
+  type RuleWorkItem, type SyncRule, type SyncRulesSetting, type WorkItemDecision,
 } from '@rl/shared';
 import { api } from '../../api';
 import { Banner } from '../../ui/Banner';
@@ -27,13 +28,17 @@ import { useToast } from '../../ui/Toast';
  * its own rules.
  */
 interface SettingView { available: boolean; value: SyncRulesSetting; unreadable: string | null }
+/** One work item of the Rocketlane → Jira rules (see the server's WorkItemView). */
+export interface WorkItemView { fields: RuleField[]; off: string | null; note: string | null }
 export interface SyncRulesView {
   configId: string;
   settings: Record<RuleDirection, SettingView>;
   fields: Record<RuleDirection, RuleField[]>;
+  workItems: Record<RuleWorkItem, WorkItemView>;
   notes: string[];
   projects: Array<{ id: string; name: string }>;
   preview: boolean;
+  pending: boolean;
   project: { id: string; mode: 'override' | 'own' } | null;
   missing: string[];
 }
@@ -43,20 +48,24 @@ export const SYNC_RULES_KEY = ['refold', 'jira-sync-rules'] as const;
 const R = '/app/refold/jira/sync-rules';
 /**
  * The rules come first (GET sync-rules, quick); the lists that fill the pickers follow (GET sync-rules/options: the Rocketlane custom
- * fields and the optional options workflow, which can take half a minute). Until they come, values are typed in.
+ * fields and the options workflow, which runs in Refold's background for up to a few minutes: asked again every few seconds while
+ * `pending`). Until they come, the built-in fields are offered and values are typed in.
  */
+const LISTS_POLL_MS = 4000;
+const LOADING_NOTE = 'Loading each work item’s fields and values from Refold. This can take a few minutes; you can edit rules meanwhile.';
 function useSyncRules() {
   const base = useQuery({ queryKey: SYNC_RULES_KEY, queryFn: () => api<SyncRulesView>(R), retry: false, refetchOnWindowFocus: false, staleTime: Infinity });
   const lists = useQuery({
     queryKey: [...SYNC_RULES_KEY, 'lists'], queryFn: () => api<SyncRulesView>(`${R}/options`), enabled: !!base.data,
-    retry: false, refetchOnWindowFocus: false, staleTime: Infinity,
+    retry: false, refetchOnWindowFocus: false, staleTime: Infinity, refetchInterval: (q) => (q.state.data?.pending ? LISTS_POLL_MS : false),
   });
   const data = useMemo<SyncRulesView | undefined>(() => {
     const b = base.data;
     if (!b) return undefined;
-    if (lists.data) return { ...b, fields: lists.data.fields, notes: lists.data.notes, projects: lists.data.projects, preview: lists.data.preview };
-    const note = lists.isError ? `The lists of fields and values could not be loaded: ${(lists.error as Error | null)?.message ?? 'unknown error'}` : 'Loading the lists of fields and values…';
-    return { ...b, notes: [...b.notes, note] };
+    const l = lists.data;
+    if (l && !l.pending) return { ...b, fields: l.fields, workItems: l.workItems, notes: l.notes, projects: l.projects, preview: l.preview, pending: false };
+    const note = lists.isError ? `The lists of fields and values could not be loaded: ${(lists.error as Error | null)?.message ?? 'unknown error'}` : LOADING_NOTE;
+    return { ...b, notes: [...(l?.notes ?? b.notes), note], pending: !lists.isError };
   }, [base.data, lists.data, lists.isError, lists.error]);
   return { data, isLoading: base.isLoading, isError: base.isError, error: base.error, isFetching: base.isFetching, refetch: base.refetch };
 }
@@ -66,15 +75,20 @@ const DIRECTIONS: Array<{ key: RuleDirection; label: ReactNode; text: string }> 
   { key: 'jira_to_rl', label: <span className="jr-dir-label"><JiraMark size={14} /> Jira → Rocketlane <RocketlaneMark size={14} /></span>, text: 'Jira → Rocketlane' },
 ];
 const RECORDS: Record<RuleDirection, string> = { rl_to_jira: 'Rocketlane tasks', jira_to_rl: 'Jira work items' };
+/** What checkRules checks a direction's rules with: Rocketlane → Jira, each rule against its own work item's fields. */
+const fieldsToCheck = (v: SyncRulesView, d: RuleDirection): RuleField[] | RuleFieldsByItem =>
+  d === 'rl_to_jira' ? (Object.fromEntries(RULE_WORK_ITEMS.map((k) => [k, v.workItems[k].fields])) as RuleFieldsByItem) : v.fields[d];
+/** The field list of one rule. */
+const fieldsOf = (v: SyncRulesView, d: RuleDirection, r: SyncRule): RuleField[] => (d === 'rl_to_jira' ? v.workItems[ruleWorkItem(r)].fields : v.fields[d]);
 
 /** What the backend does with the rules (section 6 of the spec): shown above each tab's rules. */
 function DirectionHelp({ direction }: { direction: RuleDirection }) {
   return direction === 'rl_to_jira' ? (
     <ul className="jr-rules-help" data-testid="jr-rules-help">
-      <li>Rules only decide which tasks not yet linked to Jira get sent.</li>
-      <li>Tasks already linked keep syncing, even if they stop matching.</li>
-      <li>Subtasks follow their parent task. Projects and phases aren’t affected.</li>
-      <li>Skipped tasks are recorded in the integration logs with the reason <code>no_rule_matched</code>.</li>
+      <li>Each rule is about one work item: the project, a phase, a task or a sub-task.</li>
+      <li>A record syncs only if it passes the rules for its own work item and for everything above it (project → phase → task → sub-task). A work item with no rules on lets everything through.</li>
+      <li>Rules only decide which records not yet linked to Jira get sent. Records already linked keep syncing, even if they stop matching.</li>
+      <li>Skipped records are recorded in the integration logs with the reason <code>no_rule_matched</code>.</li>
     </ul>
   ) : (
     <ul className="jr-rules-help" data-testid="jr-rules-help">
@@ -147,7 +161,7 @@ function DefaultRules({ v, direction }: { v: SyncRulesView; direction: RuleDirec
   const [draft, setDraft] = useState<SyncRule[] | null>(null);
   const rules = draft ?? saved;
   const { save, saving, serverIssues } = useSave(direction);
-  const fields = v.fields[direction];
+  const fields = useMemo(() => fieldsToCheck(v, direction), [v, direction]);
   const issues = useMemo(() => checkRules(rules, fields), [rules, fields]);
   const dirty = draft !== null;
   const scope = 'default' as const;
@@ -158,7 +172,7 @@ function DefaultRules({ v, direction }: { v: SyncRulesView; direction: RuleDirec
       <DirectionHelp direction={direction} />
       {setting.unreadable && <Unreadable why={setting.unreadable} />}
       <Notes notes={v.notes} />
-      <RuleList rules={rules} fields={fields} issues={[...visibleIssues(issues, showAll), ...serverIssues]} onChange={setDraft} records={RECORDS[direction]} />
+      <RuleList rules={rules} v={v} direction={direction} issues={[...visibleIssues(issues, showAll), ...serverIssues]} onChange={setDraft} records={RECORDS[direction]} />
       {direction === 'rl_to_jira' && <Preview v={v} rules={rules} />}
       <SaveBar dirty={dirty} saving={saving} blocked={v.missing.length > 0 || !setting.available} issues={issues} shown={showAll} onShowIssues={() => setShowAll(true)}
         onDiscard={() => { setDraft(null); setShowAll(false); }}
@@ -237,7 +251,7 @@ function OverrideRules({ v, direction, projectId }: { v: SyncRulesView; directio
   const cur = mode ?? (own ? 'custom' : 'workspace');
   const rules = draft ?? own ?? [];
   const { save, saving, serverIssues } = useSave(direction);
-  const fields = v.fields[direction];
+  const fields = useMemo(() => fieldsToCheck(v, direction), [v, direction]);
   const issues = useMemo(() => (cur === 'custom' ? checkRules(rules, fields) : []), [cur, rules, fields]);
   const dirty = (mode !== null && mode !== (own ? 'custom' : 'workspace')) || draft !== null;
   const [showAll, setShowAll] = useState(false);
@@ -261,14 +275,14 @@ function OverrideRules({ v, direction, projectId }: { v: SyncRulesView; directio
           {workspace.length ? workspace.map((r, i) => (
             <div key={r.id} className={`jr-rule-ro${r.enabled ? '' : ' is-off'}`}>
               <b>{i + 1}. {r.name || 'Untitled rule'}</b>{!r.enabled && <span className="jr-rule-off">Off</span>}
-              <div className="jr-rule-summary">{describeGroup(r.condition, fields)}</div>
+              <div className="jr-rule-summary">{summary(v, direction, r)}</div>
             </div>
           )) : <NoRules records={RECORDS[direction]} />}
         </div>
       ) : (
         <>
           <Notes notes={v.notes} />
-          <RuleList rules={rules} fields={fields} issues={[...visibleIssues(issues, showAll), ...serverIssues]} onChange={setDraft} records={RECORDS[direction]} />
+          <RuleList rules={rules} v={v} direction={direction} issues={[...visibleIssues(issues, showAll), ...serverIssues]} onChange={setDraft} records={RECORDS[direction]} />
         </>
       )}
       {direction === 'rl_to_jira' && <Preview v={v} rules={cur === 'custom' ? rules : workspace} projectId={projectId} />}
@@ -290,11 +304,25 @@ function NoRules({ records }: { records: string }) {
 }
 
 const freshLeaf = (fields: RuleField[]): RuleLeaf => {
-  const f = fields[0]!;
-  return { field: f.path, operator: OPERATORS_BY_KIND[f.kind][0]!, value: '' };
+  const f = fields[0];
+  return f ? { field: f.path, operator: fieldOperators(f)[0]!, value: '' } : { field: '', operator: 'eq', value: '' };
 };
+/** "Task: Status is any of To do, In progress" (Rocketlane → Jira names the work item). */
+const summary = (v: SyncRulesView, d: RuleDirection, r: SyncRule) => {
+  const text = describeGroup(r.condition, fieldsOf(v, d, r));
+  return d === 'rl_to_jira' ? `${WORK_ITEM_LABELS[ruleWorkItem(r)]}: ${text}` : text;
+};
+/** A condition with only the fields `fields` has (another work item's fields are dropped); an emptied rule gets a fresh condition. */
+function keepFields(g: RuleGroup, fields: RuleField[], root = true): RuleGroup {
+  const children = g.children.flatMap((c): RuleNode[] => {
+    if (isRuleGroup(c)) { const k = keepFields(c, fields, false); return k.children.length ? [k] : []; }
+    return fields.some((f) => f.path === c.field) ? [c] : [];
+  });
+  return { op: g.op, children: root && !children.length ? [freshLeaf(fields)] : children };
+}
 
-function RuleList({ rules, fields, issues, onChange, records }: { rules: SyncRule[]; fields: RuleField[]; issues: RuleIssue[]; onChange: (r: SyncRule[]) => void; records: string }) {
+function RuleList({ rules, v, direction, issues, onChange, records }: { rules: SyncRule[]; v: SyncRulesView; direction: RuleDirection; issues: RuleIssue[]; onChange: (r: SyncRule[]) => void; records: string }) {
+  const byItem = direction === 'rl_to_jira';
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
@@ -307,7 +335,10 @@ function RuleList({ rules, fields, issues, onChange, records }: { rules: SyncRul
     onChange(next);
   };
   const add = () => {
-    const r: SyncRule = { id: newRuleId(), name: `Rule ${rules.length + 1}`, enabled: true, condition: { op: 'AND', children: [freshLeaf(fields)] } };
+    const base = { id: newRuleId(), name: `Rule ${rules.length + 1}`, enabled: true };
+    const r: SyncRule = byItem
+      ? { ...base, work_item: 'task', condition: { op: 'AND', children: [freshLeaf(v.workItems.task.fields)] } }
+      : { ...base, condition: { op: 'AND', children: [freshLeaf(v.fields[direction])] } };
     setOpen((o) => ({ ...o, [r.id]: true }));
     onChange([...rules, r]);
   };
@@ -318,6 +349,9 @@ function RuleList({ rules, fields, issues, onChange, records }: { rules: SyncRul
         : enabled === 0 ? <div className="jr-rules-none" role="status">Every rule is off, so all items sync.</div>
         : null}
       {rules.map((r, i) => {
+        const fields = fieldsOf(v, direction, r);
+        const item = ruleWorkItem(r);
+        const changeItem = (k: RuleWorkItem) => set(i, { ...r, work_item: k, condition: keepFields(r.condition, v.workItems[k].fields) });
         const mine = issues.filter((x) => x.path === `rules.${i}` || x.path.startsWith(`rules.${i}.`));
         const isOpen = open[r.id] ?? mine.length > 0;
         const onDragStart = (e: DragEvent) => { setDragFrom(i); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', r.id); };
@@ -327,12 +361,16 @@ function RuleList({ rules, fields, issues, onChange, records }: { rules: SyncRul
             onDragOver={(e) => { if (dragFrom !== null) { e.preventDefault(); setDragOver(i); } }}
             onDragLeave={() => setDragOver((o) => (o === i ? null : o))}
             onDrop={(e) => { e.preventDefault(); if (dragFrom !== null) move(dragFrom, i); setDragFrom(null); setDragOver(null); }}>
-            <div className="jr-rule-head">
+            <div className={`jr-rule-head${byItem ? ' has-item' : ''}`}>
               <span className="jr-drag" draggable onDragStart={onDragStart} onDragEnd={() => { setDragFrom(null); setDragOver(null); }} title="Drag to reorder" aria-hidden><GripVertical size={16} /></span>
               <span className="jr-rule-no">{i + 1}</span>
               <button type="button" className="jr-rule-open" aria-expanded={isOpen} aria-label={isOpen ? 'Hide conditions' : 'Show conditions'} onClick={() => setOpen((o) => ({ ...o, [r.id]: !isOpen }))}>
                 {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
               </button>
+              {byItem && (
+                <Select className="jr-rule-item" value={item} onChange={(k) => changeItem(k as RuleWorkItem)} aria-label={`Rule ${i + 1} work item`}
+                  options={RULE_WORK_ITEMS.map((k) => ({ value: k, label: WORK_ITEM_LABELS[k], disabled: !!v.workItems[k].off && k !== item, disabledReason: v.workItems[k].off ?? undefined, description: v.workItems[k].note ?? undefined }))} />
+              )}
               <TextInput className="jr-rule-name" value={r.name} aria-label={`Rule ${i + 1} name`} placeholder="Rule name" onChange={(e) => set(i, { ...r, name: e.target.value })} />
               <Toggle checked={r.enabled} onChange={(on) => set(i, { ...r, enabled: on })} label={`Rule ${r.name || i + 1} is ${r.enabled ? 'on' : 'off'}`} />
               <span className="jr-rule-tools">
@@ -341,7 +379,8 @@ function RuleList({ rules, fields, issues, onChange, records }: { rules: SyncRul
                 <button type="button" className="jr-x" aria-label={`Delete rule ${i + 1}`} onClick={() => onChange(rules.filter((_, k) => k !== i))}><Trash2 size={14} /></button>
               </span>
             </div>
-            <div className="jr-rule-summary" data-testid="jr-rule-summary">{describeGroup(r.condition, fields)}</div>
+            <div className="jr-rule-summary" data-testid="jr-rule-summary">{summary(v, direction, r)}</div>
+            {byItem && v.workItems[item].off && <div className="jr-issue" role="status">{v.workItems[item].off}</div>}
             {mine.length > 0 && !isOpen && <div className="jr-issue" role="alert">{mine[0]!.message}</div>}
             {isOpen && (
               <div className="jr-cbox">
@@ -352,7 +391,7 @@ function RuleList({ rules, fields, issues, onChange, records }: { rules: SyncRul
           </div>
         );
       })}
-      <div><Button variant="secondary" onClick={add} data-testid="jr-rule-add" disabled={!fields.length}>+ Add rule</Button></div>
+      <div><Button variant="secondary" onClick={add} data-testid="jr-rule-add" disabled={!(byItem ? v.workItems.task.fields : v.fields[direction]).length}>+ Add rule</Button></div>
     </div>
   );
 }
@@ -401,13 +440,15 @@ function LeafRow({ leaf, label, fields, issue, onChange, onRemove }: { leaf: Rul
   // A saved field the picker doesn't know (e.g. a custom field not loaded) is kept and shown by its path.
   const known = fields.find((f) => f.path === leaf.field);
   const field: RuleField = known ?? { path: leaf.field, label: leaf.field || 'Choose a field', kind: 'text' };
-  const ops = known ? OPERATORS_BY_KIND[field.kind] : (OPERATORS_BY_KIND.text.includes(leaf.operator) ? OPERATORS_BY_KIND.text : [...OPERATORS_BY_KIND.text, leaf.operator]);
+  const base = fieldOperators(field);
+  // A saved operator the field no longer offers is kept (and marked by the checks), so nothing changes unasked.
+  const ops = base.includes(leaf.operator) ? base : [...base, leaf.operator];
   const fieldOptions = [...fields, ...(known || !leaf.field ? [] : [field])].map((f) => ({
     value: f.path, label: f.label, description: `${KIND_NAMES[f.kind]}${f.custom ? ' · custom field' : ''}`, group: f.custom ? 'Custom fields' : 'Fields',
   }));
   const changeField = (path: string) => {
     const f = fields.find((x) => x.path === path)!;
-    const op = OPERATORS_BY_KIND[f.kind].includes(leaf.operator) ? leaf.operator : OPERATORS_BY_KIND[f.kind][0]!;
+    const op = fieldOperators(f).includes(leaf.operator) ? leaf.operator : fieldOperators(f)[0]!;
     onChange({ field: path, operator: op, value: operatorValue(op) === 'list' ? [] : '' });
   };
   const changeOp = (op: RuleOperator) => {
@@ -436,14 +477,19 @@ const present = (v: unknown) => v !== undefined && v !== null && !(typeof v === 
 function ValueInput({ leaf, field, invalid, onChange }: { leaf: RuleLeaf; field: RuleField; invalid: boolean; onChange: (v: unknown) => void }) {
   const kind = operatorValue(leaf.operator);
   if (kind === 'none') return <span />;
-  if (kind === 'list') return <TagInput values={Array.isArray(leaf.value) ? leaf.value.map(String) : []} suggestions={field.values ?? []} invalid={invalid} onChange={onChange} placeholder={field.kind === 'user' ? 'Add emails' : 'Add values'} />;
+  const options = field.options ?? [];
+  if (kind === 'list') {
+    // Picked from the field's values when it has them (a multi-select); else typed in as chips.
+    if (options.length && field.kind !== 'text') return <MultiPick values={Array.isArray(leaf.value) ? leaf.value : []} options={options} invalid={invalid} onChange={onChange} />;
+    return <TagInput values={Array.isArray(leaf.value) ? leaf.value.map(String) : []} suggestions={options} invalid={invalid} onChange={onChange} placeholder={field.kind === 'user' ? 'Add emails' : 'Add values'} />;
+  }
   const v = leaf.value == null ? '' : String(leaf.value);
   if (field.kind === 'yes_no') {
     return <Select value={v === 'true' ? 'true' : v === 'false' ? 'false' : null} onChange={(x) => onChange(x === 'true')} options={[{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }]} placeholder="Choose" aria-label="Value" invalid={invalid} />;
   }
   // A list to pick from for is / is not; contains and starts with take typed text (e.g. "rachel@").
-  if ((leaf.operator === 'eq' || leaf.operator === 'neq') && field.values?.length && (field.kind === 'choice' || field.kind === 'user')) {
-    const opts = [...field.values, ...(v && !field.values.includes(v) ? [v] : [])].map((x) => ({ value: x, label: x }));
+  if ((leaf.operator === 'eq' || leaf.operator === 'neq') && options.length && (field.kind === 'choice' || field.kind === 'user' || field.kind === 'labels')) {
+    const opts = [...options.map((o) => ({ value: String(o.value), label: o.label })), ...(v && !options.some((o) => String(o.value) === v) ? [{ value: v, label: v }] : [])];
     return <Select value={v || null} onChange={onChange} options={opts} searchable placeholder={field.kind === 'user' ? 'Choose a person' : 'Choose a value'} aria-label="Value" invalid={invalid} />;
   }
   const type = field.kind === 'date' ? 'date' : field.kind === 'number' ? 'number' : 'text';
@@ -454,8 +500,27 @@ function ValueInput({ leaf, field, invalid, onChange }: { leaf: RuleLeaf; field:
   );
 }
 
+/** "Is any of" / "is none of" on a field with values: chips of the picked values and a list of the others. */
+function MultiPick({ values, options, invalid, onChange }: { values: unknown[]; options: RuleOption[]; invalid: boolean; onChange: (v: unknown[]) => void }) {
+  const picked = values.map(String);
+  const labelOf = (x: string) => options.find((o) => String(o.value) === x)?.label ?? x;
+  const left = options.filter((o) => !picked.includes(String(o.value)));
+  return (
+    <div className={`jr-tags${invalid ? ' is-invalid' : ''}`} data-testid="jr-multi-pick">
+      {picked.map((x) => (
+        <span key={x} className="jr-tag-chip">{labelOf(x)}<button type="button" aria-label={`Remove ${labelOf(x)}`} onClick={() => onChange(values.filter((y) => String(y) !== x))}><X size={12} /></button></span>
+      ))}
+      {left.length > 0 && (
+        <Select className="jr-multi-add" value={null} onChange={(x) => { const o = options.find((y) => String(y.value) === x); if (o) onChange([...values, o.value]); }}
+          options={left.map((o) => ({ value: String(o.value), label: o.label }))} searchable placeholder={picked.length ? 'Add' : 'Choose values'} aria-label="Add a value" />
+      )}
+    </div>
+  );
+}
+
 /** Values as chips: Enter or comma adds what's typed; suggestions come from the field's values. */
-function TagInput({ values, suggestions, invalid, onChange, placeholder }: { values: string[]; suggestions: string[]; invalid: boolean; onChange: (v: string[]) => void; placeholder: string }) {
+function TagInput({ values, suggestions: options, invalid, onChange, placeholder }: { values: string[]; suggestions: RuleOption[]; invalid: boolean; onChange: (v: string[]) => void; placeholder: string }) {
+  const suggestions = options.map((o) => String(o.value));
   const [text, setText] = useState('');
   const [listId] = useState(() => `jr-tags-${Math.random().toString(36).slice(2, 8)}`);
   const add = (raw: string) => {
@@ -479,49 +544,90 @@ function TagInput({ values, suggestions, invalid, onChange, placeholder }: { val
         if (left.includes(e.target.value)) { add(e.target.value); return; }
         setText(e.target.value);
       }} onKeyDown={onKey} onBlur={() => add(text)} placeholder={values.length ? '' : placeholder} aria-label="Values" />
-      {left.length > 0 && <datalist id={listId}>{left.map((s) => <option key={s} value={s} />)}</datalist>}
+      {left.length > 0 && <datalist id={listId}>{left.map((s) => <option key={s} value={s} label={options.find((o) => String(o.value) === s)?.label} />)}</datalist>}
     </div>
   );
 }
 
 // ---------------------------------------------------------------- preview
 
-interface PreviewTask { taskId?: unknown; taskName?: unknown; phase?: { phaseName?: unknown }; status?: { label?: unknown } }
+type Rec = Record<string, unknown>;
+interface PreviewData { projectId: string; pending: boolean; project: Rec | null; phases: Rec[]; tasks: Rec[]; subtasks: Rec[] }
+const asRec = (x: unknown): Rec => (x && typeof x === 'object' ? (x as Rec) : {});
+const str = (x: unknown) => (x == null ? '' : String(x));
+interface PreviewRow { key: string; item: RuleWorkItem; name: string; phase: string; status: string; d: WorkItemDecision }
 
-/** Runs the rules (as drafted) against a project's tasks in the browser; nothing is changed or sent. */
+/** Each record of the project with what it's checked against: itself and everything above it (see decideWorkItem). */
+function previewRows(data: PreviewData, rules: SyncRule[]): PreviewRow[] {
+  const project = data.project ?? {};
+  const phaseOf = (t: Rec): Rec => {
+    const ph = asRec(t.phase);
+    return data.phases.find((p) => ph.phaseId != null && str(p.phaseId) === str(ph.phaseId)) ?? data.phases.find((p) => str(p.phaseName) === str(ph.phaseName) && !!ph.phaseName) ?? ph;
+  };
+  const status = (r: Rec) => str(asRec(r.status).label);
+  const rows: PreviewRow[] = [];
+  if (data.project) rows.push({ key: 'project', item: 'project', name: str(project.projectName ?? project.projectId), phase: '', status: status(project), d: decideWorkItem(rules, 'project', { project }) });
+  for (const ph of data.phases) rows.push({ key: `ph-${str(ph.phaseId ?? ph.phaseName)}`, item: 'phase', name: str(ph.phaseName), phase: '', status: status(ph), d: decideWorkItem(rules, 'phase', { project, phase: ph }) });
+  for (const t of data.tasks) {
+    const phase = phaseOf(t);
+    rows.push({ key: `t-${str(t.taskId ?? t.taskName)}`, item: 'task', name: str(t.taskName ?? t.taskId), phase: str(phase.phaseName), status: status(t), d: decideWorkItem(rules, 'task', { project, phase, task: t }) });
+  }
+  for (const st of data.subtasks) {
+    const pr = asRec(st.parent);
+    const parent = data.tasks.find((t) => pr.taskId != null && str(t.taskId) === str(pr.taskId)) ?? pr;
+    const phase = phaseOf(asRec(parent).phase ? asRec(parent) : st);
+    rows.push({ key: `s-${str(st.taskId ?? st.taskName)}`, item: 'subtask', name: str(st.taskName ?? st.taskId), phase: str(phase.phaseName), status: status(st), d: decideWorkItem(rules, 'subtask', { project, phase, task: parent, subtask: st }) });
+  }
+  return rows;
+}
+const ABOVE: Record<RuleWorkItem, string> = { project: 'its project', phase: 'its phase', task: 'its parent task', subtask: '' };
+function resultText(r: PreviewRow) {
+  if (r.d.syncs) return r.d.rule ? <>Syncs · <b>{r.d.rule.name || 'Untitled rule'}</b></> : `Syncs (no ${WORK_ITEM_LABELS[r.item].toLowerCase()} rules on)`;
+  if (r.d.stoppedAt && r.d.stoppedAt !== r.item) return <span className="jr-skip">Skipped: {ABOVE[r.d.stoppedAt]} didn’t match</span>;
+  return <span className="jr-skip">Skipped: no_rule_matched</span>;
+}
+
+/** Runs the rules (as drafted) against a project's records in the browser; nothing is changed or sent. */
 function Preview({ v, rules, projectId }: { v: SyncRulesView; rules: SyncRule[]; projectId?: string }) {
   // The project list arrives with the pick-lists, after the first render: until one is picked, the first is used.
   const [picked, setPick] = useState<string | null>(null);
   const pick = picked ?? v.projects[0]?.id ?? null;
   const [shown, setShown] = useState(false);
   const pid = projectId ?? pick;
+  // The workflow runs in Refold's background: asked again every few seconds until it has finished.
   const q = useQuery({
     queryKey: ['refold', 'jira-sync-rules-preview', pid], enabled: shown && !!pid, retry: false, refetchOnWindowFocus: false, staleTime: 60_000,
-    queryFn: () => api<{ projectId: string; tasks: PreviewTask[] }>(`${R}/preview?${new URLSearchParams(projectId ? {} : { project_id: pid! })}`),
+    refetchInterval: (x) => (x.state.data?.pending ? LISTS_POLL_MS : false),
+    queryFn: () => api<PreviewData>(`${R}/preview?${new URLSearchParams(projectId ? {} : { project_id: pid! })}`),
   });
+  const data = q.data && !q.data.pending ? q.data : null;
+  const rows = useMemo(() => (data ? previewRows(data, rules) : []), [data, rules]);
   if (!v.preview) return null;
-  const results = (q.data?.tasks ?? []).map((t) => ({ t, d: decide(rules, t) }));
-  const n = results.filter((x) => x.d.syncs).length;
+  const count = (k: RuleWorkItem) => { const of = rows.filter((r) => r.item === k); return { n: of.filter((r) => r.d.syncs).length, of: of.length }; };
+  const tasks = count('task'), subs = count('subtask');
+  const waiting = q.isFetching || !!q.data?.pending;
   return (
     <div className="jr-preview" data-testid="jr-rules-preview">
       <div className="jr-preview-head">
         {!projectId && v.projects.length > 0 && (
           <Select value={pick} onChange={(x) => setPick(x)} options={v.projects.map((p) => ({ value: p.id, label: p.name }))} aria-label="Project to preview" />
         )}
-        <Button variant="secondary" onClick={() => { setShown(true); if (shown) void q.refetch(); }} disabled={!pid} loading={q.isFetching} data-testid="jr-rules-preview-run">Preview</Button>
-        <span className="jr-help jr-flush">Read-only: shows which of the project’s tasks these rules would send. Tasks already linked to Jira keep syncing anyway.</span>
+        <Button variant="secondary" onClick={() => { setShown(true); if (shown) void q.refetch(); }} disabled={!pid || waiting} loading={waiting} data-testid="jr-rules-preview-run">Preview</Button>
+        <span className="jr-help jr-flush">Read-only: shows which of the project’s records these rules would send. Records already linked to Jira keep syncing anyway.</span>
       </div>
+      {shown && q.data?.pending && <p className="jr-help jr-flush" role="status">Reading the project from Rocketlane through Refold. This can take a few minutes.</p>}
       {shown && q.isError && <Banner tone="danger" icon={<AlertCircle size={16} />}>{(q.error as Error).message}</Banner>}
-      {shown && q.data && (
+      {shown && data && (
         <>
-          <p className="jr-preview-count" role="status"><b>{n} of {results.length}</b> tasks would sync{rules.some((r) => r.enabled) ? '' : ' (no rules are on, so everything syncs)'}.</p>
+          <p className="jr-preview-count" role="status">
+            <b>{tasks.n} of {tasks.of}</b> tasks would sync{subs.of ? <>, and <b>{subs.n} of {subs.of}</b> sub-tasks</> : null}{rules.some((r) => r.enabled) ? '' : ' (no rules are on, so everything syncs)'}.
+          </p>
           <table className="jr-preview-table">
-            <thead><tr><th>Task</th><th>Phase</th><th>Status</th><th>Result</th></tr></thead>
+            <thead><tr><th>Work item</th><th>Name</th><th>Phase</th><th>Status</th><th>Result</th></tr></thead>
             <tbody>
-              {results.map(({ t, d }, i) => (
-                <tr key={String(t.taskId ?? i)} className={d.syncs ? 'is-sync' : 'is-skip'}>
-                  <td>{String(t.taskName ?? t.taskId ?? '')}</td><td>{String(t.phase?.phaseName ?? '')}</td><td>{String(t.status?.label ?? '')}</td>
-                  <td>{d.syncs ? (d.rule ? <>Syncs · <b>{d.rule.name || 'Untitled rule'}</b></> : 'Syncs (no rules)') : <span className="jr-skip">Skipped: no_rule_matched</span>}</td>
+              {rows.map((r) => (
+                <tr key={r.key} className={r.d.syncs ? 'is-sync' : 'is-skip'} data-item={r.item}>
+                  <td>{WORK_ITEM_LABELS[r.item]}</td><td>{r.name}</td><td>{r.phase}</td><td>{r.status}</td><td>{resultText(r)}</td>
                 </tr>
               ))}
             </tbody>

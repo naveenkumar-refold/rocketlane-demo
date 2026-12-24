@@ -532,6 +532,8 @@ button.jr-step { cursor: pointer; }
 .jr-rule-card.is-drop { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft, rgba(80, 110, 255, .15)); }
 .jr-rule-card.has-issue { border-color: var(--st-overdue); }
 .jr-rule-head { display: grid; grid-template-columns: 18px 22px 24px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.jr-rule-head.has-item { grid-template-columns: 18px 22px 24px 150px minmax(0, 1fr) auto auto; }
+.jr-multi-add { min-width: 140px; flex: 1; }
 .jr-drag { cursor: grab; color: var(--text-faint); display: flex; }
 .jr-drag:active { cursor: grabbing; }
 .jr-rule-no { font-size: var(--fs-sm); color: var(--text-muted); font-weight: var(--fw-semibold); text-align: center; }

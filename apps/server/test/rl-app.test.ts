@@ -419,34 +419,101 @@ describe('jiraApi: Sync rules', () => {
   const R = '/app/refold/jira/sync-rules';
   const rule = (id: string, value = 'Build') => ({ id, name: `Rule ${id}`, enabled: true, condition: { op: 'OR', children: [{ field: 'phase.phaseName', operator: 'eq', value }] } });
 
+  const runsOf = () => fake.seen.filter((x) => x.path === `/api/v2/public/workflow/${RUN_WORKFLOW_IDS.rule_options}/execute`).length;
+  const opt = (v: any, item: string, path: string) => v.workItems[item].fields.find((f: any) => f.path === path);
+  /** GET /options until the background run has finished (the fake answers "running" on the first check). */
+  const lists = async (rt: any, path = `${R}/options`) => {
+    for (let i = 0; i < 5; i++) { const v = (await call(rt, 'GET', path)).body; if (!v.pending) return v; }
+    throw new Error('still pending');
+  };
+
   it('the view: both settings at once; the field picker from Refold with /options (custom fields once a Task Work Type is saved)', async () => {
     const rt = fakeR(params());
-    const runsOf = () => fake.seen.filter((x) => x.path === `/api/v2/public/workflow/${RUN_WORKFLOW_IDS.rule_options}/execute`).length;
     let v = (await call(rt, 'GET', R)).body;
     expect(v.settings.rl_to_jira).toEqual({ available: true, value: { version: 1, default: { rules: [] }, projects: {} }, unreadable: null });
     expect(v.missing).toEqual([]);
     expect(v.project).toBeNull();
-    // The quick view runs no workflow: the built-in fields, typed values.
+    // The quick view runs no workflow: the built-in fields of each work item, typed values.
     expect(v.preview).toBe(false);
+    expect(v.pending).toBe(false);
     expect(v.notes).toEqual([]);
-    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'status.label').values).toBeUndefined();
+    expect(Object.keys(v.workItems)).toEqual(['project', 'phase', 'task', 'subtask']);
+    expect(opt(v, 'task', 'status.label').options).toBeUndefined();
+    expect(opt(v, 'phase', 'phaseName')).toEqual({ path: 'phaseName', label: 'Name', kind: 'choice' });
+    expect(opt(v, 'subtask', 'parent.taskName')).toBeTruthy();
+    expect(v.fields.rl_to_jira).toEqual(v.workItems.task.fields);
     expect(runsOf()).toBe(0);
 
+    // The options workflow runs in the background: the first answer is "pending", a later one has the lists.
     v = (await call(rt, 'GET', `${R}/options`)).body;
-    expect(runsOf()).toBe(1);
+    expect(v.pending).toBe(true);
     expect(v.preview).toBe(true);
+    expect(fake.seen.filter((x) => x.path === `/api/v2/public/workflow/${RUN_WORKFLOW_IDS.rule_options}/execute`).at(-1)!.headers.sync_execution).toBeUndefined();
+    v = await lists(rt);
+    expect(runsOf()).toBe(1);
     expect(v.projects).toEqual([{ id: '77', name: 'Acme' }]);
     expect(v.notes).toEqual(['Rocketlane custom fields appear once a Jira space and a Task Work Type are saved on the Mappings tab.']);
-    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'status.label').values).toEqual(['To do', 'In progress', 'Done']);
-    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'assignees.members.emailId').values).toEqual(['ana@acme-test.example']);
+    // An older workflow (no schema): the built-in fields, with values from its flat lists.
+    expect(opt(v, 'task', 'status.label').options).toEqual([{ value: 'To do', label: 'To do' }, { value: 'In progress', label: 'In progress' }, { value: 'Done', label: 'Done' }]);
+    expect(opt(v, 'task', 'assignees.members.emailId').options).toEqual([{ value: 'ana@acme-test.example', label: 'ana@acme-test.example' }]);
+    expect(opt(v, 'phase', 'phaseName').options.map((o: any) => o.value)).toEqual(['Kickoff', 'Build']);
 
     await call(rt, 'POST', '/app/refold/jira/structure', sel);
     v = (await call(rt, 'GET', `${R}/options`)).body;
     expect(runsOf()).toBe(1);   // the options workflow's lists are kept for 10 minutes
-    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'status.label').values).toEqual(['To do', 'In progress', 'Done']);
+    expect(v.pending).toBe(false);
     expect(v.notes).toEqual([]);
-    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'fields.1')).toEqual({ path: 'fields.1', label: 'At Risk', kind: 'yes_no', custom: true });
-    expect(v.fields.jira_to_rl.find((f: any) => f.path === 'issuetype.name').values.length).toBeGreaterThan(0);
+    expect(opt(v, 'task', 'fields.1')).toEqual({ path: 'fields.1', label: 'At Risk', kind: 'yes_no', custom: true });
+    expect(opt(v, 'subtask', 'fields.1')).toBeTruthy();
+    expect(v.fields.jira_to_rl.find((f: any) => f.path === 'issuetype.name').options.length).toBeGreaterThan(0);
+    // The structure saved a real Subtask Work Type: sub-task rules are on.
+    expect(v.workItems.subtask.off).toBeNull();
+  });
+
+  it('the workflow\'s schema: each work item\'s fields, values and operators; sub-task rules are off while sub-tasks don\'t sync', async () => {
+    fake.opts.ruleOptionsExtra = {
+      users: [{ email: 'ana@acme-test.example', name: 'Ana' }],
+      schema: {
+        project: { label: 'Project', fields: [{ key: 'projectName', label: 'Name', type: 'text' }, { key: 'fields.9', label: 'Tier', type: 'single_choice', custom: true, options: [{ value: 'Gold', label: 'Gold' }] }] },
+        phase: { label: 'Phase', fields: [{ key: 'phaseName', type: 'single_choice' }, { key: 'private', type: 'yes_no', options: [{ value: true, label: 'Yes' }, { value: false, label: 'No' }] }] },
+        task: { label: 'Task', fields: ['...same as before...', { key: 'status.label', label: 'Status', type: 'single_choice' }, { key: 'assignees.members.emailId', label: 'Assignee', type: 'user' }] },
+        subtask: { label: 'Sub-task', fields: [{ key: 'parent.taskName', label: 'Parent task', type: 'text' }] },
+      },
+      operators: { text: ['eq', 'contains', 'nonsense'], single_choice: ['eq', 'in'], yes_no: ['eq'], user: ['eq', 'in'] },
+    };
+    const rt = fakeR(params());
+    await call(rt, 'POST', '/app/refold/jira/structure', { ...sel, subtask: 'dont_sync' });
+    const v = await lists(rt);
+    expect(v.workItems.project.fields).toEqual([
+      { path: 'projectName', label: 'Name', kind: 'text', operators: ['eq', 'contains'] },
+      { path: 'fields.9', label: 'Tier', kind: 'choice', options: [{ value: 'Gold', label: 'Gold' }], operators: ['eq', 'in'], custom: true },
+    ]);
+    // No label: one from the key; values the schema left out come from the flat lists.
+    expect(opt(v, 'phase', 'phaseName')).toMatchObject({ label: 'Phase name', options: [{ value: 'Kickoff', label: 'Kickoff' }, { value: 'Build', label: 'Build' }] });
+    expect(opt(v, 'phase', 'private')).toEqual({ path: 'private', label: 'Private', kind: 'yes_no', options: [{ value: true, label: 'Yes' }, { value: false, label: 'No' }], operators: ['eq'] });
+    expect(opt(v, 'task', 'status.label').options.map((o: any) => o.value)).toEqual(['To do', 'In progress', 'Done']);
+    expect(opt(v, 'task', 'assignees.members.emailId').options).toEqual([{ value: 'ana@acme-test.example', label: 'Ana (ana@acme-test.example)' }]);
+    expect(v.workItems.task.fields).toHaveLength(2);   // entries that aren't fields are skipped; the schema replaces the built-in fields
+    expect(v.workItems.subtask.off).toMatch(/Sub-tasks aren’t synced/);
+    expect(v.workItems.phase.note).toBeNull();   // the phase is a Jira work type here, not "stays a phase"
+    // A save checks each rule against its own work item's fields only for shape; a bad work item is refused.
+    const bad = await call(rt, 'PUT', R, { direction: 'rl_to_jira', scope: 'default', rules: [{ ...rule('r_x'), work_item: 'epic' }] });
+    expect(bad.body.issues).toEqual([{ path: 'rules.0.work_item', message: 'work_item must be project, phase, task or subtask' }]);
+    const ok = await call(rt, 'PUT', R, { direction: 'rl_to_jira', scope: 'default', rules: [{ ...rule('r_p'), work_item: 'project', condition: { op: 'AND', children: [{ field: 'fields.9', operator: 'eq', value: 'Gold' }] } }] });
+    expect(ok.body.saved).toBe(true);
+    expect(saved().default.rules[0].work_item).toBe('project');
+  });
+
+  it('a failed background run is reported in the notes, and the next visit starts a new one', async () => {
+    fake.opts.failRun = ['Jira Sync Rules Options API'];
+    fake.opts.runningPolls = 0;
+    const rt = fakeR(params());
+    const v = (await call(rt, 'GET', `${R}/options`)).body;
+    expect(v.pending).toBe(false);
+    expect(v.notes.join(' ')).toMatch(/"Jira Sync Rules Options API" failed/);
+    fake.opts.failRun = [];
+    expect((await lists(rt)).workItems.task.fields.find((f: any) => f.path === 'status.label').options).toHaveLength(3);
+    expect(runsOf()).toBe(2);
   });
 
   it('saves the workspace rules as a JSON object; a bad rule saves nothing and says where', async () => {
@@ -491,11 +558,22 @@ describe('jiraApi: Sync rules', () => {
     expect(saved()).toEqual({ version: 1, default: { rules: [rule('r_a')] }, projects: {} });
   });
 
-  it('Preview gets a project\'s tasks from "Jira Sync Rules Options API"; without it, the view says how to get lists', async () => {
+  it('Preview gets a project\'s records from "Jira Sync Rules Options API" (in the background); without it, the view says how to get lists', async () => {
+    fake.opts.ruleOptionsExtra = {
+      project: { projectId: 77, projectName: 'Acme', status: { label: 'In progress' } },
+      phase_records: [{ phaseId: 5, phaseName: 'Build' }, { phaseId: 6, phaseName: 'Kickoff' }],
+      subtasks: [{ taskId: 3, taskName: 'Write tests', parent: { taskId: 1, taskName: 'Build API' } }],
+    };
     const rt = fakeR(params());
+    const first = await call(rt, 'GET', `${R}/preview?project_id=77`);
+    expect(first.body).toEqual({ projectId: '77', pending: true, project: null, phases: [], tasks: [], subtasks: [] });
     const p = await call(rt, 'GET', `${R}/preview?project_id=77`);
-    expect(p.body.projectId).toBe('77');
+    expect(p.body.pending).toBe(false);
     expect(p.body.tasks.map((t: any) => t.taskName)).toEqual(['Build API', 'Kickoff']);
+    expect(p.body.subtasks.map((t: any) => t.taskName)).toEqual(['Write tests']);
+    expect(p.body.project).toMatchObject({ projectName: 'Acme' });
+    expect(p.body.phases.map((x: any) => x.phaseName)).toEqual(['Build', 'Kickoff']);
+    expect(runsOf()).toBe(1);   // the second request checked the same run
     expect(fake.seen.filter((x) => x.path === `/api/v2/public/workflow/${RUN_WORKFLOW_IDS.rule_options}/execute`).at(-1)!.body).toEqual({ rl_project_id: '77', include_tasks: true });
     expect(errorOf(await call(rt, 'GET', `${R}/preview?project_id=abc`)).field).toBe('rl_project');
 
@@ -504,7 +582,7 @@ describe('jiraApi: Sync rules', () => {
     const v = (await call(fresh, 'GET', `${R}/options`)).body;
     expect(v.preview).toBe(false);
     expect(v.notes).toContain('Statuses, phases and people are typed in: add the Refold workflow "Jira Sync Rules Options API" to pick them from lists.');
-    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'status.label').values).toBeUndefined();
+    expect(v.fields.rl_to_jira.find((f: any) => f.path === 'status.label').options).toBeUndefined();
     expect(errorOf(await call(fresh, 'GET', `${R}/preview?project_id=77`)).errorMessage).toMatch(/needs the Refold workflow/);
   });
 
